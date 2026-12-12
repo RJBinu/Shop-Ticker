@@ -1,0 +1,76 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.domain.ShoppingCategory
+
+@Composable
+fun CategoryTag(
+    category: ShoppingCategory,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val isDark = isSystemInDarkTheme()
+    val bgColor = category.containerColor(isDark)
+    val fgColor = category.contentColor(isDark)
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(8.dp),
+            color = bgColor,
+            modifier = modifier
+        ) {
+            CategoryTagContent(category = category, fgColor = fgColor)
+        }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = bgColor,
+            modifier = modifier
+        ) {
+            CategoryTagContent(category = category, fgColor = fgColor)
+        }
+    }
+}
+
+@Composable
+private fun CategoryTagContent(
+    category: ShoppingCategory,
+    fgColor: androidx.compose.ui.graphics.Color
+) {
+    Row(
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(category.dotColor)
+        )
+        Text(
+            text = category.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = fgColor
+        )
+    }
+}

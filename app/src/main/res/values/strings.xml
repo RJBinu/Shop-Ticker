@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">shop ticker</string>
+    <string name="paste_list_cta">Paste List</string>
+    <string name="new_empty_list_cta">Empty List</string>
+    <string name="empty_state_title">No shopping lists yet</string>
+    <string name="empty_state_subtitle">Copy any vertical list from your messages or notes and tap the clipboard button to create a day-named checklist automatically.</string>
+    <string name="backup_sheet_title">Device Storage &amp; Auto Backup</string>
+    <string name="export_backup">Export JSON</string>
+    <string name="restore_backup">Restore File</string>
+    <string name="paste_sheet_title">Create List from Text</string>
+    <string name="paste_from_clipboard">Paste Clipboard</string>
+    <string name="quick_add_placeholder">Add item (e.g. 2 kg Tomatoes)</string>
+    <string name="back_cd">Navigate back</string>
+    <string name="backup_cd">Backup and storage settings</string>
+    <string name="settings_cd">Open settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="more_options_cd">More options</string>
+    <string name="delete_item_cd">Remove item</string>
+    <string name="empty_illustration_cd">Shopping tote bag and checklist illustration</string>
+</resources>

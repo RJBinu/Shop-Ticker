@@ -1,0 +1,154 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.AccentPalette
+import com.example.data.AppSettings
+import com.example.data.BackupStatus
+import com.example.data.CardCornerStyle
+import com.example.data.CardDensity
+import com.example.data.DayFormatStyle
+import com.example.data.FontScaleOption
+import com.example.data.HomeLayoutMode
+import com.example.data.ItemSortOrder
+import com.example.data.ListSortOrder
+import com.example.data.SettingsRepository
+import com.example.data.ShoppingRepository
+import com.example.data.ThemeMode
+import com.example.data.TintIntensity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class SettingsViewModel(
+    private val settingsRepository: SettingsRepository,
+    private val shoppingRepository: ShoppingRepository
+) : ViewModel() {
+
+    val settings: StateFlow<AppSettings> = settingsRepository.settings
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = AppSettings()
+        )
+
+    val backupStatus: StateFlow<BackupStatus> = shoppingRepository.backupStatus
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    fun setThemeMode(mode: ThemeMode) = launch { settingsRepository.setThemeMode(mode) }
+    fun setDynamicColor(enabled: Boolean) = launch { settingsRepository.setDynamicColor(enabled) }
+    fun setAccentPalette(palette: AccentPalette) = launch { settingsRepository.setAccentPalette(palette) }
+    fun setFontScale(scale: FontScaleOption) = launch { settingsRepository.setFontScale(scale) }
+    fun setCardDensity(density: CardDensity) = launch { settingsRepository.setCardDensity(density) }
+    fun setCardCornerStyle(style: CardCornerStyle) = launch { settingsRepository.setCardCornerStyle(style) }
+
+    fun setSubtleListColors(enabled: Boolean) = launch { settingsRepository.setSubtleListColors(enabled) }
+    fun setSubtleItemColors(enabled: Boolean) = launch { settingsRepository.setSubtleItemColors(enabled) }
+    fun setTintIntensity(intensity: TintIntensity) = launch { settingsRepository.setTintIntensity(intensity) }
+    fun setShowCardBorders(enabled: Boolean) = launch { settingsRepository.setShowCardBorders(enabled) }
+    fun setShowPreviewChips(enabled: Boolean) = launch { settingsRepository.setShowPreviewChips(enabled) }
+    fun setShowProgressBars(enabled: Boolean) = launch { settingsRepository.setShowProgressBars(enabled) }
+
+    fun setDayFormatStyle(style: DayFormatStyle) = launch { settingsRepository.setDayFormatStyle(style) }
+    fun setListNamePrefix(prefix: String) = launch { settingsRepository.setListNamePrefix(prefix) }
+    fun setShowCreatedTimestamp(enabled: Boolean) = launch { settingsRepository.setShowCreatedTimestamp(enabled) }
+    fun setHomeLayoutMode(mode: HomeLayoutMode) = launch { settingsRepository.setHomeLayoutMode(mode) }
+    fun setListSortOrder(order: ListSortOrder) = launch { settingsRepository.setListSortOrder(order) }
+
+    fun setDefaultUnit(unit: String) = launch { settingsRepository.setDefaultUnit(unit) }
+    fun setDefaultQuantity(quantity: Double) = launch { settingsRepository.setDefaultQuantity(quantity) }
+    fun setTrailingNumberAsQuantity(enabled: Boolean) = launch {
+        settingsRepository.setTrailingNumberAsQuantity(enabled)
+    }
+    fun setStripBulletsAndNumbers(enabled: Boolean) = launch {
+        settingsRepository.setStripBulletsAndNumbers(enabled)
+    }
+    fun setAutoInferCategory(enabled: Boolean) = launch {
+        settingsRepository.setAutoInferCategory(enabled)
+    }
+    fun setCopyIncludeQuantities(enabled: Boolean) = launch {
+        settingsRepository.setCopyIncludeQuantities(enabled)
+    }
+    fun setCopyOnlyUnchecked(enabled: Boolean) = launch {
+        settingsRepository.setCopyOnlyUnchecked(enabled)
+    }
+
+    fun setShowCategoryTags(enabled: Boolean) = launch { settingsRepository.setShowCategoryTags(enabled) }
+    fun setShowCategoryFilterBar(enabled: Boolean) = launch {
+        settingsRepository.setShowCategoryFilterBar(enabled)
+    }
+    fun setDefaultGroupByCategory(enabled: Boolean) = launch {
+        settingsRepository.setDefaultGroupByCategory(enabled)
+    }
+    fun setItemSortOrder(order: ItemSortOrder) = launch { settingsRepository.setItemSortOrder(order) }
+    fun setShowTickedSection(enabled: Boolean) = launch { settingsRepository.setShowTickedSection(enabled) }
+    fun setCollapseTickedByDefault(enabled: Boolean) = launch {
+        settingsRepository.setCollapseTickedByDefault(enabled)
+    }
+    fun setStrikeThroughTicked(enabled: Boolean) = launch {
+        settingsRepository.setStrikeThroughTicked(enabled)
+    }
+    fun setHapticFeedback(enabled: Boolean) = launch { settingsRepository.setHapticFeedback(enabled) }
+    fun setSwipeToDeleteEnabled(enabled: Boolean) = launch {
+        settingsRepository.setSwipeToDeleteEnabled(enabled)
+    }
+    fun setConfirmBeforeClearTicked(enabled: Boolean) = launch {
+        settingsRepository.setConfirmBeforeClearTicked(enabled)
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) = launch {
+        settingsRepository.setAutoBackupEnabled(enabled)
+        if (enabled) {
+            shoppingRepository.runManualAutoBackupNow()
+        }
+    }
+
+    fun runBackupSnapshotNow() = launch {
+        shoppingRepository.runManualAutoBackupNow()
+        _statusMessage.value = "Saved on-device backup snapshot"
+    }
+
+    fun restoreAutoBackup() = launch {
+        shoppingRepository.restoreLatestLocalAutoBackup()
+            .onSuccess { count ->
+                _statusMessage.value = "Restored $count list${if (count == 1) "" else "s"} from auto-backup"
+            }
+            .onFailure { err ->
+                _statusMessage.value = err.message ?: "No auto-backup available"
+            }
+    }
+
+    fun resetAllSettings() = launch {
+        settingsRepository.resetAllSettings()
+        _statusMessage.value = "All settings reset to defaults"
+    }
+
+    fun clearAllLists() = launch {
+        shoppingRepository.deleteAllLists()
+        _statusMessage.value = "All shopping lists cleared"
+    }
+
+    fun clearStatusMessage() {
+        _statusMessage.value = null
+    }
+
+    private fun launch(block: suspend () -> Unit) {
+        viewModelScope.launch { block() }
+    }
+
+    class Factory(
+        private val settingsRepository: SettingsRepository,
+        private val shoppingRepository: ShoppingRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return SettingsViewModel(settingsRepository, shoppingRepository) as T
+        }
+    }
+}

@@ -1,0 +1,241 @@
+package com.example
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.data.AppDatabase
+import com.example.data.AppSettings
+import com.example.data.LocalBackupManager
+import com.example.data.SettingsRepository
+import com.example.data.ShoppingRepository
+import com.example.ui.HomeViewModel
+import com.example.ui.ListDetailViewModel
+import com.example.ui.SettingsViewModel
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.ListDetailScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.DayCartTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private const val ROUTE_HOME = "home"
+private const val ROUTE_DETAIL = "detail/{listId}"
+private const val ROUTE_SETTINGS = "settings"
+
+class MainActivity : ComponentActivity() {
+
+    private var sharedTextState by mutableStateOf<String?>(null)
+
+    private val settingsRepository: SettingsRepository by lazy {
+        SettingsRepository(applicationContext)
+    }
+
+    private val repository: ShoppingRepository by lazy {
+        val db = AppDatabase.getInstance(applicationContext)
+        val backupManager = LocalBackupManager(applicationContext)
+        ShoppingRepository(db.shoppingDao(), backupManager, settingsRepository)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        extractSharedText(intent)
+
+        setContent {
+            val settings by settingsRepository.settings.collectAsStateWithLifecycle(
+                initialValue = AppSettings()
+            )
+            DayCartTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColor,
+                accentPalette = settings.accentPalette,
+                fontScale = settings.fontScale.scale
+            ) {
+                DayCartApp(
+                    repository = repository,
+                    settingsRepository = settingsRepository,
+                    settings = settings,
+                    pendingSharedText = sharedTextState,
+                    onClearPendingSharedText = { sharedTextState = null }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedText(intent)
+    }
+
+    private fun extractSharedText(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!text.isNullOrBlank()) {
+                sharedTextState = text
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCartApp(
+    repository: ShoppingRepository,
+    settingsRepository: SettingsRepository,
+    settings: AppSettings,
+    pendingSharedText: String?,
+    onClearPendingSharedText: () -> Unit
+) {
+    val navController = rememberNavController()
+    val homeViewModel: HomeViewModel = viewModel(
+        factory = HomeViewModel.Factory(repository, settingsRepository)
+    )
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            homeViewModel.exportBackup(uri)
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            homeViewModel.importBackup(uri)
+        }
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = ROUTE_HOME
+    ) {
+        composable(ROUTE_HOME) {
+            val lists by homeViewModel.lists.collectAsStateWithLifecycle()
+            val backupStatus by homeViewModel.backupStatus.collectAsStateWithLifecycle()
+            val suggestedTitle by homeViewModel.suggestedDayTitle.collectAsStateWithLifecycle()
+            val statusMessage by homeViewModel.statusMessage.collectAsStateWithLifecycle()
+
+            HomeScreen(
+                lists = lists,
+                settings = settings,
+                backupStatus = backupStatus,
+                suggestedDayTitle = suggestedTitle,
+                statusMessage = statusMessage,
+                pendingSharedText = pendingSharedText,
+                onClearPendingSharedText = onClearPendingSharedText,
+                onRefreshSuggestedTitle = { homeViewModel.refreshSuggestedDayTitle() },
+                onCreateFromText = { rawText, customTitle ->
+                    homeViewModel.createListFromText(rawText, customTitle) { newId ->
+                        navController.navigate("detail/$newId")
+                    }
+                },
+                onCreateEmptyList = {
+                    homeViewModel.createEmptyList { newId ->
+                        navController.navigate("detail/$newId")
+                    }
+                },
+                onOpenList = { listId ->
+                    navController.navigate("detail/$listId")
+                },
+                onRenameList = { listId, newTitle ->
+                    homeViewModel.renameList(listId, newTitle)
+                },
+                onUpdateItemDetails = homeViewModel::updateItemDetails,
+                onDeleteList = { list ->
+                    homeViewModel.deleteList(list)
+                },
+                onRestoreDeletedList = { list ->
+                    homeViewModel.restoreDeletedList(list)
+                },
+                onExportBackup = {
+                    val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    exportLauncher.launch("shop-ticker-backup-$dateStamp.json")
+                },
+                onImportBackup = {
+                    importLauncher.launch(arrayOf("application/json", "*/*"))
+                },
+                onRestoreAutoBackup = {
+                    homeViewModel.restoreAutoBackup()
+                },
+                onOpenSettings = {
+                    navController.navigate(ROUTE_SETTINGS)
+                },
+                onClearStatusMessage = {
+                    homeViewModel.clearStatusMessage()
+                }
+            )
+        }
+
+        composable(
+            route = ROUTE_DETAIL,
+            arguments = listOf(navArgument("listId") { type = NavType.LongType })
+        ) { backStackEntry ->
+            val listId = backStackEntry.arguments?.getLong("listId") ?: return@composable
+            val detailViewModel: ListDetailViewModel = viewModel(
+                key = "list_detail_$listId",
+                factory = ListDetailViewModel.Factory(listId, repository, settingsRepository)
+            )
+            val uiState by detailViewModel.uiState.collectAsStateWithLifecycle()
+
+            ListDetailScreen(
+                uiState = uiState,
+                onBack = { navController.popBackStack() },
+                onToggleItem = detailViewModel::toggleItem,
+                onAddQuickItem = detailViewModel::addQuickItem,
+                onAppendVerticalText = detailViewModel::appendVerticalText,
+                onUpdateItemDetails = detailViewModel::updateItemDetails,
+                onDeleteItem = detailViewModel::deleteItem,
+                onRestoreItem = detailViewModel::restoreItem,
+                onRenameList = detailViewModel::renameList,
+                onUncheckAll = detailViewModel::uncheckAll,
+                onDeleteAllChecked = detailViewModel::deleteAllChecked,
+                onSelectCategoryFilter = detailViewModel::selectCategoryFilter,
+                onToggleGroupByCategory = detailViewModel::toggleGroupByCategory,
+                onBuildCopyText = { detailViewModel.buildVerticalCopyText() },
+                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
+            )
+        }
+
+        composable(ROUTE_SETTINGS) {
+            val settingsViewModel: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.Factory(settingsRepository, repository)
+            )
+            val currentSettings by settingsViewModel.settings.collectAsStateWithLifecycle()
+            val backupStatus by settingsViewModel.backupStatus.collectAsStateWithLifecycle()
+            val statusMessage by settingsViewModel.statusMessage.collectAsStateWithLifecycle()
+
+            SettingsScreen(
+                settings = currentSettings,
+                backupStatus = backupStatus,
+                statusMessage = statusMessage,
+                viewModel = settingsViewModel,
+                onExportBackup = {
+                    val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    exportLauncher.launch("shop-ticker-backup-$dateStamp.json")
+                },
+                onImportBackup = {
+                    importLauncher.launch(arrayOf("application/json", "*/*"))
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+    }
+}

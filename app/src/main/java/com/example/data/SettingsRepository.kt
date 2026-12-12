@@ -1,0 +1,165 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "daycart_app_settings"
+)
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
+        val FONT_SCALE = stringPreferencesKey("font_scale")
+        val CARD_DENSITY = stringPreferencesKey("card_density")
+        val CARD_CORNER_STYLE = stringPreferencesKey("card_corner_style")
+
+        val SUBTLE_LIST_COLORS = booleanPreferencesKey("subtle_list_colors")
+        val SUBTLE_ITEM_COLORS = booleanPreferencesKey("subtle_item_colors")
+        val TINT_INTENSITY = stringPreferencesKey("tint_intensity")
+        val SHOW_CARD_BORDERS = booleanPreferencesKey("show_card_borders")
+        val SHOW_PREVIEW_CHIPS = booleanPreferencesKey("show_preview_chips")
+        val SHOW_PROGRESS_BARS = booleanPreferencesKey("show_progress_bars")
+
+        val DAY_FORMAT_STYLE = stringPreferencesKey("day_format_style")
+        val LIST_NAME_PREFIX = stringPreferencesKey("list_name_prefix")
+        val SHOW_CREATED_TIMESTAMP = booleanPreferencesKey("show_created_timestamp")
+        val HOME_LAYOUT_MODE = stringPreferencesKey("home_layout_mode")
+        val LIST_SORT_ORDER = stringPreferencesKey("list_sort_order")
+
+        val DEFAULT_UNIT = stringPreferencesKey("default_unit")
+        val DEFAULT_QUANTITY = doublePreferencesKey("default_quantity")
+        val TRAILING_NUMBER_AS_QTY = booleanPreferencesKey("trailing_number_as_qty")
+        val STRIP_BULLETS = booleanPreferencesKey("strip_bullets")
+        val AUTO_INFER_CATEGORY = booleanPreferencesKey("auto_infer_category")
+        val COPY_INCLUDE_QUANTITIES = booleanPreferencesKey("copy_include_quantities")
+        val COPY_ONLY_UNCHECKED = booleanPreferencesKey("copy_only_unchecked")
+
+        val SHOW_CATEGORY_TAGS = booleanPreferencesKey("show_category_tags")
+        val SHOW_CATEGORY_FILTER_BAR = booleanPreferencesKey("show_category_filter_bar")
+        val DEFAULT_GROUP_BY_CATEGORY = booleanPreferencesKey("default_group_by_category")
+        val ITEM_SORT_ORDER = stringPreferencesKey("item_sort_order")
+        val SHOW_TICKED_SECTION = booleanPreferencesKey("show_ticked_section")
+        val COLLAPSE_TICKED_BY_DEFAULT = booleanPreferencesKey("collapse_ticked_by_default")
+        val STRIKETHROUGH_TICKED = booleanPreferencesKey("strikethrough_ticked")
+        val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
+        val SWIPE_TO_DELETE_ENABLED = booleanPreferencesKey("swipe_to_delete_enabled")
+        val CONFIRM_BEFORE_CLEAR_TICKED = booleanPreferencesKey("confirm_before_clear_ticked")
+
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+    }
+
+    val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
+        AppSettings(
+            themeMode = parseEnum(prefs[Keys.THEME_MODE], ThemeMode.SYSTEM),
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+            accentPalette = parseEnum(prefs[Keys.ACCENT_PALETTE], AccentPalette.EMERALD),
+            fontScale = parseEnum(prefs[Keys.FONT_SCALE], FontScaleOption.DEFAULT),
+            cardDensity = parseEnum(prefs[Keys.CARD_DENSITY], CardDensity.COMPACT),
+            cardCornerStyle = parseEnum(prefs[Keys.CARD_CORNER_STYLE], CardCornerStyle.ROUNDED),
+
+            subtleListColors = prefs[Keys.SUBTLE_LIST_COLORS] ?: true,
+            subtleItemColors = prefs[Keys.SUBTLE_ITEM_COLORS] ?: true,
+            tintIntensity = parseEnum(prefs[Keys.TINT_INTENSITY], TintIntensity.BALANCED),
+            showCardBorders = prefs[Keys.SHOW_CARD_BORDERS] ?: true,
+            showPreviewChips = prefs[Keys.SHOW_PREVIEW_CHIPS] ?: true,
+            showProgressBars = prefs[Keys.SHOW_PROGRESS_BARS] ?: true,
+
+            dayFormatStyle = parseEnum(prefs[Keys.DAY_FORMAT_STYLE], DayFormatStyle.FULL_DAY),
+            listNamePrefix = prefs[Keys.LIST_NAME_PREFIX] ?: "",
+            showCreatedTimestamp = prefs[Keys.SHOW_CREATED_TIMESTAMP] ?: true,
+            homeLayoutMode = parseEnum(prefs[Keys.HOME_LAYOUT_MODE], HomeLayoutMode.AUTO),
+            listSortOrder = parseEnum(prefs[Keys.LIST_SORT_ORDER], ListSortOrder.NEWEST_FIRST),
+
+            defaultUnit = prefs[Keys.DEFAULT_UNIT] ?: "pcs",
+            defaultQuantity = prefs[Keys.DEFAULT_QUANTITY] ?: 1.0,
+            trailingNumberAsQuantity = prefs[Keys.TRAILING_NUMBER_AS_QTY] ?: true,
+            stripBulletsAndNumbers = prefs[Keys.STRIP_BULLETS] ?: true,
+            autoInferCategory = prefs[Keys.AUTO_INFER_CATEGORY] ?: true,
+            copyIncludeQuantities = prefs[Keys.COPY_INCLUDE_QUANTITIES] ?: true,
+            copyOnlyUnchecked = prefs[Keys.COPY_ONLY_UNCHECKED] ?: true,
+
+            showCategoryTags = prefs[Keys.SHOW_CATEGORY_TAGS] ?: true,
+            showCategoryFilterBar = prefs[Keys.SHOW_CATEGORY_FILTER_BAR] ?: true,
+            defaultGroupByCategory = prefs[Keys.DEFAULT_GROUP_BY_CATEGORY] ?: false,
+            itemSortOrder = parseEnum(prefs[Keys.ITEM_SORT_ORDER], ItemSortOrder.ORIGINAL),
+            showTickedSection = prefs[Keys.SHOW_TICKED_SECTION] ?: true,
+            collapseTickedByDefault = prefs[Keys.COLLAPSE_TICKED_BY_DEFAULT] ?: false,
+            strikeThroughTicked = prefs[Keys.STRIKETHROUGH_TICKED] ?: true,
+            hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
+            swipeToDeleteEnabled = prefs[Keys.SWIPE_TO_DELETE_ENABLED] ?: true,
+            confirmBeforeClearTicked = prefs[Keys.CONFIRM_BEFORE_CLEAR_TICKED] ?: false,
+
+            autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true
+        )
+    }
+
+    suspend fun setThemeMode(value: ThemeMode) = update { it[Keys.THEME_MODE] = value.name }
+    suspend fun setDynamicColor(value: Boolean) = update { it[Keys.DYNAMIC_COLOR] = value }
+    suspend fun setAccentPalette(value: AccentPalette) = update { it[Keys.ACCENT_PALETTE] = value.name }
+    suspend fun setFontScale(value: FontScaleOption) = update { it[Keys.FONT_SCALE] = value.name }
+    suspend fun setCardDensity(value: CardDensity) = update { it[Keys.CARD_DENSITY] = value.name }
+    suspend fun setCardCornerStyle(value: CardCornerStyle) = update { it[Keys.CARD_CORNER_STYLE] = value.name }
+
+    suspend fun setSubtleListColors(value: Boolean) = update { it[Keys.SUBTLE_LIST_COLORS] = value }
+    suspend fun setSubtleItemColors(value: Boolean) = update { it[Keys.SUBTLE_ITEM_COLORS] = value }
+    suspend fun setTintIntensity(value: TintIntensity) = update { it[Keys.TINT_INTENSITY] = value.name }
+    suspend fun setShowCardBorders(value: Boolean) = update { it[Keys.SHOW_CARD_BORDERS] = value }
+    suspend fun setShowPreviewChips(value: Boolean) = update { it[Keys.SHOW_PREVIEW_CHIPS] = value }
+    suspend fun setShowProgressBars(value: Boolean) = update { it[Keys.SHOW_PROGRESS_BARS] = value }
+
+    suspend fun setDayFormatStyle(value: DayFormatStyle) = update { it[Keys.DAY_FORMAT_STYLE] = value.name }
+    suspend fun setListNamePrefix(value: String) = update { it[Keys.LIST_NAME_PREFIX] = value.take(24) }
+    suspend fun setShowCreatedTimestamp(value: Boolean) = update { it[Keys.SHOW_CREATED_TIMESTAMP] = value }
+    suspend fun setHomeLayoutMode(value: HomeLayoutMode) = update { it[Keys.HOME_LAYOUT_MODE] = value.name }
+    suspend fun setListSortOrder(value: ListSortOrder) = update { it[Keys.LIST_SORT_ORDER] = value.name }
+
+    suspend fun setDefaultUnit(value: String) = update { it[Keys.DEFAULT_UNIT] = value }
+    suspend fun setDefaultQuantity(value: Double) = update { it[Keys.DEFAULT_QUANTITY] = value.coerceAtLeast(0.1) }
+    suspend fun setTrailingNumberAsQuantity(value: Boolean) = update { it[Keys.TRAILING_NUMBER_AS_QTY] = value }
+    suspend fun setStripBulletsAndNumbers(value: Boolean) = update { it[Keys.STRIP_BULLETS] = value }
+    suspend fun setAutoInferCategory(value: Boolean) = update { it[Keys.AUTO_INFER_CATEGORY] = value }
+    suspend fun setCopyIncludeQuantities(value: Boolean) = update { it[Keys.COPY_INCLUDE_QUANTITIES] = value }
+    suspend fun setCopyOnlyUnchecked(value: Boolean) = update { it[Keys.COPY_ONLY_UNCHECKED] = value }
+
+    suspend fun setShowCategoryTags(value: Boolean) = update { it[Keys.SHOW_CATEGORY_TAGS] = value }
+    suspend fun setShowCategoryFilterBar(value: Boolean) = update { it[Keys.SHOW_CATEGORY_FILTER_BAR] = value }
+    suspend fun setDefaultGroupByCategory(value: Boolean) = update { it[Keys.DEFAULT_GROUP_BY_CATEGORY] = value }
+    suspend fun setItemSortOrder(value: ItemSortOrder) = update { it[Keys.ITEM_SORT_ORDER] = value.name }
+    suspend fun setShowTickedSection(value: Boolean) = update { it[Keys.SHOW_TICKED_SECTION] = value }
+    suspend fun setCollapseTickedByDefault(value: Boolean) = update { it[Keys.COLLAPSE_TICKED_BY_DEFAULT] = value }
+    suspend fun setStrikeThroughTicked(value: Boolean) = update { it[Keys.STRIKETHROUGH_TICKED] = value }
+    suspend fun setHapticFeedback(value: Boolean) = update { it[Keys.HAPTIC_FEEDBACK] = value }
+    suspend fun setSwipeToDeleteEnabled(value: Boolean) = update { it[Keys.SWIPE_TO_DELETE_ENABLED] = value }
+    suspend fun setConfirmBeforeClearTicked(value: Boolean) = update { it[Keys.CONFIRM_BEFORE_CLEAR_TICKED] = value }
+
+    suspend fun setAutoBackupEnabled(value: Boolean) = update { it[Keys.AUTO_BACKUP_ENABLED] = value }
+
+    suspend fun resetAllSettings() {
+        context.settingsDataStore.edit { it.clear() }
+    }
+
+    private suspend inline fun update(
+        crossinline block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit
+    ) {
+        context.settingsDataStore.edit { prefs ->
+            block(prefs)
+        }
+    }
+
+    private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
+        if (raw.isNullOrBlank()) return fallback
+        return enumValues<T>().firstOrNull { it.name == raw } ?: fallback
+    }
+}

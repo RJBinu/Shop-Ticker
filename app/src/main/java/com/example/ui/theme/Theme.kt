@@ -1,0 +1,255 @@
+package com.example.ui.theme
+
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import com.example.data.AccentPalette
+import com.example.data.ThemeMode
+
+private val EmeraldDarkScheme = darkColorScheme(
+    primary = EmeraldPrimaryDark,
+    onPrimary = EmeraldOnPrimaryDark,
+    primaryContainer = EmeraldPrimaryContainerDark,
+    onPrimaryContainer = EmeraldOnPrimaryContainerDark,
+    secondary = SageSecondaryDark,
+    onSecondary = SageOnSecondaryDark,
+    secondaryContainer = SageSecondaryContainerDark,
+    onSecondaryContainer = SageOnSecondaryContainerDark,
+    tertiary = WarmAmberTertiaryDark,
+    onTertiary = WarmAmberOnTertiaryDark,
+    tertiaryContainer = WarmAmberTertiaryContainerDark,
+    onTertiaryContainer = WarmAmberOnTertiaryContainerDark,
+    background = BackgroundDark,
+    surface = SurfaceDark,
+    surfaceVariant = SurfaceVariantDark,
+    onSurface = OnSurfaceDark,
+    onSurfaceVariant = OnSurfaceVariantDark,
+    outline = OutlineDark
+)
+
+private val EmeraldLightScheme = lightColorScheme(
+    primary = EmeraldPrimaryLight,
+    onPrimary = EmeraldOnPrimaryLight,
+    primaryContainer = EmeraldPrimaryContainerLight,
+    onPrimaryContainer = EmeraldOnPrimaryContainerLight,
+    secondary = SageSecondaryLight,
+    onSecondary = SageOnSecondaryLight,
+    secondaryContainer = SageSecondaryContainerLight,
+    onSecondaryContainer = SageOnSecondaryContainerLight,
+    tertiary = WarmAmberTertiaryLight,
+    onTertiary = WarmAmberOnTertiaryLight,
+    tertiaryContainer = WarmAmberTertiaryContainerLight,
+    onTertiaryContainer = WarmAmberOnTertiaryContainerLight,
+    background = BackgroundLight,
+    surface = SurfaceLight,
+    surfaceVariant = SurfaceVariantLight,
+    onSurface = OnSurfaceLight,
+    onSurfaceVariant = OnSurfaceVariantLight,
+    outline = OutlineLight
+)
+
+private fun customSchemeForPalette(palette: AccentPalette, darkTheme: Boolean): ColorScheme {
+    if (palette == AccentPalette.EMERALD) {
+        return if (darkTheme) EmeraldDarkScheme else EmeraldLightScheme
+    }
+    return when (palette) {
+        AccentPalette.OCEAN -> if (darkTheme) {
+            darkColorScheme(
+                primary = Color(0xFF90CAF9),
+                onPrimary = Color(0xFF003258),
+                primaryContainer = Color(0xFF00497D),
+                onPrimaryContainer = Color(0xFFD1E4FF),
+                secondary = Color(0xFFBBC7DB),
+                onSecondary = Color(0xFF253140),
+                secondaryContainer = Color(0xFF3B4858),
+                onSecondaryContainer = Color(0xFFD7E3F7),
+                background = Color(0xFF0E141A),
+                surface = Color(0xFF0E141A)
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF1565C0),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFD1E4FF),
+                onPrimaryContainer = Color(0xFF001D36),
+                secondary = Color(0xFF535F70),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFD7E3F7),
+                onSecondaryContainer = Color(0xFF101C2B),
+                background = Color(0xFFF6F9FE),
+                surface = Color(0xFFF6F9FE)
+            )
+        }
+
+        AccentPalette.TERRACOTTA -> if (darkTheme) {
+            darkColorScheme(
+                primary = Color(0xFFFFB59D),
+                onPrimary = Color(0xFF5C1900),
+                primaryContainer = Color(0xFF812807),
+                onPrimaryContainer = Color(0xFFFFDBD0),
+                secondary = Color(0xFFE7BDB1),
+                onSecondary = Color(0xFF442A22),
+                secondaryContainer = Color(0xFF5D4037),
+                onSecondaryContainer = Color(0xFFFFDBD0),
+                background = Color(0xFF191210),
+                surface = Color(0xFF191210)
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFFB4431D),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFFDBD0),
+                onPrimaryContainer = Color(0xFF3B0900),
+                secondary = Color(0xFF77574D),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFFFDBD0),
+                onSecondaryContainer = Color(0xFF2C160E),
+                background = Color(0xFFFFF8F6),
+                surface = Color(0xFFFFF8F6)
+            )
+        }
+
+        AccentPalette.PLUM -> if (darkTheme) {
+            darkColorScheme(
+                primary = Color(0xFFDFB8F6),
+                onPrimary = Color(0xFF422356),
+                primaryContainer = Color(0xFF5A396F),
+                onPrimaryContainer = Color(0xFFF3DAFF),
+                secondary = Color(0xFFD0C1DA),
+                onSecondary = Color(0xFF362C3F),
+                secondaryContainer = Color(0xFF4D4357),
+                onSecondaryContainer = Color(0xFFEDDCF6),
+                background = Color(0xFF161218),
+                surface = Color(0xFF161218)
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF735088),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFF3DAFF),
+                onPrimaryContainer = Color(0xFF2B0B3F),
+                secondary = Color(0xFF665A6F),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFEDDCF6),
+                onSecondaryContainer = Color(0xFF21182A),
+                background = Color(0xFFFCF7FF),
+                surface = Color(0xFFFCF7FF)
+            )
+        }
+
+        AccentPalette.AMBER -> if (darkTheme) {
+            darkColorScheme(
+                primary = Color(0xFFF2C04C),
+                onPrimary = Color(0xFF402D00),
+                primaryContainer = Color(0xFF5C4200),
+                onPrimaryContainer = Color(0xFFFFE09B),
+                secondary = Color(0xFFD7C5A0),
+                onSecondary = Color(0xFF3A2F15),
+                secondaryContainer = Color(0xFF52452A),
+                onSecondaryContainer = Color(0xFFF4E0BB),
+                background = Color(0xFF16130D),
+                surface = Color(0xFF16130D)
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF7A5900),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFFE09B),
+                onPrimaryContainer = Color(0xFF261900),
+                secondary = Color(0xFF6B5C3F),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFF4E0BB),
+                onSecondaryContainer = Color(0xFF241A04),
+                background = Color(0xFFFFFBF4),
+                surface = Color(0xFFFFFBF4)
+            )
+        }
+
+        AccentPalette.EMERALD -> if (darkTheme) EmeraldDarkScheme else EmeraldLightScheme
+    }
+}
+
+private fun Typography.scaled(scale: Float): Typography {
+    if (scale == 1.0f) return this
+    fun TextStyle.s() = copy(
+        fontSize = fontSize * scale,
+        lineHeight = lineHeight * scale
+    )
+    return copy(
+        displaySmall = displaySmall.s(),
+        headlineMedium = headlineMedium.s(),
+        headlineSmall = headlineSmall.s(),
+        titleLarge = titleLarge.s(),
+        titleMedium = titleMedium.s(),
+        titleSmall = titleSmall.s(),
+        bodyLarge = bodyLarge.s(),
+        bodyMedium = bodyMedium.s(),
+        bodySmall = bodySmall.s(),
+        labelLarge = labelLarge.s(),
+        labelMedium = labelMedium.s(),
+        labelSmall = labelSmall.s()
+    )
+}
+
+@Composable
+fun DayCartTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColor: Boolean = true,
+    accentPalette: AccentPalette = AccentPalette.EMERALD,
+    fontScale: Float = 1.0f,
+    content: @Composable () -> Unit
+) {
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK, ThemeMode.BLACK -> true
+    }
+    val isAmoledBlack = themeMode == ThemeMode.BLACK
+
+    val baseScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val context = LocalContext.current
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        else -> customSchemeForPalette(accentPalette, darkTheme)
+    }
+
+    val colorScheme = if (isAmoledBlack) {
+        baseScheme.copy(
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceDim = Color.Black,
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0A0A0A),
+            surfaceContainer = Color(0xFF0F0F0F),
+            surfaceContainerHigh = Color(0xFF161616),
+            surfaceContainerHighest = Color(0xFF1E1E1E),
+            surfaceVariant = Color(0xFF141414),
+            surfaceBright = Color(0xFF1C1C1C)
+        )
+    } else {
+        baseScheme
+    }
+
+    val typography = remember(fontScale) {
+        DayCartTypography.scaled(fontScale)
+    }
+
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = typography,
+        content = content
+    )
+}
