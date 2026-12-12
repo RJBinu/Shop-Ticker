@@ -1,9 +1,16 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -41,6 +48,7 @@ import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -58,6 +66,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -78,6 +87,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,10 +98,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -146,6 +160,8 @@ fun ListDetailScreen(
     val scope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val s = uiState.settings
     val systemDark = isSystemInDarkTheme()
     val isDark = when (s.themeMode) {
@@ -163,12 +179,23 @@ fun ListDetailScreen(
         mutableStateOf(!s.collapseTickedByDefault)
     }
 
-    // Quick-Add bar state
+    // Quick-Add bar state (hidden by default until + FAB is pressed)
+    var showQuickAddBar by remember { mutableStateOf(false) }
     var quickInput by remember { mutableStateOf("") }
     var selectedUnitOverride by remember { mutableStateOf<String?>(null) }
     var selectedCategoryOverride by remember { mutableStateOf<ShoppingCategory?>(null) }
     var manualQtyOverride by remember { mutableDoubleStateOf(1.0) }
     var useManualQty by remember { mutableStateOf(false) }
+
+    fun closeQuickAddBar() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        showQuickAddBar = false
+    }
+
+    BackHandler(enabled = showQuickAddBar) {
+        closeQuickAddBar()
+    }
 
     val animatedProgress by animateFloatAsState(
         targetValue = uiState.progress,
@@ -366,29 +393,58 @@ fun ListDetailScreen(
                 }
             )
         },
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = !showQuickAddBar,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut()
+            ) {
+                FloatingActionButton(
+                    onClick = { showQuickAddBar = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.testTag("fab_show_quick_add")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Add item"
+                    )
+                }
+            }
+        },
         bottomBar = {
-            QuickAddItemBar(
-                input = quickInput,
-                onInputChange = { quickInput = it },
-                selectedUnit = selectedUnitOverride,
-                onSelectUnit = { unit ->
-                    selectedUnitOverride = if (selectedUnitOverride == unit) null else unit
-                },
-                selectedCategory = selectedCategoryOverride,
-                onSelectCategory = { category ->
-                    selectedCategoryOverride =
-                        if (selectedCategoryOverride == category) null else category
-                },
-                manualQty = manualQtyOverride,
-                useManualQty = useManualQty,
-                onStepManualQty = { delta ->
-                    useManualQty = true
-                    val step = ShoppingUnit.stepFor(selectedUnitOverride ?: s.defaultUnit)
-                    val next = if (delta > 0) manualQtyOverride + step else manualQtyOverride - step
-                    manualQtyOverride = next.coerceAtLeast(step)
-                },
-                onSubmit = ::submitQuickAdd
-            )
+            AnimatedVisibility(
+                visible = showQuickAddBar,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            ) {
+                QuickAddItemBar(
+                    isDark = isDark,
+                    input = quickInput,
+                    onInputChange = { quickInput = it },
+                    selectedUnit = selectedUnitOverride,
+                    onSelectUnit = { unit ->
+                        selectedUnitOverride = if (selectedUnitOverride == unit) null else unit
+                    },
+                    selectedCategory = selectedCategoryOverride,
+                    onSelectCategory = { category ->
+                        selectedCategoryOverride =
+                            if (selectedCategoryOverride == category) null else category
+                    },
+                    manualQty = manualQtyOverride,
+                    useManualQty = useManualQty,
+                    onStepManualQty = { delta ->
+                        useManualQty = true
+                        val step = ShoppingUnit.stepFor(selectedUnitOverride ?: s.defaultUnit)
+                        val next =
+                            if (delta > 0) manualQtyOverride + step else manualQtyOverride - step
+                        manualQtyOverride = next.coerceAtLeast(step)
+                    },
+                    onSubmit = ::submitQuickAdd,
+                    onClose = ::closeQuickAddBar
+                )
+            }
         }
     ) { innerPadding ->
         Box(
@@ -522,7 +578,7 @@ fun ListDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Type items below like \"2 kg Tomatoes\" or tap the paste icon above to add a vertical list.",
+                            text = "Tap the + button to add items like \"2 kg Tomatoes\" or tap the paste icon above to add a vertical list.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -538,7 +594,7 @@ fun ListDetailScreen(
                             start = 16.dp,
                             end = 16.dp,
                             top = 4.dp,
-                            bottom = 20.dp
+                            bottom = if (showQuickAddBar) 20.dp else 96.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(rowSpacing),
                         modifier = Modifier.fillMaxSize()
@@ -988,6 +1044,7 @@ private fun ShoppingItemRow(
 
 @Composable
 private fun QuickAddItemBar(
+    isDark: Boolean,
     input: String,
     onInputChange: (String) -> Unit,
     selectedUnit: String?,
@@ -997,9 +1054,16 @@ private fun QuickAddItemBar(
     manualQty: Double,
     useManualQty: Boolean,
     onStepManualQty: (Double) -> Unit,
-    onSubmit: () -> Unit
+    onSubmit: () -> Unit,
+    onClose: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
 
     Surface(
         tonalElevation = 3.dp,
@@ -1118,6 +1182,18 @@ private fun QuickAddItemBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("quick_add_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close add item bar"
+                    )
+                }
+
                 OutlinedTextField(
                     value = input,
                     onValueChange = onInputChange,
@@ -1128,6 +1204,7 @@ private fun QuickAddItemBar(
                     keyboardActions = KeyboardActions(onDone = { onSubmit() }),
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(focusRequester)
                         .testTag("quick_add_input")
                 )
 
