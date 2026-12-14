@@ -33,11 +33,15 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --no-daemon --stacktrace
 
+      - name: Rename APK with version after space
+        run: |
+          cp "app/build/outputs/apk/debug/app-debug.apk" "app/build/outputs/apk/debug/shopticker 1.0.${{ github.run_number }}.apk"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: shopticker-apk
+          path: app/build/outputs/apk/debug/shopticker 1.0.${{ github.run_number }}.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
@@ -47,4 +51,5 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: |
+            app/build/outputs/apk/debug/shopticker 1.0.${{ github.run_number }}.apk
