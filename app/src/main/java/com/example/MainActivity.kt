@@ -115,6 +115,21 @@ private fun DayCartApp(
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            }
+            val label = com.example.data.LocalBackupManager.resolveFolderDisplayName(uri)
+            homeViewModel.setAutoBackupFolder(uri.toString(), label)
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -164,6 +179,9 @@ private fun DayCartApp(
                 },
                 onRestoreDeletedList = { list ->
                     homeViewModel.restoreDeletedList(list)
+                },
+                onChooseBackupFolder = {
+                    folderPickerLauncher.launch(null)
                 },
                 onExportBackup = {
                     val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -227,6 +245,9 @@ private fun DayCartApp(
                 backupStatus = backupStatus,
                 statusMessage = statusMessage,
                 viewModel = settingsViewModel,
+                onChooseBackupFolder = {
+                    folderPickerLauncher.launch(null)
+                },
                 onExportBackup = {
                     val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                     exportLauncher.launch("shop-ticker-backup-$dateStamp.json")

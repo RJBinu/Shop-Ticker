@@ -112,5 +112,7 @@ data class AppSettings(
     val confirmBeforeClearTicked: Boolean = false,
 
     // Backup & Storage
-    val autoBackupEnabled: Boolean = true
+    val autoBackupEnabled: Boolean = true,
+    val autoBackupFolderUri: String = "",
+    val autoBackupFolderLabel: String = ""
 )

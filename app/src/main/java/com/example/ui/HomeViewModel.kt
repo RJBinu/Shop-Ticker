@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 class HomeViewModel(
     private val repository: ShoppingRepository,
-    settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -161,6 +161,14 @@ class HomeViewModel(
                 .onFailure { err ->
                     _statusMessage.value = err.message ?: "No auto-backup available"
                 }
+        }
+    }
+
+    fun setAutoBackupFolder(uri: String, label: String) {
+        viewModelScope.launch {
+            settingsRepository.setAutoBackupFolder(uri, label)
+            repository.runManualAutoBackupNow()
+            _statusMessage.value = "Auto-backup folder set to $label"
         }
     }
 

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -851,9 +852,9 @@ private fun ShoppingItemRow(
             tone = itemTone,
             isDark = isDark,
             ratio = settings.tintIntensity.ratio * 0.42f
-        ).copy(alpha = 0.68f)
+        )
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.68f)
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
 
     val containerColor by animateColorAsState(
@@ -895,7 +896,7 @@ private fun ShoppingItemRow(
                 targetValue = if (isArmed) {
                     MaterialTheme.colorScheme.onErrorContainer
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
                 },
                 label = "swipe_delete_tint"
             )
@@ -907,21 +908,11 @@ private fun ShoppingItemRow(
                     .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Delete",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = swipeIconTint
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = stringResource(R.string.delete_item_cd),
-                        tint = swipeIconTint
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = stringResource(R.string.delete_item_cd),
+                    tint = swipeIconTint
+                )
             }
         }
     ) {
@@ -943,7 +934,9 @@ private fun ShoppingItemRow(
                 .fillMaxWidth()
                 .clip(cornerShape)
                 .combinedClickable(
-                    onClick = onToggle,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
                     onLongClick = {
                         if (settings.hapticFeedback) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -957,14 +950,14 @@ private fun ShoppingItemRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(rowPadding)
-                    .alpha(contentAlpha),
+                    .padding(rowPadding),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onToggle,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .alpha(contentAlpha)
                         .testTag("tick_item_${item.id}")
                 ) {
                     Icon(
@@ -983,7 +976,7 @@ private fun ShoppingItemRow(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
 
@@ -1000,6 +993,7 @@ private fun ShoppingItemRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
+                        .alpha(contentAlpha)
                         .padding(end = 6.dp)
                 )
 
@@ -1007,7 +1001,9 @@ private fun ShoppingItemRow(
                     CategoryTag(
                         category = category,
                         onClick = onEditItem,
-                        modifier = Modifier.testTag("item_category_tag_${item.id}")
+                        modifier = Modifier
+                            .alpha(contentAlpha)
+                            .testTag("item_category_tag_${item.id}")
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
@@ -1021,6 +1017,7 @@ private fun ShoppingItemRow(
                         MaterialTheme.colorScheme.secondaryContainer
                     },
                     modifier = Modifier
+                        .alpha(contentAlpha)
                         .clip(RoundedCornerShape(9.dp))
                         .clickable(onClick = onEditItem)
                         .testTag("qty_pill_${item.id}")
@@ -1036,6 +1033,27 @@ private fun ShoppingItemRow(
                         },
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
+                }
+
+                if (item.isChecked) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    IconButton(
+                        onClick = {
+                            if (settings.hapticFeedback) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            onDelete()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("delete_ticked_item_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.delete_item_cd),
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+                        )
+                    }
                 }
             }
         }

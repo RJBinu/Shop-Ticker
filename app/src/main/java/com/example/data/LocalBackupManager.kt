@@ -1,7 +1,13 @@
 package com.example.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import com.example.domain.ShoppingCategory
 import kotlinx.coroutines.Dispatchers
@@ -16,14 +22,16 @@ import java.io.File
 data class BackupStatus(
     val lastBackupTimestamp: Long? = null,
     val backupSizeBytes: Long = 0L,
-    val listCount: Int = 0
+    val listCount: Int = 0,
+    val activeLocationLabel: String = "",
+    val externalBackupActive: Boolean = false
 )
 
 class LocalBackupManager(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val backupDir: File get() = File(context.filesDir, "backups")
-    private val autoBackupFile: File get() = File(backupDir, AUTO_BACKUP_FILENAME)
+    private val autoBackupFile: File get() = File(backupDir, INTERNAL_BACKUP_FILENAME)
 
     private val _status = MutableStateFlow(loadInitialStatus())
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
@@ -32,35 +40,73 @@ class LocalBackupManager(private val context: Context) {
         val ts = prefs.getLong(KEY_LAST_BACKUP_TS, -1L).takeIf { it > 0L }
         val count = prefs.getInt(KEY_LAST_BACKUP_LIST_COUNT, 0)
         val size = if (autoBackupFile.exists()) autoBackupFile.length() else 0L
+        val lastLabel = prefs.getString(KEY_LAST_LOCATION_LABEL, "").orEmpty()
+        val externalActive = prefs.getBoolean(KEY_EXTERNAL_ACTIVE, false)
         return BackupStatus(
             lastBackupTimestamp = ts,
             backupSizeBytes = size,
-            listCount = count
+            listCount = count,
+            activeLocationLabel = lastLabel.ifBlank { defaultLocationLabel() },
+            externalBackupActive = externalActive
         )
     }
 
-    suspend fun writeAutoBackup(lists: List<ShoppingListWithItems>) = withContext(Dispatchers.IO) {
+    suspend fun writeAutoBackup(
+        lists: List<ShoppingListWithItems>,
+        customFolderUri: String = ""
+    ) = withContext(Dispatchers.IO) {
         val json = serializeToJson(lists)
+
+        // 1. Always update app-private snapshot as a fast fallback.
         if (!backupDir.exists()) {
             backupDir.mkdirs()
         }
-        val tempFile = File(backupDir, "$AUTO_BACKUP_FILENAME.tmp")
+        val tempFile = File(backupDir, "$INTERNAL_BACKUP_FILENAME.tmp")
         tempFile.writeText(json, Charsets.UTF_8)
         if (autoBackupFile.exists()) {
             autoBackupFile.delete()
         }
         tempFile.renameTo(autoBackupFile)
 
+        // 2. Write persistent external copy that survives app uninstall.
+        var externalSuccess = false
+        var locationLabel = defaultLocationLabel()
+
+        if (customFolderUri.isNotBlank()) {
+            val treeUri = Uri.parse(customFolderUri)
+            val safResult = writeToSafTree(treeUri, json)
+            if (safResult.isSuccess) {
+                externalSuccess = true
+                locationLabel = resolveFolderDisplayName(treeUri)
+            }
+        }
+
+        if (!externalSuccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val mediaResult = writeToDefaultDocumentsFolder(json)
+            if (mediaResult.isSuccess) {
+                externalSuccess = true
+                locationLabel = DEFAULT_PUBLIC_FOLDER_LABEL
+            }
+        }
+
+        if (!externalSuccess && customFolderUri.isBlank() && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            locationLabel = "App storage (choose a folder to keep after uninstall)"
+        }
+
         val now = System.currentTimeMillis()
         prefs.edit {
             putLong(KEY_LAST_BACKUP_TS, now)
             putInt(KEY_LAST_BACKUP_LIST_COUNT, lists.size)
+            putString(KEY_LAST_LOCATION_LABEL, locationLabel)
+            putBoolean(KEY_EXTERNAL_ACTIVE, externalSuccess)
         }
 
         _status.value = BackupStatus(
             lastBackupTimestamp = now,
             backupSizeBytes = autoBackupFile.length(),
-            listCount = lists.size
+            listCount = lists.size,
+            activeLocationLabel = locationLabel,
+            externalBackupActive = externalSuccess
         )
     }
 
@@ -68,7 +114,7 @@ class LocalBackupManager(private val context: Context) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val json = serializeToJson(lists)
-                context.contentResolver.openOutputStream(uri)?.use { out ->
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                     out.flush()
                 } ?: error("Unable to open destination file")
@@ -86,13 +132,195 @@ class LocalBackupManager(private val context: Context) {
             }
         }
 
-    suspend fun readAutoBackupIfAvailable(): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>? =
+    suspend fun readAutoBackupIfAvailable(
+        customFolderUri: String = ""
+    ): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>? =
         withContext(Dispatchers.IO) {
+            // 1. Try user-selected persistent folder first.
+            if (customFolderUri.isNotBlank()) {
+                val fromSaf = readFromSafTree(Uri.parse(customFolderUri))
+                if (fromSaf != null) return@withContext fromSaf
+            }
+
+            // 2. Try default MediaStore Documents/Shop ticker/backups folder.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fromMediaStore = readFromDefaultDocumentsFolder()
+                if (fromMediaStore != null) return@withContext fromMediaStore
+            }
+
+            // 3. Fall back to internal app-private snapshot.
             if (!autoBackupFile.exists()) return@withContext null
             runCatching {
                 deserializeFromJson(autoBackupFile.readText(Charsets.UTF_8))
             }.getOrNull()
         }
+
+    private fun writeToSafTree(treeUri: Uri, json: String): Result<Unit> = runCatching {
+        val resolver = context.contentResolver
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val targetDirUri = ensureSafBackupFolder(treeUri, rootDocId)
+        val targetDirDocId = DocumentsContract.getDocumentId(targetDirUri)
+
+        val existingFileUri = findChildDocument(
+            treeUri = treeUri,
+            parentDocId = targetDirDocId,
+            displayName = EXTERNAL_BACKUP_FILENAME
+        )
+
+        val fileUri = existingFileUri ?: DocumentsContract.createDocument(
+            resolver,
+            targetDirUri,
+            MIME_JSON,
+            EXTERNAL_BACKUP_FILENAME
+        ) ?: error("Could not create backup file in selected folder")
+
+        resolver.openOutputStream(fileUri, "wt")?.use { out ->
+            out.write(json.toByteArray(Charsets.UTF_8))
+            out.flush()
+        } ?: error("Could not open backup file for writing")
+    }
+
+    private fun readFromSafTree(
+        treeUri: Uri
+    ): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>? = runCatching {
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val targetDirUri = findSafBackupFolder(treeUri, rootDocId) ?: return@runCatching null
+        val targetDirDocId = DocumentsContract.getDocumentId(targetDirUri)
+        val fileUri = findChildDocument(
+            treeUri = treeUri,
+            parentDocId = targetDirDocId,
+            displayName = EXTERNAL_BACKUP_FILENAME
+        ) ?: return@runCatching null
+
+        val jsonText = context.contentResolver.openInputStream(fileUri)?.use { input ->
+            input.bufferedReader(Charsets.UTF_8).readText()
+        } ?: return@runCatching null
+        deserializeFromJson(jsonText)
+    }.getOrNull()
+
+    private fun ensureSafBackupFolder(treeUri: Uri, rootDocId: String): Uri {
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val rootName = rootDocId.substringAfterLast('/').substringAfterLast(':')
+        if (rootName.equals(BACKUP_SUBFOLDER_NAME, ignoreCase = true)) {
+            return rootUri
+        }
+
+        val appFolderUri = if (rootName.equals(APP_FOLDER_NAME, ignoreCase = true)) {
+            rootUri
+        } else {
+            findChildDirectory(treeUri, rootDocId, APP_FOLDER_NAME)
+                ?: DocumentsContract.createDocument(
+                    context.contentResolver,
+                    rootUri,
+                    DocumentsContract.Document.MIME_TYPE_DIR,
+                    APP_FOLDER_NAME
+                )
+                ?: error("Could not create '$APP_FOLDER_NAME' folder")
+        }
+
+        val appFolderDocId = DocumentsContract.getDocumentId(appFolderUri)
+        return findChildDirectory(treeUri, appFolderDocId, BACKUP_SUBFOLDER_NAME)
+            ?: DocumentsContract.createDocument(
+                context.contentResolver,
+                appFolderUri,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                BACKUP_SUBFOLDER_NAME
+            )
+            ?: error("Could not create '$BACKUP_SUBFOLDER_NAME' folder")
+    }
+
+    private fun findSafBackupFolder(treeUri: Uri, rootDocId: String): Uri? {
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val rootName = rootDocId.substringAfterLast('/').substringAfterLast(':')
+        if (rootName.equals(BACKUP_SUBFOLDER_NAME, ignoreCase = true)) {
+            return rootUri
+        }
+        val appFolderUri = if (rootName.equals(APP_FOLDER_NAME, ignoreCase = true)) {
+            rootUri
+        } else {
+            findChildDirectory(treeUri, rootDocId, APP_FOLDER_NAME) ?: return null
+        }
+        val appFolderDocId = DocumentsContract.getDocumentId(appFolderUri)
+        return findChildDirectory(treeUri, appFolderDocId, BACKUP_SUBFOLDER_NAME)
+    }
+
+    private fun findChildDirectory(treeUri: Uri, parentDocId: String, name: String): Uri? =
+        findChild(treeUri, parentDocId, name, wantDirectory = true)
+
+    private fun findChildDocument(treeUri: Uri, parentDocId: String, displayName: String): Uri? =
+        findChild(treeUri, parentDocId, displayName, wantDirectory = false)
+
+    private fun findChild(
+        treeUri: Uri,
+        parentDocId: String,
+        targetName: String,
+        wantDirectory: Boolean
+    ): Uri? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        return context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
+                val displayName = if (nameIdx >= 0) cursor.getString(nameIdx) else continue
+                val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else ""
+                val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                if (isDir == wantDirectory && displayName.equals(targetName, ignoreCase = true)) {
+                    return@use DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                }
+            }
+            null
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun writeToDefaultDocumentsFolder(json: String): Result<Unit> = runCatching {
+        val resolver = context.contentResolver
+        val savedUriString = prefs.getString(KEY_MEDIASTORE_URI, null)
+        if (!savedUriString.isNullOrBlank()) {
+            val savedUri = Uri.parse(savedUriString)
+            val wroteExisting = runCatching {
+                resolver.openOutputStream(savedUri, "wt")?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    true
+                } ?: false
+            }.getOrDefault(false)
+            if (wroteExisting) return@runCatching
+        }
+
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, EXTERNAL_BACKUP_FILENAME)
+            put(MediaStore.MediaColumns.MIME_TYPE, MIME_JSON)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, DEFAULT_RELATIVE_PATH)
+        }
+        val newUri = resolver.insert(collection, values)
+            ?: error("Could not create backup in $DEFAULT_PUBLIC_FOLDER_LABEL")
+        resolver.openOutputStream(newUri, "wt")?.use { out ->
+            out.write(json.toByteArray(Charsets.UTF_8))
+            out.flush()
+        } ?: error("Could not open backup stream in $DEFAULT_PUBLIC_FOLDER_LABEL")
+
+        prefs.edit { putString(KEY_MEDIASTORE_URI, newUri.toString()) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun readFromDefaultDocumentsFolder(): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>? =
+        runCatching {
+            val savedUriString = prefs.getString(KEY_MEDIASTORE_URI, null) ?: return@runCatching null
+            val savedUri = Uri.parse(savedUriString)
+            val jsonText = context.contentResolver.openInputStream(savedUri)?.use { input ->
+                input.bufferedReader(Charsets.UTF_8).readText()
+            } ?: return@runCatching null
+            deserializeFromJson(jsonText)
+        }.getOrNull()
 
     fun serializeToJson(lists: List<ShoppingListWithItems>): String {
         val root = JSONObject()
@@ -168,9 +396,41 @@ class LocalBackupManager(private val context: Context) {
     }
 
     companion object {
+        const val APP_FOLDER_NAME = "Shop ticker"
+        const val BACKUP_SUBFOLDER_NAME = "backups"
+        const val DEFAULT_PUBLIC_FOLDER_LABEL = "Documents/Shop ticker/backups"
+        private const val DEFAULT_RELATIVE_PATH = "Documents/Shop ticker/backups"
+
         private const val PREFS_NAME = "daycart_backup_prefs"
         private const val KEY_LAST_BACKUP_TS = "last_backup_ts"
         private const val KEY_LAST_BACKUP_LIST_COUNT = "last_backup_list_count"
-        private const val AUTO_BACKUP_FILENAME = "daycart_auto_backup.json"
+        private const val KEY_LAST_LOCATION_LABEL = "last_location_label"
+        private const val KEY_EXTERNAL_ACTIVE = "external_backup_active"
+        private const val KEY_MEDIASTORE_URI = "mediastore_backup_uri"
+        private const val INTERNAL_BACKUP_FILENAME = "daycart_auto_backup.json"
+        private const val EXTERNAL_BACKUP_FILENAME = "shopticker_auto_backup.json"
+        private const val MIME_JSON = "application/json"
+
+        fun defaultLocationLabel(): String {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                DEFAULT_PUBLIC_FOLDER_LABEL
+            } else {
+                "App storage"
+            }
+        }
+
+        fun resolveFolderDisplayName(treeUri: Uri): String {
+            val rawId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }
+                .getOrNull()
+                .orEmpty()
+            val cleanPath = rawId.substringAfter(':').trim('/')
+            val lastSegment = cleanPath.substringAfterLast('/')
+            return when {
+                cleanPath.isBlank() -> "$APP_FOLDER_NAME/$BACKUP_SUBFOLDER_NAME"
+                lastSegment.equals(BACKUP_SUBFOLDER_NAME, ignoreCase = true) -> cleanPath
+                lastSegment.equals(APP_FOLDER_NAME, ignoreCase = true) -> "$cleanPath/$BACKUP_SUBFOLDER_NAME"
+                else -> "$cleanPath/$APP_FOLDER_NAME/$BACKUP_SUBFOLDER_NAME"
+            }
+        }
     }
 }

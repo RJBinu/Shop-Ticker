@@ -109,9 +109,21 @@ class SettingsViewModel(
         }
     }
 
+    fun setAutoBackupFolder(uri: String, label: String) = launch {
+        settingsRepository.setAutoBackupFolder(uri, label)
+        shoppingRepository.runManualAutoBackupNow()
+        _statusMessage.value = "Auto-backup folder set to $label"
+    }
+
+    fun clearAutoBackupFolder() = launch {
+        settingsRepository.setAutoBackupFolder("", "")
+        shoppingRepository.runManualAutoBackupNow()
+        _statusMessage.value = "Using default Shop ticker/backups folder"
+    }
+
     fun runBackupSnapshotNow() = launch {
         shoppingRepository.runManualAutoBackupNow()
-        _statusMessage.value = "Saved on-device backup snapshot"
+        _statusMessage.value = "Saved backup snapshot"
     }
 
     fun restoreAutoBackup() = launch {

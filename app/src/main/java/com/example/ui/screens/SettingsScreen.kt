@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
@@ -84,6 +85,7 @@ fun SettingsScreen(
     backupStatus: BackupStatus,
     statusMessage: String?,
     viewModel: SettingsViewModel,
+    onChooseBackupFolder: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onBack: () -> Unit
@@ -606,9 +608,32 @@ fun SettingsScreen(
                                 testTag = "setting_auto_backup"
                             )
                             SettingsDivider()
+                            val activeFolder = settings.autoBackupFolderLabel.ifBlank {
+                                backupStatus.activeLocationLabel.ifBlank {
+                                    "Documents/Shop ticker/backups"
+                                }
+                            }
+                            SettingsActionRow(
+                                title = "Auto-Backup Folder",
+                                subtitle = "$activeFolder (kept after uninstall)",
+                                icon = Icons.Rounded.FolderOpen,
+                                onClick = onChooseBackupFolder,
+                                testTag = "setting_choose_backup_folder"
+                            )
+                            if (settings.autoBackupFolderUri.isNotBlank()) {
+                                SettingsDivider()
+                                SettingsActionRow(
+                                    title = "Use Default Backup Folder",
+                                    subtitle = "Reset back to Documents/Shop ticker/backups",
+                                    icon = Icons.Rounded.Restore,
+                                    onClick = viewModel::clearAutoBackupFolder,
+                                    testTag = "setting_reset_backup_folder"
+                                )
+                            }
+                            SettingsDivider()
                             SettingsActionRow(
                                 title = "Save Backup Snapshot Now",
-                                subtitle = "Write an updated on-device backup immediately",
+                                subtitle = "Write an updated backup to your folder immediately",
                                 icon = Icons.Rounded.Save,
                                 onClick = viewModel::runBackupSnapshotNow,
                                 testTag = "setting_backup_now"

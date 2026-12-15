@@ -117,6 +117,7 @@ fun HomeScreen(
     onUpdateItemDetails: (ShoppingItemEntity, String, Double, String, String) -> Unit,
     onDeleteList: (ShoppingListWithItems) -> Unit,
     onRestoreDeletedList: (ShoppingListWithItems) -> Unit,
+    onChooseBackupFolder: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRestoreAutoBackup: () -> Unit,
@@ -400,6 +401,11 @@ fun HomeScreen(
     if (showBackupSheet) {
         BackupSheet(
             backupStatus = backupStatus,
+            configuredFolderLabel = settings.autoBackupFolderLabel,
+            onChooseBackupFolder = {
+                showBackupSheet = false
+                onChooseBackupFolder()
+            },
             onExportBackup = {
                 showBackupSheet = false
                 onExportBackup()

@@ -244,7 +244,8 @@ class ShoppingRepository(
     }
 
     suspend fun restoreLatestLocalAutoBackup(): Result<Int> {
-        val entries = backupManager.readAutoBackupIfAvailable()
+        val folderUri = settingsRepository.settings.first().autoBackupFolderUri
+        val entries = backupManager.readAutoBackupIfAvailable(customFolderUri = folderUri)
             ?: return Result.failure(IllegalStateException("No automatic local backup found yet"))
         dao.replaceAllFromBackup(entries)
         triggerAutoBackupIfEnabled()
@@ -252,16 +253,20 @@ class ShoppingRepository(
     }
 
     suspend fun runManualAutoBackupNow() {
+        val folderUri = settingsRepository.settings.first().autoBackupFolderUri
         val all = dao.getAllListsWithItemsOnce()
-        backupManager.writeAutoBackup(all)
+        backupManager.writeAutoBackup(all, customFolderUri = folderUri)
     }
 
     private fun triggerAutoBackupIfEnabled() {
         backupScope.launch {
-            val enabled = settingsRepository.settings.first().autoBackupEnabled
-            if (enabled) {
+            val currentSettings = settingsRepository.settings.first()
+            if (currentSettings.autoBackupEnabled) {
                 val all = dao.getAllListsWithItemsOnce()
-                backupManager.writeAutoBackup(all)
+                backupManager.writeAutoBackup(
+                    lists = all,
+                    customFolderUri = currentSettings.autoBackupFolderUri
+                )
             }
         }
     }

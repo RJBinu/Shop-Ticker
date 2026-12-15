@@ -58,6 +58,8 @@ class SettingsRepository(private val context: Context) {
         val CONFIRM_BEFORE_CLEAR_TICKED = booleanPreferencesKey("confirm_before_clear_ticked")
 
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+        val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
+        val AUTO_BACKUP_FOLDER_LABEL = stringPreferencesKey("auto_backup_folder_label")
     }
 
     val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -101,7 +103,9 @@ class SettingsRepository(private val context: Context) {
             swipeToDeleteEnabled = prefs[Keys.SWIPE_TO_DELETE_ENABLED] ?: true,
             confirmBeforeClearTicked = prefs[Keys.CONFIRM_BEFORE_CLEAR_TICKED] ?: false,
 
-            autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true
+            autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
+            autoBackupFolderUri = prefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
+            autoBackupFolderLabel = prefs[Keys.AUTO_BACKUP_FOLDER_LABEL] ?: ""
         )
     }
 
@@ -145,6 +149,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun setConfirmBeforeClearTicked(value: Boolean) = update { it[Keys.CONFIRM_BEFORE_CLEAR_TICKED] = value }
 
     suspend fun setAutoBackupEnabled(value: Boolean) = update { it[Keys.AUTO_BACKUP_ENABLED] = value }
+    suspend fun setAutoBackupFolder(uri: String, label: String) = update {
+        it[Keys.AUTO_BACKUP_FOLDER_URI] = uri
+        it[Keys.AUTO_BACKUP_FOLDER_LABEL] = label
+    }
 
     suspend fun resetAllSettings() {
         context.settingsDataStore.edit { it.clear() }

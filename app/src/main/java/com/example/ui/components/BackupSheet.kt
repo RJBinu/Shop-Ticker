@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Upload
@@ -41,6 +42,8 @@ import com.example.domain.DayNameFormatter
 @Composable
 fun BackupSheet(
     backupStatus: BackupStatus,
+    configuredFolderLabel: String,
+    onChooseBackupFolder: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRestoreAutoBackup: () -> Unit,
@@ -122,17 +125,40 @@ fun BackupSheet(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Android Auto Backup Enabled",
+                            text = "Persistent Auto-Backup Folder",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        val locationText = configuredFolderLabel.ifBlank {
+                            backupStatus.activeLocationLabel.ifBlank { "Documents/Shop ticker/backups" }
+                        }
                         Text(
-                            text = "Your local database and snapshots are included in Android device backup & transfer.",
+                            text = "Folder: $locationText — saved outside app data so backups survive uninstall.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+            }
+
+            OutlinedButton(
+                onClick = onChooseBackupFolder,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("choose_backup_folder_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    if (configuredFolderLabel.isBlank()) "Choose Auto-Backup Folder"
+                    else "Change Auto-Backup Folder"
+                )
             }
 
             Row(
