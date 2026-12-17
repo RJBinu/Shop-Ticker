@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -91,6 +90,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -246,23 +247,48 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val isListsHome = activeTab == HomeTab.LISTS
+                        val badgeColor = when {
+                            isListsHome && isDark -> Color(0xFF1A1D1B)
+                            isListsHome -> Color.White
+                            else -> MaterialTheme.colorScheme.primaryContainer
+                        }
+                        val badgeBorder = when {
+                            isListsHome && isDark -> BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            )
+                            isListsHome -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            isDark -> null
+                            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                        }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = if (isDark) {
-                                null
-                            } else {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
-                            },
+                            color = badgeColor,
+                            border = badgeBorder,
                             modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 when (activeTab) {
-                                    HomeTab.LISTS -> Icon(
-                                        imageVector = Icons.Rounded.ShoppingBasket,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp)
+                                    HomeTab.LISTS -> Image(
+                                        painter = painterResource(R.drawable.ic_shop_ticker_bw),
+                                        contentDescription = stringResource(R.string.app_name),
+                                        contentScale = ContentScale.Fit,
+                                        colorFilter = if (isDark) {
+                                            ColorFilter.colorMatrix(
+                                                ColorMatrix(
+                                                    floatArrayOf(
+                                                        -1f, 0f, 0f, 0f, 255f,
+                                                        0f, -1f, 0f, 0f, 255f,
+                                                        0f, 0f, -1f, 0f, 255f,
+                                                        0f, 0f, 0f, 1f, 0f
+                                                    )
+                                                )
+                                            )
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier.size(26.dp)
                                     )
 
                                     HomeTab.AUDIT -> Icon(
