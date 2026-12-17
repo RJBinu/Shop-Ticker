@@ -1,5 +1,5 @@
 {
-  "name": "shop ticker",
+  "name": "Shop Ticker",
   "description": "Personal shopping list app that converts copied vertical text into quantity-aware checklists named automatically by day, with local storage and automatic backup.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

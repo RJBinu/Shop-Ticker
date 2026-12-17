@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">shop ticker</string>
+    <string name="app_name">Shop Ticker</string>
     <string name="paste_list_cta">Paste List</string>
     <string name="new_empty_list_cta">Empty List</string>
     <string name="empty_state_title">No shopping lists yet</string>
