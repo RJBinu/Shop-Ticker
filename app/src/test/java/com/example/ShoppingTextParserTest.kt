@@ -200,4 +200,70 @@ class ShoppingTextParserTest {
         )
         assertEquals("Groceries • 2026-11-26 (2)", second)
     }
+
+    @Test
+    fun parsesCommaSeparatedListWithQuantitiesAndPlainItems() {
+        val raw = "2kg rice, 3l milk, 6 pcs eggs, 2 packs bread, tomatoes, apples"
+        val items = ShoppingTextParser.parseList(raw)
+
+        assertEquals(6, items.size)
+
+        assertEquals("rice", items[0].name)
+        assertEquals(2.0, items[0].quantity, 0.001)
+        assertEquals("kg", items[0].unit)
+
+        assertEquals("milk", items[1].name)
+        assertEquals(3.0, items[1].quantity, 0.001)
+        assertEquals("L", items[1].unit)
+
+        assertEquals("eggs", items[2].name)
+        assertEquals(6.0, items[2].quantity, 0.001)
+        assertEquals("pcs", items[2].unit)
+
+        assertEquals("bread", items[3].name)
+        assertEquals(2.0, items[3].quantity, 0.001)
+        assertEquals("pack", items[3].unit)
+
+        assertEquals("tomatoes", items[4].name)
+        assertEquals(1.0, items[4].quantity, 0.001)
+        assertEquals("pcs", items[4].unit)
+
+        assertEquals("apples", items[5].name)
+        assertEquals(1.0, items[5].quantity, 0.001)
+        assertEquals("pcs", items[5].unit)
+    }
+
+    @Test
+    fun parsesCommaDecimalNumbersSemicolonsInlineBulletsAndAndClauses() {
+        val raw = "1,5kg tomatoes,2,5 l milk; • rice • butter, and 6 pcs eggs"
+        val items = ShoppingTextParser.parseList(raw)
+
+        assertEquals(5, items.size)
+
+        assertEquals("tomatoes", items[0].name)
+        assertEquals(1.5, items[0].quantity, 0.001)
+        assertEquals("kg", items[0].unit)
+
+        assertEquals("milk", items[1].name)
+        assertEquals(2.5, items[1].quantity, 0.001)
+        assertEquals("L", items[1].unit)
+
+        assertEquals("rice", items[2].name)
+        assertEquals("butter", items[3].name)
+
+        assertEquals("eggs", items[4].name)
+        assertEquals(6.0, items[4].quantity, 0.001)
+        assertEquals("pcs", items[4].unit)
+    }
+
+    @Test
+    fun replacesCommaSeparatedItemInPlace() {
+        val raw = "2kg rice, 3l milk, 6 pcs eggs"
+        val updated = ShoppingTextParser.replaceParsedItemAt(
+            rawText = raw,
+            itemIndex = 1,
+            replacement = "2 L Whole Milk"
+        )
+        assertEquals("2kg rice, 2 L Whole Milk, 6 pcs eggs", updated)
+    }
 }

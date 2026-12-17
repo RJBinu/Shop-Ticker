@@ -2,7 +2,10 @@ package com.example
 
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -66,6 +69,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        applyHighestRefreshRate()
         extractSharedText(intent)
 
         setContent {
@@ -115,10 +119,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applyHighestRefreshRate()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyHighestRefreshRate()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         extractSharedText(intent)
+    }
+
+    private fun applyHighestRefreshRate() {
+        runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display ?: getSystemService(DisplayManager::class.java)
+                    ?.getDisplay(Display.DEFAULT_DISPLAY)
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+
+            val currentMode = activeDisplay.mode
+            val highestMode = activeDisplay.supportedModes
+                .filter { mode ->
+                    mode.physicalWidth == currentMode.physicalWidth &&
+                        mode.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+                ?: activeDisplay.supportedModes.maxByOrNull { it.refreshRate }
+                ?: currentMode
+
+            val params = window.attributes
+            var changed = false
+            if (params.preferredDisplayModeId != highestMode.modeId) {
+                params.preferredDisplayModeId = highestMode.modeId
+                changed = true
+            }
+            if (params.preferredRefreshRate != highestMode.refreshRate) {
+                params.preferredRefreshRate = highestMode.refreshRate
+                changed = true
+            }
+            if (changed) {
+                window.attributes = params
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                window.isFrameRatePowerSavingsBalanced = false
+            }
+        }
     }
 
     private fun extractSharedText(intent: Intent?) {

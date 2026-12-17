@@ -86,12 +86,6 @@ object ShoppingTextParser {
         """^\s*(?:\[\s*[xX✓✔]?\s*\]\s*|[-*•◦▪▸▹✓✔]+\s*|\d+[.)]\s+)"""
     )
 
-    // Leading quantity + explicit unit: e.g. "2 kg Tomatoes", "1/2 kg Ginger", "2 packs Butter"
-    private val leadingQtyWithUnitRegex = Regex(
-        """^(\d+(?:[.,]\d+)?|\d+/\d+)\s*(?:[x×]\s*)?($unitPattern)(?:\b|[x×])?\s+(.+)$""",
-        RegexOption.IGNORE_CASE
-    )
-
     // Leading bare number without unit: e.g. "4 Apples", "2 Bread"
     private val leadingBareNumberRegex = Regex(
         """^(\d+(?:[.,]\d+)?|\d+/\d+)\s+(.+)$"""
@@ -103,9 +97,27 @@ object ShoppingTextParser {
         RegexOption.IGNORE_CASE
     )
 
+    // Leading number glued directly to unit without space: e.g. "500g Sugar", "1.5L Milk", "2kg rice"
+    private val leadingAttachedUnitRegex = Regex(
+        """^(\d+(?:[.,]\d+)?|\d+/\d+)($unitPattern)\.?\s+(.+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Leading quantity + explicit unit: e.g. "2 kg Tomatoes", "1/2 kg Ginger", "2 packs bread"
+    private val leadingQtyWithUnitRegex = Regex(
+        """^(\d+(?:[.,]\d+)?|\d+/\d+)\s*(?:[x×]\s*)?($unitPattern)\.?(?:\b|[x×])?\s+(.+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Trailing number glued directly to unit: e.g. "Milk 1.5L", "Sugar 500g"
+    private val trailingAttachedUnitRegex = Regex(
+        """^(.+?)\s+(?:\(?)(\d+(?:[.,]\d+)?|\d+/\d+)($unitPattern)\.?(?:\)?)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
     // Trailing quantity + unit: e.g. "Tomatoes - 2 kg", "Milk 1.5L", "Sugar (500g)", "Eggs x6"
     private val trailingQtyUnitRegex = Regex(
-        """^(.+?)\s*(?:[-–—:,]|\s)\s*\(?(\d+(?:[.,]\d+)?|\d+/\d+)\s*($unitPattern)\)?\s*$""",
+        """^(.+?)\s*(?:[-–—:,]|\s)\s*\(?(\d+(?:[.,]\d+)?|\d+/\d+)\s*($unitPattern)\.?(?:\)?)\s*$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -122,27 +134,127 @@ object ShoppingTextParser {
         RegexOption.IGNORE_CASE
     )
 
-    // Leading number glued directly to unit without space: e.g. "500g Sugar", "1.5L Milk"
-    private val leadingAttachedUnitRegex = Regex(
-        """^(\d+(?:[.,]\d+)?|\d+/\d+)($unitPattern)\s+(.+)$""",
-        RegexOption.IGNORE_CASE
+    // Item separator regex: newlines, semicolons, commas (preserving decimal commas like 1,5),
+    // and inline bullet symbols. When stripBulletsAndNumbers is enabled, also splits before inline
+    // numbered list markers like "1. Rice 2. Milk".
+    private val separatorBaseRegex = Regex(
+        """\r?\n|;|,(?!\d)|(?<!\d),|\s+(?=[•◦▪▸▹✓✔])"""
     )
 
-    // Trailing number glued directly to unit: e.g. "Milk 1.5L", "Sugar 500g"
-    private val trailingAttachedUnitRegex = Regex(
-        """^(.+?)\s+(?:\(?)(\d+(?:[.,]\d+)?|\d+/\d+)($unitPattern)(?:\)?)\s*$""",
-        RegexOption.IGNORE_CASE
+    private val separatorWithNumbersRegex = Regex(
+        """\r?\n|;|,(?!\d)|(?<!\d),|\s+(?=[•◦▪▸▹✓✔])|(?<=\S)\s+(?=\d+[.)]\s+\S)"""
     )
 
-    fun parseVerticalList(
+    private val leadingOfRegex = Regex("""^of\s+""", RegexOption.IGNORE_CASE)
+    private val leadingAndAfterCommaRegex = Regex("""^and\s+(.+)$""", RegexOption.IGNORE_CASE)
+
+    private data class RawSegment(
+        val text: String,
+        val range: IntRange,
+        val precededByComma: Boolean
+    )
+
+    private data class ParsedSegment(
+        val item: ParsedShoppingItem,
+        val range: IntRange
+    )
+
+    fun parseList(
         rawText: String,
         options: ParserOptions = ParserOptions()
     ): List<ParsedShoppingItem> {
         if (rawText.isBlank()) return emptyList()
-        return rawText
-            .lineSequence()
-            .mapNotNull { line -> parseSingleLine(line, options) }
-            .toList()
+        return extractParsedSegments(rawText, options).map { it.item }
+    }
+
+    fun parseVerticalList(
+        rawText: String,
+        options: ParserOptions = ParserOptions()
+    ): List<ParsedShoppingItem> = parseList(rawText, options)
+
+    fun replaceParsedItemAt(
+        rawText: String,
+        itemIndex: Int,
+        replacement: String,
+        options: ParserOptions = ParserOptions()
+    ): String {
+        val segments = extractParsedSegments(rawText, options)
+        val target = segments.getOrNull(itemIndex) ?: return rawText
+        return rawText.replaceRange(target.range, replacement)
+    }
+
+    private fun extractParsedSegments(
+        rawText: String,
+        options: ParserOptions
+    ): List<ParsedSegment> {
+        return splitIntoRawSegments(rawText, options).mapNotNull { segment ->
+            val effectiveText = if (segment.precededByComma) {
+                leadingAndAfterCommaRegex.matchEntire(segment.text)?.groupValues?.get(1) ?: segment.text
+            } else {
+                segment.text
+            }
+            parseSingleLine(effectiveText, options)?.let { parsed ->
+                ParsedSegment(item = parsed, range = segment.range)
+            }
+        }
+    }
+
+    private fun splitIntoRawSegments(
+        rawText: String,
+        options: ParserOptions
+    ): List<RawSegment> {
+        if (rawText.isBlank()) return emptyList()
+        val separatorRegex = if (options.stripBulletsAndNumbers) {
+            separatorWithNumbersRegex
+        } else {
+            separatorBaseRegex
+        }
+
+        val result = mutableListOf<RawSegment>()
+        var cursor = 0
+        var precededByComma = false
+
+        for (match in separatorRegex.findAll(rawText)) {
+            addTrimmedSegment(
+                rawText = rawText,
+                start = cursor,
+                endExclusive = match.range.first,
+                precededByComma = precededByComma,
+                out = result
+            )
+            cursor = match.range.last + 1
+            precededByComma = match.value.contains(',')
+        }
+
+        addTrimmedSegment(
+            rawText = rawText,
+            start = cursor,
+            endExclusive = rawText.length,
+            precededByComma = precededByComma,
+            out = result
+        )
+
+        return result
+    }
+
+    private fun addTrimmedSegment(
+        rawText: String,
+        start: Int,
+        endExclusive: Int,
+        precededByComma: Boolean,
+        out: MutableList<RawSegment>
+    ) {
+        var s = start
+        var e = endExclusive
+        while (s < e && rawText[s].isWhitespace()) s++
+        while (e > s && rawText[e - 1].isWhitespace()) e--
+        if (s < e) {
+            out += RawSegment(
+                text = rawText.substring(s, e),
+                range = s until e,
+                precededByComma = precededByComma
+            )
+        }
     }
 
     fun parseSingleLine(
@@ -164,11 +276,11 @@ object ShoppingTextParser {
         val fallbackUnit = options.defaultUnit.trim().ifEmpty { "pcs" }
         val fallbackQty = options.defaultQuantity.takeIf { it > 0.0 } ?: 1.0
 
-        // 1. Leading attached unit: "500g Sugar", "1.5L Milk"
+        // 1. Leading attached unit: "500g Sugar", "1.5L Milk", "2kg rice"
         leadingAttachedUnitRegex.matchEntire(line)?.let { m ->
             val qty = parseNumber(m.groupValues[1])
             val unit = normalizeUnit(m.groupValues[2])
-            val name = cleanItemName(m.groupValues[3])
+            val name = cleanItemName(leadingOfRegex.replaceFirst(m.groupValues[3].trim(), ""))
             if (qty != null && qty > 0 && name.isNotEmpty()) {
                 return ParsedShoppingItem(name = name, quantity = qty, unit = unit)
             }
@@ -184,13 +296,13 @@ object ShoppingTextParser {
             }
         }
 
-        // 3. Leading quantity + space + explicit unit: "2 kg Tomatoes", "1/2 kg Ginger"
+        // 3. Leading quantity + space + explicit unit: "2 kg Tomatoes", "6 pcs eggs", "2 packs bread"
         leadingQtyWithUnitRegex.matchEntire(line)?.let { m ->
             val qty = parseNumber(m.groupValues[1])
             val rawUnit = m.groupValues[2]
             val rest = m.groupValues[3].trim()
             if (qty != null && qty > 0 && rest.isNotEmpty()) {
-                val name = cleanItemName(rest.removePrefix("of ").removePrefix("OF "))
+                val name = cleanItemName(leadingOfRegex.replaceFirst(rest, ""))
                 if (name.isNotEmpty()) {
                     return ParsedShoppingItem(
                         name = name,

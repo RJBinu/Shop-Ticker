@@ -141,7 +141,7 @@ class ListDetailViewModel(
                 trailingNumberAsQuantity = s.trailingNumberAsQuantity,
                 stripBulletsAndNumbers = s.stripBulletsAndNumbers
             )
-            val parsed = ShoppingTextParser.parseVerticalList(rawText, options)
+            val parsed = ShoppingTextParser.parseList(rawText, options)
             repository.addParsedItemsToList(listId, parsed)
         }
     }

@@ -589,7 +589,7 @@ fun ListDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tap the + button to add items like \"2 kg Tomatoes\" or tap the paste icon above to add a vertical list.",
+                            text = "Tap the + button to add items like \"2 kg Tomatoes\" or tap the paste icon above to paste a list.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -781,7 +781,7 @@ fun ListDetailScreen(
 
     if (showPasteMoreSheet) {
         PasteListSheet(
-            title = "Add Vertical Items",
+            title = "Paste List Items",
             initialText = "",
             suggestedListTitle = null,
             showTitleField = false,

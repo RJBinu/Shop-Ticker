@@ -1,45 +1,62 @@
 package com.example.ui.screens
 
+import android.app.DownloadManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,12 +69,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.AccentPalette
 import com.example.data.AppSettings
+import com.example.data.AppUpdateManager
 import com.example.data.BackupStatus
 import com.example.data.CardCornerStyle
 import com.example.data.CardDensity
@@ -68,17 +91,19 @@ import com.example.data.ItemSortOrder
 import com.example.data.ListSortOrder
 import com.example.data.ThemeMode
 import com.example.data.TintIntensity
+import com.example.data.UpdateCheckState
 import com.example.domain.DayNameFormatter
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
 import com.example.ui.SettingsViewModel
+import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.SettingsActionRow
 import com.example.ui.components.SettingsChoiceRow
 import com.example.ui.components.SettingsDivider
 import com.example.ui.components.SettingsSectionCard
 import com.example.ui.components.SettingsSwitchRow
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -90,13 +115,16 @@ fun SettingsScreen(
     onImportBackup: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearListsDialog by remember { mutableStateOf(false) }
     var prefixInput by remember(settings.listNamePrefix) {
         mutableStateOf(settings.listNamePrefix)
     }
+    var hasQueuedApkDownload by remember { mutableStateOf(false) }
 
     LaunchedEffect(statusMessage) {
         if (!statusMessage.isNullOrBlank()) {
@@ -109,6 +137,15 @@ fun SettingsScreen(
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) return true
         return keywords.any { it.lowercase().contains(q) }
+    }
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        }.onFailure {
+            viewModel.notifyStatus("Could not open browser for $url")
+        }
     }
 
     val appearanceVisible = matches(
@@ -132,6 +169,9 @@ fun SettingsScreen(
     )
     val backupVisible = matches(
         "backup", "auto", "export", "import", "restore", "json", "storage", "reset", "clear", "delete"
+    )
+    val updatesVisible = matches(
+        "update", "updates", "version", "github", "release", "releases", "apk", "download", "check"
     )
 
     Scaffold(
@@ -682,6 +722,287 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                if (updatesVisible) {
+                    item(key = "section_updates") {
+                        SettingsSectionCard(
+                            title = "App Updates",
+                            icon = Icons.Rounded.SystemUpdate
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Installed Version",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            hasQueuedApkDownload = false
+                                            viewModel.checkForUpdates()
+                                        },
+                                        enabled = updateState !is UpdateCheckState.Checking,
+                                        modifier = Modifier.testTag("check_update_button")
+                                    ) {
+                                        if (updateState is UpdateCheckState.Checking) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Checking")
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Check Update")
+                                        }
+                                    }
+                                }
+
+                                when (val state = updateState) {
+                                    UpdateCheckState.Idle -> {
+                                        Text(
+                                            text = "Tap Check Update to look for newer APK releases on GitHub.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    UpdateCheckState.Checking -> {
+                                        Text(
+                                            text = "Checking GitHub Releases for a newer version...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+
+                                    is UpdateCheckState.UpdateAvailable -> {
+                                        val release = state.release
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Update available: ${release.tagName}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                val assetSummary = buildString {
+                                                    append("Current: v${state.currentVersion}")
+                                                    if (!release.apkFileName.isNullOrBlank()) {
+                                                        append(" · ${release.apkFileName}")
+                                                    }
+                                                    release.apkSizeBytes?.let { bytes ->
+                                                        append(" (${AppUpdateManager.formatByteSize(bytes)})")
+                                                    }
+                                                }
+                                                Text(
+                                                    text = assetSummary,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                if (release.releaseNotes.isNotBlank()) {
+                                                    Text(
+                                                        text = release.releaseNotes,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 4,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Button(
+                                                        onClick = {
+                                                            val url = release.apkDownloadUrl
+                                                            if (url != null) {
+                                                                val fileName = release.apkFileName
+                                                                    ?: "shopticker-${release.tagName}.apk"
+                                                                AppUpdateManager.enqueueApkDownload(
+                                                                    context = context,
+                                                                    downloadUrl = url,
+                                                                    fileName = fileName
+                                                                ).onSuccess {
+                                                                    hasQueuedApkDownload = true
+                                                                    viewModel.notifyStatus(
+                                                                        "Downloading $fileName to Downloads"
+                                                                    )
+                                                                }.onFailure {
+                                                                    openExternalUrl(url)
+                                                                }
+                                                            } else {
+                                                                openExternalUrl(release.releasePageUrl)
+                                                            }
+                                                        },
+                                                        modifier = Modifier.testTag("download_update_apk_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Download,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            if (release.apkDownloadUrl != null) {
+                                                                "Download in App"
+                                                            } else {
+                                                                "Download Release"
+                                                            }
+                                                        )
+                                                    }
+
+                                                    OutlinedButton(
+                                                        onClick = { openExternalUrl(release.releasePageUrl) },
+                                                        modifier = Modifier.testTag("open_github_release_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(17.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("GitHub Releases")
+                                                    }
+
+                                                    if (hasQueuedApkDownload) {
+                                                        TextButton(
+                                                            onClick = {
+                                                                runCatching {
+                                                                    context.startActivity(
+                                                                        Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                                                                    )
+                                                                }
+                                                            },
+                                                            modifier = Modifier.testTag("open_downloads_button")
+                                                        ) {
+                                                            Text("Open Downloads")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    is UpdateCheckState.UpToDate -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Up to date (latest: ${state.latestVersion})",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                    )
+                                                }
+                                                TextButton(
+                                                    onClick = { openExternalUrl(state.releasePageUrl) },
+                                                    modifier = Modifier.testTag("open_github_release_button")
+                                                ) {
+                                                    Text("GitHub")
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    is UpdateCheckState.Error -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = state.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                                state.releasePageUrl?.let { url ->
+                                                    TextButton(
+                                                        onClick = { openExternalUrl(url) },
+                                                        modifier = Modifier.testTag("open_github_release_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Open GitHub Releases")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -711,25 +1032,15 @@ fun SettingsScreen(
     }
 
     if (showClearListsDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearListsDialog = false },
-            title = { Text("Delete all shopping lists?") },
-            text = { Text("Every saved shopping list and item will be permanently removed from device storage.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearListsDialog = false
-                        viewModel.clearAllLists()
-                    },
-                    modifier = Modifier.testTag("confirm_clear_all_lists")
-                ) {
-                    Text("Delete All", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearListsDialog = false }) {
-                    Text("Cancel")
-                }
+        MathConfirmWarningDialog(
+            title = "Delete all shopping lists?",
+            message = "Every saved shopping list and item will be permanently removed from device storage. This action cannot be undone.",
+            confirmLabel = "Delete All",
+            confirmTestTag = "confirm_clear_all_lists",
+            onDismiss = { showClearListsDialog = false },
+            onConfirm = {
+                showClearListsDialog = false
+                viewModel.clearAllLists()
             }
         )
     }

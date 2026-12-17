@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,6 +97,7 @@ import com.example.domain.SortDirection
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
 import com.example.ui.components.CategoryTag
+import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.theme.SubtlePalette
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -203,29 +203,15 @@ fun AuditScreen(
     }
 
     if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear shopping audit history?") },
-            text = {
-                Text(
-                    "This deletes all ${uiState.totalAllTimeCount} recorded audit entries without removing items from your active shopping lists."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearDialog = false
-                        onClearAuditHistory()
-                    },
-                    modifier = Modifier.testTag("confirm_clear_audit_button")
-                ) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text("Cancel")
-                }
+        MathConfirmWarningDialog(
+            title = "Clear shopping audit history?",
+            message = "This permanently deletes all ${uiState.totalAllTimeCount} recorded audit entries without removing items from your active shopping lists.",
+            confirmLabel = "Clear Audit",
+            confirmTestTag = "confirm_clear_audit_button",
+            onDismiss = { showClearDialog = false },
+            onConfirm = {
+                showClearDialog = false
+                onClearAuditHistory()
             }
         )
     }

@@ -81,9 +81,9 @@ class HomeViewModel(
         onCreated: (Long) -> Unit
     ) {
         viewModelScope.launch {
-            val parsed = ShoppingTextParser.parseVerticalList(rawText, currentParserOptions())
+            val parsed = ShoppingTextParser.parseList(rawText, currentParserOptions())
             if (parsed.isEmpty()) {
-                _statusMessage.value = "Add at least one item line to create a list"
+                _statusMessage.value = "Add at least one item to create a list"
                 return@launch
             }
             val newId = repository.createListFromParsedItems(parsed, customTitle)

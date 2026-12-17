@@ -114,5 +114,8 @@ data class AppSettings(
     // Backup & Storage
     val autoBackupEnabled: Boolean = true,
     val autoBackupFolderUri: String = "",
-    val autoBackupFolderLabel: String = ""
+    val autoBackupFolderLabel: String = "",
+
+    // App Updates
+    val githubRepo: String = ""
 )

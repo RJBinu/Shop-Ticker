@@ -60,6 +60,8 @@ class SettingsRepository(private val context: Context) {
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
         val AUTO_BACKUP_FOLDER_LABEL = stringPreferencesKey("auto_backup_folder_label")
+
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
     }
 
     val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -105,7 +107,9 @@ class SettingsRepository(private val context: Context) {
 
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             autoBackupFolderUri = prefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
-            autoBackupFolderLabel = prefs[Keys.AUTO_BACKUP_FOLDER_LABEL] ?: ""
+            autoBackupFolderLabel = prefs[Keys.AUTO_BACKUP_FOLDER_LABEL] ?: "",
+
+            githubRepo = prefs[Keys.GITHUB_REPO] ?: ""
         )
     }
 
@@ -152,6 +156,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAutoBackupFolder(uri: String, label: String) = update {
         it[Keys.AUTO_BACKUP_FOLDER_URI] = uri
         it[Keys.AUTO_BACKUP_FOLDER_LABEL] = label
+    }
+
+    suspend fun setGithubRepo(value: String) = update {
+        it[Keys.GITHUB_REPO] = value.trim()
     }
 
     suspend fun resetAllSettings() {

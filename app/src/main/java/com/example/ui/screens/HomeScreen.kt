@@ -121,6 +121,7 @@ import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
 import com.example.ui.components.BackupSheet
 import com.example.ui.components.ItemQuantityDialog
+import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.PasteListSheet
 import com.example.ui.theme.SubtlePalette
 import kotlinx.coroutines.launch
@@ -737,29 +738,15 @@ fun HomeScreen(
     }
 
     if (showClearAuditDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearAuditDialog = false },
-            title = { Text("Clear shopping audit history?") },
-            text = {
-                Text(
-                    "This deletes all ${auditUiState.totalAllTimeCount} recorded audit entries without removing items from your active shopping lists."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearAuditDialog = false
-                        onClearAuditHistory()
-                    },
-                    modifier = Modifier.testTag("confirm_clear_audit_button")
-                ) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearAuditDialog = false }) {
-                    Text("Cancel")
-                }
+        MathConfirmWarningDialog(
+            title = "Clear shopping audit history?",
+            message = "This permanently deletes all ${auditUiState.totalAllTimeCount} recorded audit entries without removing items from your active shopping lists.",
+            confirmLabel = "Clear Audit",
+            confirmTestTag = "confirm_clear_audit_button",
+            onDismiss = { showClearAuditDialog = false },
+            onConfirm = {
+                showClearAuditDialog = false
+                onClearAuditHistory()
             }
         )
     }

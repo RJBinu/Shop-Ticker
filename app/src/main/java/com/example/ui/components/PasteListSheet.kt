@@ -125,7 +125,7 @@ fun PasteListSheet(
     }
 
     val parsedPreview: List<ParsedShoppingItem> = remember(rawText, parserOptions) {
-        ShoppingTextParser.parseVerticalList(rawText, parserOptions)
+        ShoppingTextParser.parseList(rawText, parserOptions)
     }
 
     ModalBottomSheet(
@@ -250,10 +250,10 @@ fun PasteListSheet(
                         pasteHideNonce++
                     }
                 },
-                label = { Text("Paste vertical list") },
+                label = { Text("Paste list") },
                 placeholder = {
                     Text(
-                        "2 kg Tomatoes\n1.5 L Milk\n3x Eggs\n500g Sugar\nBread"
+                        "2kg rice, 3l milk, 6 pcs eggs, tomatoes\nor one item per line"
                     )
                 },
                 trailingIcon = {
@@ -429,15 +429,12 @@ fun PasteListSheet(
                 onDismiss = { editingPreviewIndex = null },
                 onSave = { newName, newQty, newUnit, _ ->
                     val cleanedName = newName.trim().ifEmpty { previewItem.name }
-                    val lines = rawText.lines().toMutableList()
-                    val parsedLineIndices = lines.indices.filter { lineIdx ->
-                        ShoppingTextParser.parseSingleLine(lines[lineIdx], parserOptions) != null
-                    }
-                    val targetLineIdx = parsedLineIndices.getOrNull(index)
-                    if (targetLineIdx != null) {
-                        lines[targetLineIdx] = "${formatQuantityWithUnit(newQty, newUnit)} $cleanedName"
-                        rawText = lines.joinToString("\n")
-                    }
+                    rawText = ShoppingTextParser.replaceParsedItemAt(
+                        rawText = rawText,
+                        itemIndex = index,
+                        replacement = "${formatQuantityWithUnit(newQty, newUnit)} $cleanedName",
+                        options = parserOptions
+                    )
                     editingPreviewIndex = null
                 }
             )

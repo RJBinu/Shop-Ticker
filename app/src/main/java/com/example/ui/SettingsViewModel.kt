@@ -3,9 +3,12 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.AccentPalette
 import com.example.data.AppSettings
+import com.example.data.AppUpdateManager
 import com.example.data.BackupStatus
+import com.example.data.UpdateCheckState
 import com.example.data.CardCornerStyle
 import com.example.data.CardDensity
 import com.example.data.DayFormatStyle
@@ -40,6 +43,9 @@ class SettingsViewModel(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
 
     fun setThemeMode(mode: ThemeMode) = launch { settingsRepository.setThemeMode(mode) }
     fun setDynamicColor(enabled: Boolean) = launch { settingsRepository.setDynamicColor(enabled) }
@@ -144,6 +150,37 @@ class SettingsViewModel(
     fun clearAllLists() = launch {
         shoppingRepository.deleteAllLists()
         _statusMessage.value = "All shopping lists cleared"
+    }
+
+    fun checkForUpdates() = launch {
+        val slug = AppUpdateManager.DEFAULT_REPO_SLUG
+        _updateState.value = UpdateCheckState.Checking
+        AppUpdateManager.fetchLatestRelease(slug)
+            .onSuccess { release ->
+                val currentVersion = BuildConfig.VERSION_NAME
+                if (AppUpdateManager.isNewerVersion(release.tagName, currentVersion)) {
+                    _updateState.value = UpdateCheckState.UpdateAvailable(
+                        currentVersion = currentVersion,
+                        release = release
+                    )
+                } else {
+                    _updateState.value = UpdateCheckState.UpToDate(
+                        currentVersion = currentVersion,
+                        latestVersion = release.tagName,
+                        releasePageUrl = release.releasePageUrl
+                    )
+                }
+            }
+            .onFailure { err ->
+                _updateState.value = UpdateCheckState.Error(
+                    message = err.message ?: "Unable to check for updates.",
+                    releasePageUrl = AppUpdateManager.DEFAULT_RELEASES_URL
+                )
+            }
+    }
+
+    fun notifyStatus(message: String) {
+        _statusMessage.value = message
     }
 
     fun clearStatusMessage() {
