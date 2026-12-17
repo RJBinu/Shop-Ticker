@@ -1,0 +1,73 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.NoteEntity
+import com.example.data.ShoppingRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class NotesViewModel(
+    private val repository: ShoppingRepository
+) : ViewModel() {
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    val notes: StateFlow<List<NoteEntity>> = combine(
+        repository.allNotes,
+        _searchQuery
+    ) { allNotes, query ->
+        val clean = query.trim().lowercase()
+        if (clean.isEmpty()) {
+            allNotes
+        } else {
+            allNotes.filter {
+                it.header.lowercase().contains(clean) ||
+                    it.body.lowercase().contains(clean)
+            }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val totalNoteCount: StateFlow<Int> = combine(repository.allNotes) { (all) -> all.size }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun deleteNote(noteId: Long) {
+        viewModelScope.launch {
+            repository.deleteNote(noteId)
+        }
+    }
+
+    fun restoreNote(note: NoteEntity) {
+        viewModelScope.launch {
+            repository.restoreNote(note)
+        }
+    }
+
+    class Factory(
+        private val repository: ShoppingRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return NotesViewModel(repository) as T
+        }
+    }
+}

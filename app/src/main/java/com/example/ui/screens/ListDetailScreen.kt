@@ -101,6 +101,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -463,7 +464,16 @@ fun ListDetailScreen(
                 if (uiState.totalCount > 0 && s.showProgressBars) {
                     val allDone = uiState.checkedCount == uiState.totalCount
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (isDark) {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        },
+                        border = if (isDark) {
+                            null
+                        } else {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        },
                         shape = RoundedCornerShape(s.cardCornerStyle.radiusDp.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -836,15 +846,20 @@ private fun ShoppingItemRow(
     val itemTone = remember(item.id, item.createdAt, item.sortOrder) {
         SubtlePalette.toneForItem(item.id, item.createdAt, item.sortOrder)
     }
+    val uncheckedBase = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
     val uncheckedBg = if (settings.subtleItemColors) {
         SubtlePalette.blendedSurface(
-            baseSurface = MaterialTheme.colorScheme.surfaceContainer,
+            baseSurface = uncheckedBase,
             tone = itemTone,
             isDark = isDark,
             ratio = settings.tintIntensity.ratio
         )
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        uncheckedBase
     }
     val checkedBg = if (settings.subtleItemColors) {
         SubtlePalette.blendedSurface(
@@ -862,7 +877,11 @@ private fun ShoppingItemRow(
         label = "item_bg"
     )
     val contentAlpha by animateFloatAsState(
-        targetValue = if (item.isChecked) 0.58f else 1f,
+        targetValue = if (item.isChecked) {
+            if (isDark) 0.58f else 0.72f
+        } else {
+            1f
+        },
         label = "item_alpha"
     )
     val category = remember(item.category) {
@@ -917,19 +936,22 @@ private fun ShoppingItemRow(
         }
     ) {
         val borderColor = if (settings.subtleItemColors) {
-            itemTone.accent.copy(alpha = if (isDark) 0.22f else 0.18f)
+            itemTone.accent.copy(alpha = if (isDark) 0.22f else 0.42f)
         } else {
             MaterialTheme.colorScheme.outlineVariant
+        }
+        val rowBorder = when {
+            !settings.showCardBorders -> null
+            item.isChecked && isDark -> null
+            item.isChecked -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            else -> BorderStroke(1.dp, borderColor)
         }
 
         Surface(
             shape = cornerShape,
             color = containerColor,
-            border = if (item.isChecked || !settings.showCardBorders) {
-                null
-            } else {
-                BorderStroke(1.dp, borderColor)
-            },
+            border = rowBorder,
+            shadowElevation = if (isDark || item.isChecked) 0.dp else 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cornerShape)
@@ -971,10 +993,10 @@ private fun ShoppingItemRow(
                         } else {
                             "Tick ${item.name}"
                         },
-                        tint = if (item.isChecked) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = when {
+                            item.isChecked -> MaterialTheme.colorScheme.primary
+                            isDark -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
                         },
                         modifier = Modifier.size(28.dp)
                     )
@@ -1016,6 +1038,18 @@ private fun ShoppingItemRow(
                     } else {
                         MaterialTheme.colorScheme.secondaryContainer
                     },
+                    border = if (isDark) {
+                        null
+                    } else {
+                        BorderStroke(
+                            1.dp,
+                            if (item.isChecked) {
+                                MaterialTheme.colorScheme.outlineVariant
+                            } else {
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
+                            }
+                        )
+                    },
                     modifier = Modifier
                         .alpha(contentAlpha)
                         .clip(RoundedCornerShape(9.dp))
@@ -1051,7 +1085,11 @@ private fun ShoppingItemRow(
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = stringResource(R.string.delete_item_cd),
-                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+                            tint = if (isDark) {
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+                            } else {
+                                Color(0xFFE55353)
+                            }
                         )
                     }
                 }
@@ -1084,8 +1122,18 @@ private fun QuickAddItemBar(
     }
 
     Surface(
-        tonalElevation = 3.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = if (isDark) 3.dp else 0.dp,
+        shadowElevation = if (isDark) 0.dp else 6.dp,
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        border = if (isDark) {
+            null
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        },
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         modifier = Modifier
             .fillMaxWidth()

@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -21,25 +28,30 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBasket
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,10 +59,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -62,16 +77,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -87,17 +106,29 @@ import com.example.data.AppSettings
 import com.example.data.BackupStatus
 import com.example.data.CardDensity
 import com.example.data.HomeLayoutMode
+import com.example.data.NoteEntity
 import com.example.data.ShoppingItemEntity
 import com.example.data.ShoppingListWithItems
 import com.example.data.ThemeMode
+import com.example.domain.AuditPeriod
+import com.example.domain.AuditSortField
+import com.example.domain.AuditViewMode
 import com.example.domain.DayNameFormatter
 import com.example.domain.ParserOptions
+import com.example.domain.ShoppingCategory
 import com.example.domain.formatQuantityWithUnit
+import com.example.ui.AuditUiState
 import com.example.ui.components.BackupSheet
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.PasteListSheet
 import com.example.ui.theme.SubtlePalette
 import kotlinx.coroutines.launch
+
+enum class HomeTab {
+    LISTS,
+    AUDIT,
+    NOTES
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +139,10 @@ fun HomeScreen(
     suggestedDayTitle: String,
     statusMessage: String?,
     pendingSharedText: String?,
+    auditUiState: AuditUiState,
+    notes: List<NoteEntity>,
+    totalNotesCount: Int,
+    notesSearchQuery: String,
     onClearPendingSharedText: () -> Unit,
     onRefreshSuggestedTitle: () -> Unit,
     onCreateFromText: (rawText: String, title: String?) -> Unit,
@@ -121,15 +156,33 @@ fun HomeScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRestoreAutoBackup: () -> Unit,
+    onSelectAuditPeriod: (AuditPeriod) -> Unit,
+    onStepAuditPeriod: (Int) -> Unit,
+    onSelectAuditViewMode: (AuditViewMode) -> Unit,
+    onSelectAuditSortField: (AuditSortField) -> Unit,
+    onToggleAuditSortDirection: () -> Unit,
+    onAuditSearchQueryChange: (String) -> Unit,
+    onSelectAuditCategoryFilter: (ShoppingCategory?) -> Unit,
+    onSelectAuditUnitFilter: (String?) -> Unit,
+    onSelectAuditListFilter: (String?) -> Unit,
+    onClearAuditFilters: () -> Unit,
+    onDeleteAuditRecord: (Long) -> Unit,
+    onClearAuditHistory: () -> Unit,
+    onNotesSearchQueryChange: (String) -> Unit,
+    onOpenNote: (Long) -> Unit,
+    onDeleteNote: (NoteEntity) -> Unit,
+    onRestoreNote: (NoteEntity) -> Unit,
     onOpenSettings: () -> Unit,
     onClearStatusMessage: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    var activeTab by rememberSaveable { mutableStateOf(HomeTab.LISTS) }
     var showPasteSheet by remember { mutableStateOf(false) }
     var pasteInitialText by remember { mutableStateOf("") }
     var showBackupSheet by remember { mutableStateOf(false) }
+    var showClearAuditDialog by remember { mutableStateOf(false) }
     var renamingTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
 
@@ -156,6 +209,7 @@ fun HomeScreen(
 
     LaunchedEffect(pendingSharedText) {
         if (!pendingSharedText.isNullOrBlank()) {
+            activeTab = HomeTab.LISTS
             onRefreshSuggestedTitle()
             pasteInitialText = pendingSharedText
             showPasteSheet = true
@@ -195,25 +249,56 @@ fun HomeScreen(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
+                            border = if (isDark) {
+                                null
+                            } else {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                            },
                             modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ShoppingBasket,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                when (activeTab) {
+                                    HomeTab.LISTS -> Icon(
+                                        imageVector = Icons.Rounded.ShoppingBasket,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+
+                                    HomeTab.AUDIT -> Icon(
+                                        imageVector = Icons.Rounded.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+
+                                    HomeTab.NOTES -> Icon(
+                                        painter = painterResource(R.drawable.ic_clipboard_pen),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                         Column {
                             Text(
-                                text = stringResource(R.string.app_name),
+                                text = when (activeTab) {
+                                    HomeTab.LISTS -> stringResource(R.string.app_name)
+                                    HomeTab.AUDIT -> stringResource(R.string.audit_title)
+                                    HomeTab.NOTES -> stringResource(R.string.notes_title)
+                                },
                                 style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = todayLabel,
+                                text = when (activeTab) {
+                                    HomeTab.LISTS -> todayLabel
+                                    HomeTab.AUDIT -> "${auditUiState.analytics.totalEntries} shopped · ${auditUiState.analytics.uniqueItemCount} unique items"
+                                    HomeTab.NOTES -> "$totalNotesCount note${if (totalNotesCount == 1) "" else "s"}"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -223,31 +308,53 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { showBackupSheet = true }
-                            .testTag("backup_status_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    if (activeTab == HomeTab.AUDIT && auditUiState.totalAllTimeCount > 0) {
+                        IconButton(
+                            onClick = { showClearAuditDialog = true },
+                            modifier = Modifier.testTag("audit_clear_all_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.CloudDone,
-                                contentDescription = stringResource(R.string.backup_cd),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "Clear audit history",
+                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                             )
-                            Text(
-                                text = if (settings.autoBackupEnabled) "Backed up" else "Manual",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isDark) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            border = if (isDark) {
+                                null
+                            } else {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            },
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable { showBackupSheet = true }
+                                .testTag("backup_status_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDone,
+                                    contentDescription = stringResource(R.string.backup_cd),
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (settings.autoBackupEnabled) "Backed up" else "Manual",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
                         }
                     }
 
@@ -260,123 +367,282 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = stringResource(R.string.settings_cd),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isDark) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
                         )
                     }
                 }
             )
         },
         floatingActionButton = {
-            Row(
-                modifier = Modifier.navigationBarsPadding(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FloatingActionButton(
-                    onClick = onCreateEmptyList,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.testTag("new_empty_list_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.new_empty_list_cta)
-                    )
-                }
-
-                FloatingActionButton(
-                    onClick = {
-                        onRefreshSuggestedTitle()
-                        pasteInitialText = ""
-                        showPasteSheet = true
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.testTag("fab_paste_list")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentPaste,
-                        contentDescription = stringResource(R.string.paste_list_cta)
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            val isWide = maxWidth >= 600.dp
-            val columnCount = when (settings.homeLayoutMode) {
-                HomeLayoutMode.AUTO -> if (isWide) 2 else 1
-                HomeLayoutMode.ONE_COLUMN -> 1
-                HomeLayoutMode.TWO_COLUMNS -> 2
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 960.dp)
-                    .align(Alignment.TopCenter)
-            ) {
-                if (lists.isEmpty()) {
-                    EmptyListsState(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp)
-                    )
-                } else {
-                    Text(
-                        text = "Saved Lists (${lists.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                    )
-
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(columnCount),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 4.dp,
-                            bottom = 96.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(
-                            when (settings.cardDensity) {
-                                CardDensity.COMPACT -> 8.dp
-                                CardDensity.STANDARD -> 10.dp
-                                CardDensity.COMFORTABLE -> 14.dp
-                            }
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize()
+            when (activeTab) {
+                HomeTab.LISTS -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(lists, key = { it.list.id }) { listWithItems ->
-                            ShoppingListCard(
-                                item = listWithItems,
-                                settings = settings,
+                        FloatingActionButton(
+                            onClick = onCreateEmptyList,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.testTag("new_empty_list_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.new_empty_list_cta)
+                            )
+                        }
+
+                        FloatingActionButton(
+                            onClick = {
+                                onRefreshSuggestedTitle()
+                                pasteInitialText = ""
+                                showPasteSheet = true
+                            },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.testTag("fab_paste_list")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentPaste,
+                                contentDescription = stringResource(R.string.paste_list_cta)
+                            )
+                        }
+                    }
+                }
+
+                HomeTab.AUDIT -> Unit
+
+                HomeTab.NOTES -> {
+                    FloatingActionButton(
+                        onClick = { onOpenNote(0L) },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("fab_add_note")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New note"
+                        )
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            Surface(
+                color = if (isDark) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                },
+                tonalElevation = if (isDark) 3.dp else 0.dp,
+                shadowElevation = if (isDark) 0.dp else 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = if (isDark) 0.35f else 0.9f
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(NavigationBarDefaults.windowInsets),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 560.dp)
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BottomNavPillItem(
+                                selected = activeTab == HomeTab.LISTS,
+                                label = stringResource(R.string.tab_lists),
                                 isDark = isDark,
-                                onClick = { onOpenList(listWithItems.list.id) },
-                                onRename = { renamingTarget = listWithItems },
-                                onEditItem = { entry -> editingItem = entry },
-                                onDelete = {
-                                    onDeleteList(listWithItems)
-                                    scope.launch {
-                                        val res = snackbarHostState.showSnackbar(
-                                            message = "Deleted \"${listWithItems.list.title}\"",
-                                            actionLabel = "Undo",
-                                            duration = SnackbarDuration.Short
-                                        )
-                                        if (res == SnackbarResult.ActionPerformed) {
-                                            onRestoreDeletedList(listWithItems)
-                                        }
-                                    }
+                                onClick = { activeTab = HomeTab.LISTS },
+                                testTag = "tab_lists",
+                                icon = {
+                                    Icon(
+                                        imageVector = if (activeTab == HomeTab.LISTS) {
+                                            Icons.Rounded.ShoppingCart
+                                        } else {
+                                            Icons.Outlined.ShoppingCart
+                                        },
+                                        contentDescription = stringResource(R.string.tab_lists),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            )
+
+                            BottomNavPillItem(
+                                selected = activeTab == HomeTab.AUDIT,
+                                label = stringResource(R.string.tab_audit),
+                                isDark = isDark,
+                                onClick = { activeTab = HomeTab.AUDIT },
+                                testTag = "tab_audit",
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ReceiptLong,
+                                        contentDescription = stringResource(R.string.tab_audit),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            )
+
+                            BottomNavPillItem(
+                                selected = activeTab == HomeTab.NOTES,
+                                label = stringResource(R.string.tab_notes),
+                                isDark = isDark,
+                                onClick = { activeTab = HomeTab.NOTES },
+                                testTag = "tab_notes",
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_clipboard_pen),
+                                        contentDescription = stringResource(R.string.tab_notes),
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
                             )
                         }
                     }
                 }
+            }
+        }
+    ) { innerPadding ->
+        when (activeTab) {
+            HomeTab.LISTS -> {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    val isWide = maxWidth >= 600.dp
+                    val columnCount = when (settings.homeLayoutMode) {
+                        HomeLayoutMode.AUTO -> if (isWide) 2 else 1
+                        HomeLayoutMode.ONE_COLUMN -> 1
+                        HomeLayoutMode.TWO_COLUMNS -> 2
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 960.dp)
+                            .align(Alignment.TopCenter)
+                    ) {
+                        if (lists.isEmpty()) {
+                            EmptyListsState(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "Saved Lists (${lists.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                            )
+
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(columnCount),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 4.dp,
+                                    bottom = 96.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    when (settings.cardDensity) {
+                                        CardDensity.COMPACT -> 8.dp
+                                        CardDensity.STANDARD -> 10.dp
+                                        CardDensity.COMFORTABLE -> 14.dp
+                                    }
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(lists, key = { it.list.id }) { listWithItems ->
+                                    ShoppingListCard(
+                                        item = listWithItems,
+                                        settings = settings,
+                                        isDark = isDark,
+                                        onClick = { onOpenList(listWithItems.list.id) },
+                                        onRename = { renamingTarget = listWithItems },
+                                        onEditItem = { entry -> editingItem = entry },
+                                        onDelete = {
+                                            onDeleteList(listWithItems)
+                                            scope.launch {
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = "Deleted \"${listWithItems.list.title}\"",
+                                                    actionLabel = "Undo",
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    onRestoreDeletedList(listWithItems)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HomeTab.AUDIT -> {
+                AuditTabContent(
+                    uiState = auditUiState,
+                    onSelectPeriod = onSelectAuditPeriod,
+                    onStepPeriod = onStepAuditPeriod,
+                    onSelectViewMode = onSelectAuditViewMode,
+                    onSelectSortField = onSelectAuditSortField,
+                    onToggleSortDirection = onToggleAuditSortDirection,
+                    onSearchQueryChange = onAuditSearchQueryChange,
+                    onSelectCategoryFilter = onSelectAuditCategoryFilter,
+                    onSelectUnitFilter = onSelectAuditUnitFilter,
+                    onSelectListFilter = onSelectAuditListFilter,
+                    onClearAllFilters = onClearAuditFilters,
+                    onDeleteAuditRecord = onDeleteAuditRecord,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
+
+            HomeTab.NOTES -> {
+                NotesTabContent(
+                    notes = notes,
+                    totalCount = totalNotesCount,
+                    searchQuery = notesSearchQuery,
+                    settings = settings,
+                    isDark = isDark,
+                    onSearchQueryChange = onNotesSearchQueryChange,
+                    onOpenNote = onOpenNote,
+                    onDeleteNote = { note ->
+                        onDeleteNote(note)
+                        scope.launch {
+                            val res = snackbarHostState.showSnackbar(
+                                message = "Deleted note",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short
+                            )
+                            if (res == SnackbarResult.ActionPerformed) {
+                                onRestoreNote(note)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
             }
         }
     }
@@ -443,6 +709,34 @@ fun HomeScreen(
             }
         )
     }
+
+    if (showClearAuditDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAuditDialog = false },
+            title = { Text("Clear shopping audit history?") },
+            text = {
+                Text(
+                    "This deletes all ${auditUiState.totalAllTimeCount} recorded audit entries without removing items from your active shopping lists."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearAuditDialog = false
+                        onClearAuditHistory()
+                    },
+                    modifier = Modifier.testTag("confirm_clear_audit_button")
+                ) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAuditDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -470,19 +764,24 @@ private fun ShoppingListCard(
     val listTone = remember(item.list.id, item.list.createdAt) {
         SubtlePalette.toneForList(item.list.id, item.list.createdAt)
     }
+    val baseCardSurface = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
     val cardBg = if (settings.subtleListColors) {
         SubtlePalette.blendedSurface(
-            baseSurface = MaterialTheme.colorScheme.surfaceContainer,
+            baseSurface = baseCardSurface,
             tone = listTone,
             isDark = isDark,
             ratio = settings.tintIntensity.ratio
         )
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        baseCardSurface
     }
     val cardBorder = if (settings.showCardBorders) {
         val borderColor = if (settings.subtleListColors) {
-            listTone.accent.copy(alpha = if (isDark) 0.24f else 0.22f)
+            listTone.accent.copy(alpha = if (isDark) 0.24f else 0.44f)
         } else {
             MaterialTheme.colorScheme.outlineVariant
         }
@@ -504,7 +803,7 @@ private fun ShoppingListCard(
             containerColor = cardBg
         ),
         border = cardBorder,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 0.dp else 1.5.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
@@ -553,8 +852,22 @@ private fun ShoppingListCard(
                         shape = RoundedCornerShape(12.dp),
                         color = if (allDone) {
                             MaterialTheme.colorScheme.primaryContainer
-                        } else {
+                        } else if (isDark) {
                             MaterialTheme.colorScheme.surfaceContainerHighest
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = if (isDark) {
+                            null
+                        } else {
+                            BorderStroke(
+                                1.dp,
+                                if (allDone) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            )
                         }
                     ) {
                         Row(
@@ -576,8 +889,10 @@ private fun ShoppingListCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (allDone) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
+                                } else if (isDark) {
                                     MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
                                 }
                             )
                         }
@@ -591,7 +906,11 @@ private fun ShoppingListCard(
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = stringResource(R.string.more_options_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (isDark) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                         }
                         DropdownMenu(
@@ -653,19 +972,37 @@ private fun ShoppingListCard(
                             val entryTone = remember(entry.id, entry.createdAt, entry.sortOrder) {
                                 SubtlePalette.toneForItem(entry.id, entry.createdAt, entry.sortOrder)
                             }
+                            val chipBase = if (isDark) {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            }
                             val chipBg = if (settings.subtleItemColors) {
                                 SubtlePalette.blendedSurface(
-                                    baseSurface = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    baseSurface = chipBase,
                                     tone = entryTone,
                                     isDark = isDark,
-                                    ratio = settings.tintIntensity.ratio * 0.9f
+                                    ratio = settings.tintIntensity.ratio * (if (isDark) 0.9f else 0.72f)
                                 )
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
+                                chipBase
+                            }
+                            val chipBorder = if (isDark) {
+                                null
+                            } else {
+                                BorderStroke(
+                                    1.dp,
+                                    if (settings.subtleItemColors) {
+                                        entryTone.accent.copy(alpha = 0.40f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                )
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = chipBg,
+                                border = chipBorder,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .combinedClickable(
@@ -684,7 +1021,9 @@ private fun ShoppingListCard(
                                     text = "${formatQuantityWithUnit(entry.quantity, entry.unit)} ${entry.name}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (entry.isChecked) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = if (isDark) 0.6f else 0.72f
+                                        )
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
@@ -697,7 +1036,16 @@ private fun ShoppingListCard(
                         if (item.totalCount > 4) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                                color = if (isDark) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                border = if (isDark) {
+                                    null
+                                } else {
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                }
                             ) {
                                 Text(
                                     text = "+${item.totalCount - 4} more",
@@ -793,3 +1141,75 @@ fun RenameListDialog(
         }
     )
 }
+
+@Composable
+private fun BottomNavPillItem(
+    selected: Boolean,
+    label: String,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    icon: @Composable () -> Unit
+) {
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
+        label = "bottom_nav_container"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            selected -> MaterialTheme.colorScheme.onSecondaryContainer
+            isDark -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+        },
+        label = "bottom_nav_content"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = containerColor,
+        border = if (selected && !isDark) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+        } else {
+            null
+        },
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .animateContentSize()
+            .testTag(testTag)
+    ) {
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            Row(
+                modifier = Modifier.padding(
+                    horizontal = if (selected) 16.dp else 13.dp,
+                    vertical = 12.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                icon()
+                AnimatedVisibility(
+                    visible = selected,
+                    enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
+                    exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

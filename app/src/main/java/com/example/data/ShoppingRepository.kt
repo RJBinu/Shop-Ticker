@@ -22,6 +22,8 @@ class ShoppingRepository(
     private val backupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val allLists: Flow<List<ShoppingListWithItems>> = dao.observeAllListsWithItems()
+    val allAuditRecords: Flow<List<AuditRecordEntity>> = dao.observeAllAuditRecords()
+    val allNotes: Flow<List<NoteEntity>> = dao.observeAllNotes()
     val backupStatus: StateFlow<BackupStatus> = backupManager.status
 
     fun observeList(listId: Long): Flow<ShoppingListWithItems?> = dao.observeListWithItems(listId)
@@ -177,8 +179,33 @@ class ShoppingRepository(
     }
 
     suspend fun toggleItemChecked(item: ShoppingItemEntity) {
-        dao.updateItem(item.copy(isChecked = !item.isChecked))
-        dao.touchListUpdatedAt(item.listId, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val nextChecked = !item.isChecked
+        dao.updateItem(
+            item.copy(
+                isChecked = nextChecked,
+                checkedAt = if (nextChecked) now else null
+            )
+        )
+        if (nextChecked) {
+            val listTitle = dao.getListTitleById(item.listId) ?: "Shopping List"
+            dao.deleteAuditBySourceItemId(item.id)
+            dao.insertAuditRecord(
+                AuditRecordEntity(
+                    sourceItemId = item.id,
+                    listId = item.listId,
+                    listTitle = listTitle,
+                    itemName = item.name,
+                    quantity = item.quantity,
+                    unit = item.unit,
+                    category = item.category,
+                    shoppedAt = now
+                )
+            )
+        } else {
+            dao.deleteAuditBySourceItemId(item.id)
+        }
+        dao.touchListUpdatedAt(item.listId, now)
         triggerAutoBackupIfEnabled()
     }
 
@@ -201,6 +228,15 @@ class ShoppingRepository(
                 category = cleanCategory
             )
         )
+        if (item.isChecked) {
+            dao.updateAuditForSourceItem(
+                sourceItemId = item.id,
+                name = cleanName,
+                quantity = safeQty,
+                unit = cleanUnit,
+                category = cleanCategory
+            )
+        }
         dao.touchListUpdatedAt(item.listId, System.currentTimeMillis())
         triggerAutoBackupIfEnabled()
     }
@@ -218,8 +254,35 @@ class ShoppingRepository(
     }
 
     suspend fun setAllChecked(listId: Long, checked: Boolean) {
-        dao.setAllItemsChecked(listId, checked)
-        dao.touchListUpdatedAt(listId, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val currentItems = dao.getItemsForList(listId)
+        dao.setAllItemsCheckedWithTime(listId, checked, if (checked) now else null)
+        if (checked) {
+            val listTitle = dao.getListTitleById(listId) ?: "Shopping List"
+            val newAuditRecords = currentItems
+                .filter { !it.isChecked }
+                .map { item ->
+                    AuditRecordEntity(
+                        sourceItemId = item.id,
+                        listId = listId,
+                        listTitle = listTitle,
+                        itemName = item.name,
+                        quantity = item.quantity,
+                        unit = item.unit,
+                        category = item.category,
+                        shoppedAt = now
+                    )
+                }
+            if (newAuditRecords.isNotEmpty()) {
+                dao.insertAuditRecords(newAuditRecords)
+            }
+        } else {
+            val ids = currentItems.map { it.id }
+            if (ids.isNotEmpty()) {
+                dao.deleteAuditBySourceItemIds(ids)
+            }
+        }
+        dao.touchListUpdatedAt(listId, now)
         triggerAutoBackupIfEnabled()
     }
 
@@ -229,33 +292,101 @@ class ShoppingRepository(
         triggerAutoBackupIfEnabled()
     }
 
+    suspend fun deleteAuditRecord(auditId: Long) {
+        dao.deleteAuditRecordById(auditId)
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun clearAllAuditRecords() {
+        dao.clearAllAuditRecords()
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun getNoteById(noteId: Long): NoteEntity? = dao.getNoteById(noteId)
+
+    suspend fun saveNote(
+        noteId: Long,
+        header: String,
+        body: String,
+        createdAt: Long
+    ): Long {
+        val cleanHeader = header.trim()
+        val cleanBody = body.trimEnd()
+        val now = System.currentTimeMillis()
+        if (cleanHeader.isEmpty() && cleanBody.isBlank()) {
+            if (noteId > 0L) {
+                dao.deleteNoteById(noteId)
+                triggerAutoBackupIfEnabled()
+            }
+            return 0L
+        }
+        val savedId = if (noteId > 0L) {
+            dao.updateNote(
+                NoteEntity(
+                    id = noteId,
+                    header = cleanHeader,
+                    body = cleanBody,
+                    createdAt = createdAt,
+                    updatedAt = now
+                )
+            )
+            noteId
+        } else {
+            dao.insertNote(
+                NoteEntity(
+                    header = cleanHeader,
+                    body = cleanBody,
+                    createdAt = createdAt,
+                    updatedAt = now
+                )
+            )
+        }
+        triggerAutoBackupIfEnabled()
+        return savedId
+    }
+
+    suspend fun restoreNote(note: NoteEntity): Long {
+        val id = dao.insertNote(note.copy(id = 0L))
+        triggerAutoBackupIfEnabled()
+        return id
+    }
+
+    suspend fun deleteNote(noteId: Long) {
+        dao.deleteNoteById(noteId)
+        triggerAutoBackupIfEnabled()
+    }
+
     suspend fun exportBackupToUri(uri: Uri): Result<Int> {
         val all = dao.getAllListsWithItemsOnce()
-        return backupManager.exportToUri(uri, all)
+        val audits = dao.getAllAuditRecordsOnce()
+        val notes = dao.getAllNotesOnce()
+        return backupManager.exportToUri(uri, all, audits, notes)
     }
 
     suspend fun importBackupFromUri(uri: Uri): Result<Int> {
-        val parsed = backupManager.importFromUri(uri)
-        return parsed.map { entries ->
-            dao.replaceAllFromBackup(entries)
+        val parsed = backupManager.importBundleFromUri(uri)
+        return parsed.map { bundle ->
+            dao.replaceAllFromBackup(bundle.lists, bundle.auditRecords, bundle.notes)
             triggerAutoBackupIfEnabled()
-            entries.size
+            bundle.lists.size
         }
     }
 
     suspend fun restoreLatestLocalAutoBackup(): Result<Int> {
         val folderUri = settingsRepository.settings.first().autoBackupFolderUri
-        val entries = backupManager.readAutoBackupIfAvailable(customFolderUri = folderUri)
+        val bundle = backupManager.readAutoBackupBundleIfAvailable(customFolderUri = folderUri)
             ?: return Result.failure(IllegalStateException("No automatic local backup found yet"))
-        dao.replaceAllFromBackup(entries)
+        dao.replaceAllFromBackup(bundle.lists, bundle.auditRecords, bundle.notes)
         triggerAutoBackupIfEnabled()
-        return Result.success(entries.size)
+        return Result.success(bundle.lists.size)
     }
 
     suspend fun runManualAutoBackupNow() {
         val folderUri = settingsRepository.settings.first().autoBackupFolderUri
         val all = dao.getAllListsWithItemsOnce()
-        backupManager.writeAutoBackup(all, customFolderUri = folderUri)
+        val audits = dao.getAllAuditRecordsOnce()
+        val notes = dao.getAllNotesOnce()
+        backupManager.writeAutoBackup(all, audits, notes, customFolderUri = folderUri)
     }
 
     private fun triggerAutoBackupIfEnabled() {
@@ -263,8 +394,12 @@ class ShoppingRepository(
             val currentSettings = settingsRepository.settings.first()
             if (currentSettings.autoBackupEnabled) {
                 val all = dao.getAllListsWithItemsOnce()
+                val audits = dao.getAllAuditRecordsOnce()
+                val notes = dao.getAllNotesOnce()
                 backupManager.writeAutoBackup(
                     lists = all,
+                    auditRecords = audits,
+                    notes = notes,
                     customFolderUri = currentSettings.autoBackupFolderUri
                 )
             }

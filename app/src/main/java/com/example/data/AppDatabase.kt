@@ -8,8 +8,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [ShoppingListEntity::class, ShoppingItemEntity::class],
-    version = 2,
+    entities = [
+        ShoppingListEntity::class,
+        ShoppingItemEntity::class,
+        AuditRecordEntity::class,
+        NoteEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +32,78 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE shopping_items ADD COLUMN checkedAt INTEGER")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS shopped_audit_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sourceItemId INTEGER,
+                        listId INTEGER NOT NULL,
+                        listTitle TEXT NOT NULL,
+                        itemName TEXT NOT NULL,
+                        quantity REAL NOT NULL,
+                        unit TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        shoppedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_shopped_audit_log_shoppedAt ON shopped_audit_log (shoppedAt)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_shopped_audit_log_sourceItemId ON shopped_audit_log (sourceItemId)"
+                )
+                db.execSQL(
+                    """
+                    UPDATE shopping_items
+                    SET checkedAt = createdAt
+                    WHERE isChecked = 1 AND checkedAt IS NULL
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO shopped_audit_log (
+                        sourceItemId, listId, listTitle, itemName, quantity, unit, category, shoppedAt
+                    )
+                    SELECT
+                        si.id,
+                        si.listId,
+                        COALESCE(sl.title, 'Shopping List'),
+                        si.name,
+                        si.quantity,
+                        si.unit,
+                        si.category,
+                        COALESCE(si.checkedAt, sl.updatedAt, si.createdAt)
+                    FROM shopping_items si
+                    LEFT JOIN shopping_lists sl ON sl.id = si.listId
+                    WHERE si.isChecked = 1
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS notes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        header TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notes_createdAt ON notes (createdAt)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -34,7 +111,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "daycart_database"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

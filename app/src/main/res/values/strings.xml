@@ -14,6 +14,12 @@
     <string name="backup_cd">Backup and storage settings</string>
     <string name="settings_cd">Open settings</string>
     <string name="settings_title">Settings</string>
+    <string name="audit_title">Shopping Audit</string>
+    <string name="audit_cd">Open shopping audit</string>
+    <string name="notes_title">Notes</string>
+    <string name="tab_lists">Shoping List</string>
+    <string name="tab_audit">Audit</string>
+    <string name="tab_notes">Notes</string>
     <string name="more_options_cd">More options</string>
     <string name="delete_item_cd">Remove item</string>
     <string name="empty_illustration_cd">Shopping tote bag and checklist illustration</string>

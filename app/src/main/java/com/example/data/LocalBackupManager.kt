@@ -27,6 +27,12 @@ data class BackupStatus(
     val externalBackupActive: Boolean = false
 )
 
+data class BackupBundle(
+    val lists: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>,
+    val auditRecords: List<AuditRecordEntity>? = null,
+    val notes: List<NoteEntity>? = null
+)
+
 class LocalBackupManager(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -53,9 +59,11 @@ class LocalBackupManager(private val context: Context) {
 
     suspend fun writeAutoBackup(
         lists: List<ShoppingListWithItems>,
+        auditRecords: List<AuditRecordEntity> = emptyList(),
+        notes: List<NoteEntity> = emptyList(),
         customFolderUri: String = ""
     ) = withContext(Dispatchers.IO) {
-        val json = serializeToJson(lists)
+        val json = serializeToJson(lists, auditRecords, notes)
 
         // 1. Always update app-private snapshot as a fast fallback.
         if (!backupDir.exists()) {
@@ -110,10 +118,15 @@ class LocalBackupManager(private val context: Context) {
         )
     }
 
-    suspend fun exportToUri(uri: Uri, lists: List<ShoppingListWithItems>): Result<Int> =
+    suspend fun exportToUri(
+        uri: Uri,
+        lists: List<ShoppingListWithItems>,
+        auditRecords: List<AuditRecordEntity> = emptyList(),
+        notes: List<NoteEntity> = emptyList()
+    ): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val json = serializeToJson(lists)
+                val json = serializeToJson(lists, auditRecords, notes)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                     out.flush()
@@ -122,19 +135,19 @@ class LocalBackupManager(private val context: Context) {
             }
         }
 
-    suspend fun importFromUri(uri: Uri): Result<List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>> =
+    suspend fun importBundleFromUri(uri: Uri): Result<BackupBundle> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val jsonText = context.contentResolver.openInputStream(uri)?.use { input ->
                     input.bufferedReader(Charsets.UTF_8).readText()
                 } ?: error("Unable to read backup file")
-                deserializeFromJson(jsonText)
+                deserializeBundleFromJson(jsonText)
             }
         }
 
-    suspend fun readAutoBackupIfAvailable(
+    suspend fun readAutoBackupBundleIfAvailable(
         customFolderUri: String = ""
-    ): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>? =
+    ): BackupBundle? =
         withContext(Dispatchers.IO) {
             // 1. Try user-selected persistent folder first.
             if (customFolderUri.isNotBlank()) {
@@ -151,7 +164,7 @@ class LocalBackupManager(private val context: Context) {
             // 3. Fall back to internal app-private snapshot.
             if (!autoBackupFile.exists()) return@withContext null
             runCatching {
-                deserializeFromJson(autoBackupFile.readText(Charsets.UTF_8))
+                deserializeBundleFromJson(autoBackupFile.readText(Charsets.UTF_8))
             }.getOrNull()
         }
 
@@ -180,9 +193,7 @@ class LocalBackupManager(private val context: Context) {
         } ?: error("Could not open backup file for writing")
     }
 
-    private fun readFromSafTree(
-        treeUri: Uri
-    ): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>? = runCatching {
+    private fun readFromSafTree(treeUri: Uri): BackupBundle? = runCatching {
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val targetDirUri = findSafBackupFolder(treeUri, rootDocId) ?: return@runCatching null
         val targetDirDocId = DocumentsContract.getDocumentId(targetDirUri)
@@ -195,7 +206,7 @@ class LocalBackupManager(private val context: Context) {
         val jsonText = context.contentResolver.openInputStream(fileUri)?.use { input ->
             input.bufferedReader(Charsets.UTF_8).readText()
         } ?: return@runCatching null
-        deserializeFromJson(jsonText)
+        deserializeBundleFromJson(jsonText)
     }.getOrNull()
 
     private fun ensureSafBackupFolder(treeUri: Uri, rootDocId: String): Uri {
@@ -312,19 +323,23 @@ class LocalBackupManager(private val context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun readFromDefaultDocumentsFolder(): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>? =
+    private fun readFromDefaultDocumentsFolder(): BackupBundle? =
         runCatching {
             val savedUriString = prefs.getString(KEY_MEDIASTORE_URI, null) ?: return@runCatching null
             val savedUri = Uri.parse(savedUriString)
             val jsonText = context.contentResolver.openInputStream(savedUri)?.use { input ->
                 input.bufferedReader(Charsets.UTF_8).readText()
             } ?: return@runCatching null
-            deserializeFromJson(jsonText)
+            deserializeBundleFromJson(jsonText)
         }.getOrNull()
 
-    fun serializeToJson(lists: List<ShoppingListWithItems>): String {
+    fun serializeToJson(
+        lists: List<ShoppingListWithItems>,
+        auditRecords: List<AuditRecordEntity> = emptyList(),
+        notes: List<NoteEntity> = emptyList()
+    ): String {
         val root = JSONObject()
-        root.put("version", 1)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
 
         val listsArray = JSONArray()
@@ -345,16 +360,48 @@ class LocalBackupManager(private val context: Context) {
                 itemObj.put("isChecked", item.isChecked)
                 itemObj.put("sortOrder", item.sortOrder)
                 itemObj.put("createdAt", item.createdAt)
+                if (item.checkedAt != null) {
+                    itemObj.put("checkedAt", item.checkedAt)
+                }
                 itemsArray.put(itemObj)
             }
             listObj.put("items", itemsArray)
             listsArray.put(listObj)
         }
         root.put("lists", listsArray)
+
+        val auditArray = JSONArray()
+        for (record in auditRecords) {
+            val auditObj = JSONObject()
+            auditObj.put("listTitle", record.listTitle)
+            auditObj.put("itemName", record.itemName)
+            auditObj.put("quantity", record.quantity)
+            auditObj.put("unit", record.unit)
+            auditObj.put("category", record.category)
+            auditObj.put("shoppedAt", record.shoppedAt)
+            auditArray.put(auditObj)
+        }
+        root.put("auditLog", auditArray)
+
+        val notesArray = JSONArray()
+        for (note in notes) {
+            val noteObj = JSONObject()
+            noteObj.put("header", note.header)
+            noteObj.put("body", note.body)
+            noteObj.put("createdAt", note.createdAt)
+            noteObj.put("updatedAt", note.updatedAt)
+            notesArray.put(noteObj)
+        }
+        root.put("notes", notesArray)
+
         return root.toString(2)
     }
 
     fun deserializeFromJson(jsonText: String): List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>> {
+        return deserializeBundleFromJson(jsonText).lists
+    }
+
+    fun deserializeBundleFromJson(jsonText: String): BackupBundle {
         val root = JSONObject(jsonText)
         val listsArray = root.getJSONArray("lists")
         val result = mutableListOf<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>()
@@ -377,6 +424,11 @@ class LocalBackupManager(private val context: Context) {
                 } else {
                     ShoppingCategory.inferFromName(itemName).code
                 }
+                val checkedAt = if (itemObj.has("checkedAt") && !itemObj.isNull("checkedAt")) {
+                    itemObj.optLong("checkedAt").takeIf { it > 0L }
+                } else {
+                    null
+                }
                 items.add(
                     ShoppingItemEntity(
                         listId = 0L,
@@ -386,13 +438,69 @@ class LocalBackupManager(private val context: Context) {
                         category = resolvedCategory,
                         isChecked = itemObj.optBoolean("isChecked", false),
                         sortOrder = itemObj.optInt("sortOrder", j),
-                        createdAt = itemObj.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = itemObj.optLong("createdAt", System.currentTimeMillis()),
+                        checkedAt = checkedAt
                     )
                 )
             }
             result.add(listEntity to items)
         }
-        return result
+
+        val auditArray = root.optJSONArray("auditLog")
+        val auditRecords = if (auditArray != null) {
+            buildList<AuditRecordEntity> {
+                for (k in 0 until auditArray.length()) {
+                    val obj = auditArray.getJSONObject(k)
+                    val itemName = obj.getString("itemName")
+                    val rawCategory = obj.optString("category", "")
+                    val resolvedCategory = if (rawCategory.isNotBlank()) {
+                        ShoppingCategory.fromCode(rawCategory).code
+                    } else {
+                        ShoppingCategory.inferFromName(itemName).code
+                    }
+                    add(
+                        AuditRecordEntity(
+                            sourceItemId = null,
+                            listId = 0L,
+                            listTitle = obj.optString("listTitle", "Shopping List"),
+                            itemName = itemName,
+                            quantity = obj.optDouble("quantity", 1.0),
+                            unit = obj.optString("unit", "pcs"),
+                            category = resolvedCategory,
+                            shoppedAt = obj.optLong("shoppedAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        } else {
+            null
+        }
+
+        val notesArray = root.optJSONArray("notes")
+        val notes = if (notesArray != null) {
+            buildList<NoteEntity> {
+                for (n in 0 until notesArray.length()) {
+                    val obj = notesArray.getJSONObject(n)
+                    val created = obj.optLong("createdAt", System.currentTimeMillis())
+                    add(
+                        NoteEntity(
+                            header = obj.optString("header", ""),
+                            body = obj.optString("body", ""),
+                            createdAt = created,
+                            updatedAt = obj.optLong("updatedAt", created)
+                        )
+                    )
+                }
+            }
+        } else {
+            null
+        }
+
+        return BackupBundle(
+            lists = result,
+            auditRecords = auditRecords,
+            notes = notes
+        )
     }
 
     companion object {

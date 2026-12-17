@@ -28,11 +28,15 @@ import com.example.data.LocalBackupManager
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingRepository
 import com.example.data.ThemeMode
+import com.example.ui.AuditViewModel
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
+import com.example.ui.NotesViewModel
 import com.example.ui.SettingsViewModel
+import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListDetailScreen
+import com.example.ui.screens.NoteEditorScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.DayCartTheme
 import java.text.SimpleDateFormat
@@ -41,6 +45,8 @@ import java.util.Locale
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_DETAIL = "detail/{listId}"
+private const val ROUTE_AUDIT = "audit"
+private const val ROUTE_NOTE_EDITOR = "note/{noteId}"
 private const val ROUTE_SETTINGS = "settings"
 
 class MainActivity : ComponentActivity() {
@@ -174,10 +180,20 @@ private fun DayCartApp(
         startDestination = ROUTE_HOME
     ) {
         composable(ROUTE_HOME) {
+            val auditViewModel: AuditViewModel = viewModel(
+                factory = AuditViewModel.Factory(repository, settingsRepository.settings)
+            )
+            val notesViewModel: NotesViewModel = viewModel(
+                factory = NotesViewModel.Factory(repository)
+            )
             val lists by homeViewModel.lists.collectAsStateWithLifecycle()
             val backupStatus by homeViewModel.backupStatus.collectAsStateWithLifecycle()
             val suggestedTitle by homeViewModel.suggestedDayTitle.collectAsStateWithLifecycle()
             val statusMessage by homeViewModel.statusMessage.collectAsStateWithLifecycle()
+            val auditUiState by auditViewModel.uiState.collectAsStateWithLifecycle()
+            val notes by notesViewModel.notes.collectAsStateWithLifecycle()
+            val totalNotesCount by notesViewModel.totalNoteCount.collectAsStateWithLifecycle()
+            val notesSearchQuery by notesViewModel.searchQuery.collectAsStateWithLifecycle()
 
             HomeScreen(
                 lists = lists,
@@ -186,6 +202,10 @@ private fun DayCartApp(
                 suggestedDayTitle = suggestedTitle,
                 statusMessage = statusMessage,
                 pendingSharedText = pendingSharedText,
+                auditUiState = auditUiState,
+                notes = notes,
+                totalNotesCount = totalNotesCount,
+                notesSearchQuery = notesSearchQuery,
                 onClearPendingSharedText = onClearPendingSharedText,
                 onRefreshSuggestedTitle = { homeViewModel.refreshSuggestedDayTitle() },
                 onCreateFromText = { rawText, customTitle ->
@@ -223,6 +243,28 @@ private fun DayCartApp(
                 },
                 onRestoreAutoBackup = {
                     homeViewModel.restoreAutoBackup()
+                },
+                onSelectAuditPeriod = auditViewModel::setPeriod,
+                onStepAuditPeriod = auditViewModel::stepPeriod,
+                onSelectAuditViewMode = auditViewModel::setViewMode,
+                onSelectAuditSortField = auditViewModel::selectSortField,
+                onToggleAuditSortDirection = auditViewModel::toggleSortDirection,
+                onAuditSearchQueryChange = auditViewModel::setSearchQuery,
+                onSelectAuditCategoryFilter = auditViewModel::setCategoryFilter,
+                onSelectAuditUnitFilter = auditViewModel::setUnitFilter,
+                onSelectAuditListFilter = auditViewModel::setListTitleFilter,
+                onClearAuditFilters = auditViewModel::clearAllFilters,
+                onDeleteAuditRecord = auditViewModel::deleteAuditRecord,
+                onClearAuditHistory = auditViewModel::clearAuditHistory,
+                onNotesSearchQueryChange = notesViewModel::setSearchQuery,
+                onOpenNote = { noteId ->
+                    navController.navigate("note/$noteId")
+                },
+                onDeleteNote = { note ->
+                    notesViewModel.deleteNote(note.id)
+                },
+                onRestoreNote = { note ->
+                    notesViewModel.restoreNote(note)
                 },
                 onOpenSettings = {
                     navController.navigate(ROUTE_SETTINGS)
@@ -286,6 +328,42 @@ private fun DayCartApp(
                 onImportBackup = {
                     importLauncher.launch(arrayOf("application/json", "*/*"))
                 },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(ROUTE_AUDIT) {
+            val auditViewModel: AuditViewModel = viewModel(
+                factory = AuditViewModel.Factory(repository, settingsRepository.settings)
+            )
+            val uiState by auditViewModel.uiState.collectAsStateWithLifecycle()
+
+            AuditScreen(
+                uiState = uiState,
+                onBack = { navController.popBackStack() },
+                onSelectPeriod = auditViewModel::setPeriod,
+                onStepPeriod = auditViewModel::stepPeriod,
+                onSelectViewMode = auditViewModel::setViewMode,
+                onSelectSortField = auditViewModel::selectSortField,
+                onToggleSortDirection = auditViewModel::toggleSortDirection,
+                onSearchQueryChange = auditViewModel::setSearchQuery,
+                onSelectCategoryFilter = auditViewModel::setCategoryFilter,
+                onSelectUnitFilter = auditViewModel::setUnitFilter,
+                onSelectListFilter = auditViewModel::setListTitleFilter,
+                onClearAllFilters = auditViewModel::clearAllFilters,
+                onDeleteAuditRecord = auditViewModel::deleteAuditRecord,
+                onClearAuditHistory = auditViewModel::clearAuditHistory
+            )
+        }
+
+        composable(
+            route = ROUTE_NOTE_EDITOR,
+            arguments = listOf(navArgument("noteId") { type = NavType.LongType })
+        ) { backStackEntry ->
+            val noteId = backStackEntry.arguments?.getLong("noteId") ?: 0L
+            NoteEditorScreen(
+                noteId = noteId,
+                repository = repository,
                 onBack = { navController.popBackStack() }
             )
         }

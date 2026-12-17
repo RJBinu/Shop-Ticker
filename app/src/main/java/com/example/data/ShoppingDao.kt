@@ -53,14 +53,87 @@ interface ShoppingDao {
     @Query("DELETE FROM shopping_items WHERE id = :itemId")
     suspend fun deleteItemById(itemId: Long)
 
-    @Query("UPDATE shopping_items SET isChecked = :checked WHERE listId = :listId")
-    suspend fun setAllItemsChecked(listId: Long, checked: Boolean)
+    @Query("SELECT title FROM shopping_lists WHERE id = :listId LIMIT 1")
+    suspend fun getListTitleById(listId: Long): String?
+
+    @Query("SELECT * FROM shopping_items WHERE listId = :listId")
+    suspend fun getItemsForList(listId: Long): List<ShoppingItemEntity>
+
+    @Query(
+        "UPDATE shopping_items SET isChecked = :checked, checkedAt = :checkedAt WHERE listId = :listId"
+    )
+    suspend fun setAllItemsCheckedWithTime(listId: Long, checked: Boolean, checkedAt: Long?)
 
     @Query("DELETE FROM shopping_items WHERE listId = :listId AND isChecked = 1")
     suspend fun deleteCheckedItems(listId: Long)
 
     @Query("DELETE FROM shopping_lists")
     suspend fun deleteAllLists()
+
+    // Audit Log
+    @Query("SELECT * FROM shopped_audit_log ORDER BY shoppedAt DESC, id DESC")
+    fun observeAllAuditRecords(): Flow<List<AuditRecordEntity>>
+
+    @Query("SELECT * FROM shopped_audit_log ORDER BY shoppedAt DESC, id DESC")
+    suspend fun getAllAuditRecordsOnce(): List<AuditRecordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAuditRecord(record: AuditRecordEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAuditRecords(records: List<AuditRecordEntity>)
+
+    @Query("DELETE FROM shopped_audit_log WHERE sourceItemId = :sourceItemId")
+    suspend fun deleteAuditBySourceItemId(sourceItemId: Long)
+
+    @Query("DELETE FROM shopped_audit_log WHERE sourceItemId IN (:sourceItemIds)")
+    suspend fun deleteAuditBySourceItemIds(sourceItemIds: List<Long>)
+
+    @Query(
+        """
+        UPDATE shopped_audit_log
+        SET itemName = :name, quantity = :quantity, unit = :unit, category = :category
+        WHERE sourceItemId = :sourceItemId
+        """
+    )
+    suspend fun updateAuditForSourceItem(
+        sourceItemId: Long,
+        name: String,
+        quantity: Double,
+        unit: String,
+        category: String
+    )
+
+    @Query("DELETE FROM shopped_audit_log WHERE id = :auditId")
+    suspend fun deleteAuditRecordById(auditId: Long)
+
+    @Query("DELETE FROM shopped_audit_log")
+    suspend fun clearAllAuditRecords()
+
+    // Notes
+    @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC")
+    fun observeAllNotes(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC")
+    suspend fun getAllNotesOnce(): List<NoteEntity>
+
+    @Query("SELECT * FROM notes WHERE id = :noteId LIMIT 1")
+    suspend fun getNoteById(noteId: Long): NoteEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNote(note: NoteEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNotes(notes: List<NoteEntity>)
+
+    @Update
+    suspend fun updateNote(note: NoteEntity)
+
+    @Query("DELETE FROM notes WHERE id = :noteId")
+    suspend fun deleteNoteById(noteId: Long)
+
+    @Query("DELETE FROM notes")
+    suspend fun clearAllNotes()
 
     @Transaction
     suspend fun insertListWithItems(
@@ -76,13 +149,47 @@ interface ShoppingDao {
 
     @Transaction
     suspend fun replaceAllFromBackup(
-        entries: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>
+        entries: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>,
+        auditEntries: List<AuditRecordEntity>? = null,
+        notes: List<NoteEntity>? = null
     ) {
         deleteAllLists()
+        val insertedAudit = mutableListOf<AuditRecordEntity>()
         for ((list, items) in entries) {
             val insertedId = insertList(list.copy(id = 0L))
             if (items.isNotEmpty()) {
-                insertItems(items.map { it.copy(id = 0L, listId = insertedId) })
+                val mappedItems = items.map { it.copy(id = 0L, listId = insertedId) }
+                insertItems(mappedItems)
+                if (auditEntries == null) {
+                    mappedItems.filter { it.isChecked }.forEach { checkedItem ->
+                        insertedAudit.add(
+                            AuditRecordEntity(
+                                sourceItemId = null,
+                                listId = insertedId,
+                                listTitle = list.title,
+                                itemName = checkedItem.name,
+                                quantity = checkedItem.quantity,
+                                unit = checkedItem.unit,
+                                category = checkedItem.category,
+                                shoppedAt = checkedItem.checkedAt ?: list.updatedAt
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        if (auditEntries != null) {
+            clearAllAuditRecords()
+            if (auditEntries.isNotEmpty()) {
+                insertAuditRecords(auditEntries.map { it.copy(id = 0L) })
+            }
+        } else if (insertedAudit.isNotEmpty()) {
+            insertAuditRecords(insertedAudit)
+        }
+        if (notes != null) {
+            clearAllNotes()
+            if (notes.isNotEmpty()) {
+                insertNotes(notes.map { it.copy(id = 0L) })
             }
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -58,11 +59,18 @@ private val EmeraldLightScheme = lightColorScheme(
     tertiaryContainer = WarmAmberTertiaryContainerLight,
     onTertiaryContainer = WarmAmberOnTertiaryContainerLight,
     background = BackgroundLight,
+    onBackground = OnSurfaceLight,
     surface = SurfaceLight,
     surfaceVariant = SurfaceVariantLight,
     onSurface = OnSurfaceLight,
     onSurfaceVariant = OnSurfaceVariantLight,
-    outline = OutlineLight
+    outline = OutlineLight,
+    outlineVariant = OutlineVariantLight,
+    surfaceContainerLowest = SurfaceContainerLowestLight,
+    surfaceContainerLow = SurfaceContainerLowLight,
+    surfaceContainer = SurfaceContainerLight,
+    surfaceContainerHigh = SurfaceContainerHighLight,
+    surfaceContainerHighest = SurfaceContainerHighestLight
 )
 
 private fun customSchemeForPalette(palette: AccentPalette, darkTheme: Boolean): ColorScheme {
@@ -232,8 +240,8 @@ fun DayCartTheme(
         else -> customSchemeForPalette(accentPalette, darkTheme)
     }
 
-    val colorScheme = if (isAmoledBlack) {
-        baseScheme.copy(
+    val colorScheme = when {
+        isAmoledBlack -> baseScheme.copy(
             background = Color.Black,
             surface = Color.Black,
             surfaceDim = Color.Black,
@@ -245,8 +253,8 @@ fun DayCartTheme(
             surfaceVariant = Color(0xFF141414),
             surfaceBright = Color(0xFF1C1C1C)
         )
-    } else {
-        baseScheme
+        !darkTheme -> baseScheme.boostLightContrast()
+        else -> baseScheme
     }
 
     val typography = remember(fontScale) {
@@ -270,6 +278,28 @@ fun DayCartTheme(
         colorScheme = colorScheme,
         typography = typography,
         content = content
+    )
+}
+
+private fun ColorScheme.boostLightContrast(): ColorScheme {
+    val deepOnSurface = lerp(onSurface, Color.Black, 0.25f)
+    val crispOnSurfaceVariant = lerp(onSurfaceVariant, deepOnSurface, 0.36f)
+    val crispOutline = lerp(outline, deepOnSurface, 0.24f)
+    val crispOutlineVariant = lerp(outlineVariant, crispOutline, 0.35f)
+    val subtleBackdrop = lerp(background, surfaceContainerLow, 0.32f)
+    return copy(
+        background = subtleBackdrop,
+        surface = subtleBackdrop,
+        onBackground = deepOnSurface,
+        onSurface = deepOnSurface,
+        onSurfaceVariant = crispOnSurfaceVariant,
+        outline = crispOutline,
+        outlineVariant = crispOutlineVariant,
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = lerp(subtleBackdrop, surfaceContainer, 0.55f),
+        surfaceContainer = lerp(surfaceContainer, surfaceContainerHigh, 0.35f),
+        surfaceContainerHigh = lerp(surfaceContainerHigh, outlineVariant, 0.16f),
+        surfaceContainerHighest = lerp(surfaceContainerHighest, outlineVariant, 0.22f)
     )
 }
 

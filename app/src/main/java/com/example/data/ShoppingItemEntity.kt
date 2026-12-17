@@ -26,5 +26,6 @@ data class ShoppingItemEntity(
     val category: String = "OTHER",
     val isChecked: Boolean = false,
     val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val checkedAt: Long? = null
 )

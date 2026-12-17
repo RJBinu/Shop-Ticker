@@ -1,7 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.ShoppingCategory
@@ -26,15 +27,20 @@ fun CategoryTag(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bgColor = category.containerColor(isDark)
     val fgColor = category.contentColor(isDark)
+    val border = BorderStroke(
+        width = 1.dp,
+        color = category.dotColor.copy(alpha = if (isDark) 0.28f else 0.52f)
+    )
 
     if (onClick != null) {
         Surface(
             onClick = onClick,
             shape = RoundedCornerShape(8.dp),
             color = bgColor,
+            border = border,
             modifier = modifier
         ) {
             CategoryTagContent(category = category, fgColor = fgColor)
@@ -43,6 +49,7 @@ fun CategoryTag(
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = bgColor,
+            border = border,
             modifier = modifier
         ) {
             CategoryTagContent(category = category, fgColor = fgColor)
