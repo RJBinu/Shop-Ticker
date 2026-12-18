@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.ShoppingItemEntity
+import com.example.domain.CustomCategory
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
@@ -48,15 +49,22 @@ import com.example.domain.formatQuantity
 @Composable
 fun ItemQuantityDialog(
     item: ShoppingItemEntity,
+    customCategories: List<CustomCategory> = emptyList(),
+    onAddCustomCategory: ((label: String, colorIndex: Int, onCreated: (String) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
-    onSave: (name: String, quantity: Double, unit: String, category: String) -> Unit,
+    onSave: (name: String, quantity: Double, unit: String, category: String, note: String) -> Unit,
     onDelete: (() -> Unit)? = null
 ) {
     var name by remember(item) { mutableStateOf(item.name) }
+    var note by remember(item) { mutableStateOf(item.note) }
     var qtyText by remember(item) { mutableStateOf(formatQuantity(item.quantity)) }
     var unit by remember(item) { mutableStateOf(item.unit) }
-    var selectedCategory by remember(item) {
-        mutableStateOf(ShoppingCategory.fromCode(item.category))
+    var selectedCategoryCode by remember(item, customCategories) {
+        mutableStateOf(ShoppingCategory.resolve(item.category, customCategories).code)
+    }
+    var showQuickCreateCategory by remember { mutableStateOf(false) }
+    val allCategories = remember(customCategories) {
+        ShoppingCategory.allCategories(customCategories)
     }
     val isDark = isSystemInDarkTheme()
 
@@ -82,6 +90,18 @@ fun ItemQuantityDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("edit_item_name_input")
+                )
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(160) },
+                    label = { Text("Note (optional)") },
+                    placeholder = { Text("Brand, aisle, ripeness...") },
+                    maxLines = 2,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_item_note_input")
                 )
 
                 Row(
@@ -156,11 +176,11 @@ fun ItemQuantityDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    ShoppingCategory.entries.forEach { category ->
-                        val isSelected = selectedCategory == category
+                    allCategories.forEach { category ->
+                        val isSelected = selectedCategoryCode.equals(category.code, ignoreCase = true)
                         FilterChip(
                             selected = isSelected,
-                            onClick = { selectedCategory = category },
+                            onClick = { selectedCategoryCode = category.code },
                             leadingIcon = {
                                 Box(
                                     modifier = Modifier
@@ -177,6 +197,21 @@ fun ItemQuantityDialog(
                             modifier = Modifier.testTag("dialog_category_${category.code}")
                         )
                     }
+                    if (onAddCustomCategory != null) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { showQuickCreateCategory = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("Custom") },
+                            modifier = Modifier.testTag("dialog_add_custom_category_chip")
+                        )
+                    }
                 }
             }
         },
@@ -184,7 +219,7 @@ fun ItemQuantityDialog(
             TextButton(
                 onClick = {
                     val parsedQty = qtyText.replace(',', '.').toDoubleOrNull() ?: item.quantity
-                    onSave(name, parsedQty, unit, selectedCategory.code)
+                    onSave(name, parsedQty, unit, selectedCategoryCode, note)
                 },
                 modifier = Modifier.testTag("save_item_edit_button")
             ) {
@@ -207,4 +242,16 @@ fun ItemQuantityDialog(
             }
         }
     )
+
+    if (showQuickCreateCategory && onAddCustomCategory != null) {
+        QuickCreateCategoryDialog(
+            onDismiss = { showQuickCreateCategory = false },
+            onCreate = { label, colorIndex ->
+                showQuickCreateCategory = false
+                onAddCustomCategory(label, colorIndex) { createdCode ->
+                    selectedCategoryCode = createdCode
+                }
+            }
+        )
+    }
 }

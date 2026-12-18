@@ -13,7 +13,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -232,29 +232,31 @@ fun DayCartTheme(
     }
     val isAmoledBlack = themeMode == ThemeMode.BLACK
 
-    val baseScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val context = LocalContext.current
+    val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = remember(themeMode, useDynamic, accentPalette, darkTheme) {
+        val baseScheme = when {
+            useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            else -> customSchemeForPalette(accentPalette, darkTheme)
         }
-        else -> customSchemeForPalette(accentPalette, darkTheme)
-    }
-
-    val colorScheme = when {
-        isAmoledBlack -> baseScheme.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceDim = Color.Black,
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0A0A0A),
-            surfaceContainer = Color(0xFF0F0F0F),
-            surfaceContainerHigh = Color(0xFF161616),
-            surfaceContainerHighest = Color(0xFF1E1E1E),
-            surfaceVariant = Color(0xFF141414),
-            surfaceBright = Color(0xFF1C1C1C)
-        )
-        !darkTheme -> baseScheme.boostLightContrast()
-        else -> baseScheme
+        when {
+            isAmoledBlack -> baseScheme.copy(
+                background = Color.Black,
+                surface = Color.Black,
+                surfaceDim = Color.Black,
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xFF0A0A0A),
+                surfaceContainer = Color(0xFF0F0F0F),
+                surfaceContainerHigh = Color(0xFF161616),
+                surfaceContainerHighest = Color(0xFF1E1E1E),
+                surfaceVariant = Color(0xFF141414),
+                surfaceBright = Color(0xFF1C1C1C)
+            )
+            !darkTheme -> baseScheme.boostLightContrast()
+            else -> baseScheme
+        }
     }
 
     val typography = remember(fontScale) {
@@ -263,7 +265,7 @@ fun DayCartTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
+        LaunchedEffect(darkTheme, view) {
             val activity = view.context.findActivity()
             if (activity != null) {
                 WindowCompat.getInsetsController(activity.window, view).apply {

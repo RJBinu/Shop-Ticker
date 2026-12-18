@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
@@ -96,6 +97,7 @@ import com.example.domain.DayNameFormatter
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
 import com.example.ui.SettingsViewModel
+import com.example.ui.components.CustomCategoriesDialog
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.SettingsActionRow
 import com.example.ui.components.SettingsChoiceRow
@@ -121,6 +123,7 @@ fun SettingsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearListsDialog by remember { mutableStateOf(false) }
+    var showCustomCategoriesDialog by remember { mutableStateOf(false) }
     var prefixInput by remember(settings.listNamePrefix) {
         mutableStateOf(settings.listNamePrefix)
     }
@@ -164,11 +167,12 @@ fun SettingsScreen(
         "space", "bullet", "category", "infer", "copy", "clipboard"
     )
     val shoppingVisible = matches(
-        "shopping", "item", "category", "tag", "filter", "group", "sort", "tick", "ticked",
-        "collapse", "strikethrough", "haptic", "vibration", "swipe", "delete", "confirm"
+        "shopping", "item", "category", "categories", "custom", "tag", "filter", "group",
+        "sort", "tick", "ticked", "collapse", "strikethrough", "haptic", "vibration",
+        "swipe", "delete", "confirm"
     )
     val backupVisible = matches(
-        "backup", "auto", "export", "import", "restore", "json", "storage", "reset", "clear", "delete"
+        "backup", "auto", "daily", "everyday", "export", "import", "restore", "json", "storage", "reset", "clear", "delete"
     )
     val updatesVisible = matches(
         "update", "updates", "version", "github", "release", "releases", "apk", "download", "check"
@@ -195,17 +199,10 @@ fun SettingsScreen(
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_title),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = "Customize everything A to Z",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
                 }
             )
         }
@@ -624,6 +621,19 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setConfirmBeforeClearTicked,
                                 testTag = "setting_confirm_clear"
                             )
+                            SettingsDivider()
+                            val customCatCount = settings.customCategories.size
+                            SettingsActionRow(
+                                title = "Custom Categories",
+                                subtitle = if (customCatCount == 0) {
+                                    "Create your own category tags & colors"
+                                } else {
+                                    "$customCatCount custom categor${if (customCatCount == 1) "y" else "ies"} active"
+                                },
+                                icon = Icons.Rounded.Category,
+                                onClick = { showCustomCategoriesDialog = true },
+                                testTag = "setting_custom_categories"
+                            )
                         }
                     }
                 }
@@ -631,9 +641,9 @@ fun SettingsScreen(
                 if (backupVisible) {
                     item(key = "section_backup") {
                         val backupSubtitle = if (backupStatus.lastBackupTimestamp != null) {
-                            "Last snapshot: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
+                            "Once everyday • Last: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
                         } else {
-                            "Automatically save JSON snapshot after every edit"
+                            "Automatically save a JSON snapshot once everyday"
                         }
 
                         SettingsSectionCard(
@@ -641,7 +651,7 @@ fun SettingsScreen(
                             icon = Icons.Rounded.Backup
                         ) {
                             SettingsSwitchRow(
-                                title = "Automatic On-Device Backup",
+                                title = "Daily Automatic Backup",
                                 subtitle = backupSubtitle,
                                 checked = settings.autoBackupEnabled,
                                 onCheckedChange = viewModel::setAutoBackupEnabled,
@@ -1042,6 +1052,16 @@ fun SettingsScreen(
                 showClearListsDialog = false
                 viewModel.clearAllLists()
             }
+        )
+    }
+
+    if (showCustomCategoriesDialog) {
+        CustomCategoriesDialog(
+            customCategories = settings.customCategories,
+            onAddCategory = viewModel::addCustomCategory,
+            onUpdateCategory = viewModel::updateCustomCategory,
+            onDeleteCategory = viewModel::deleteCustomCategory,
+            onDismiss = { showCustomCategoriesDialog = false }
         )
     }
 }

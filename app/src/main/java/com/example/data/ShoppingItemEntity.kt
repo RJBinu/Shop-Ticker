@@ -1,10 +1,12 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+@Immutable
 @Entity(
     tableName = "shopping_items",
     foreignKeys = [
@@ -21,6 +23,7 @@ data class ShoppingItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val listId: Long,
     val name: String,
+    val note: String = "",
     val quantity: Double = 1.0,
     val unit: String = "pcs",
     val category: String = "OTHER",

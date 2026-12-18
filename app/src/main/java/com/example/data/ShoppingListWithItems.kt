@@ -1,8 +1,10 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Embedded
 import androidx.room.Relation
 
+@Immutable
 data class ShoppingListWithItems(
     @Embedded val list: ShoppingListEntity,
     @Relation(

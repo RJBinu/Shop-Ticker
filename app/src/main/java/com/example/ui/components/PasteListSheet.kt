@@ -427,7 +427,7 @@ fun PasteListSheet(
                     category = inferredCategory.code
                 ),
                 onDismiss = { editingPreviewIndex = null },
-                onSave = { newName, newQty, newUnit, _ ->
+                onSave = { newName, newQty, newUnit, _, _ ->
                     val cleanedName = newName.trim().ifEmpty { previewItem.name }
                     rawText = ShoppingTextParser.replaceParsedItemAt(
                         rawText = rawText,

@@ -8,8 +8,11 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.CustomCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "daycart_app_settings"
@@ -56,6 +59,7 @@ class SettingsRepository(private val context: Context) {
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val SWIPE_TO_DELETE_ENABLED = booleanPreferencesKey("swipe_to_delete_enabled")
         val CONFIRM_BEFORE_CLEAR_TICKED = booleanPreferencesKey("confirm_before_clear_ticked")
+        val CUSTOM_CATEGORIES = stringPreferencesKey("custom_categories_json")
 
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
@@ -104,6 +108,7 @@ class SettingsRepository(private val context: Context) {
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             swipeToDeleteEnabled = prefs[Keys.SWIPE_TO_DELETE_ENABLED] ?: true,
             confirmBeforeClearTicked = prefs[Keys.CONFIRM_BEFORE_CLEAR_TICKED] ?: false,
+            customCategories = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES]),
 
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             autoBackupFolderUri = prefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
@@ -152,6 +157,77 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSwipeToDeleteEnabled(value: Boolean) = update { it[Keys.SWIPE_TO_DELETE_ENABLED] = value }
     suspend fun setConfirmBeforeClearTicked(value: Boolean) = update { it[Keys.CONFIRM_BEFORE_CLEAR_TICKED] = value }
 
+    suspend fun addCustomCategory(label: String, colorIndex: Int): CustomCategory? {
+        val cleanLabel = label.trim().take(28)
+        if (cleanLabel.isEmpty()) return null
+        val slug = cleanLabel
+            .uppercase()
+            .replace(Regex("[^A-Z0-9]+"), "_")
+            .trim('_')
+            .take(18)
+            .ifEmpty { "ITEM" }
+        var created: CustomCategory? = null
+        update { prefs ->
+            val current = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES]).toMutableList()
+            val existingSameName = current.firstOrNull { it.label.equals(cleanLabel, ignoreCase = true) }
+            if (existingSameName != null) {
+                created = existingSameName
+                return@update
+            }
+            var candidate = "CUSTOM_$slug"
+            var suffix = 2
+            while (current.any { it.code.equals(candidate, ignoreCase = true) }) {
+                candidate = "CUSTOM_${slug}_$suffix"
+                suffix++
+            }
+            val item = CustomCategory(
+                code = candidate,
+                label = cleanLabel,
+                colorIndex = colorIndex
+            )
+            current.add(item)
+            prefs[Keys.CUSTOM_CATEGORIES] = encodeCustomCategories(current)
+            created = item
+        }
+        return created
+    }
+
+    suspend fun updateCustomCategory(code: String, newLabel: String, newColorIndex: Int) {
+        val cleanLabel = newLabel.trim().take(28)
+        if (cleanLabel.isEmpty()) return
+        update { prefs ->
+            val updated = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES]).map { cat ->
+                if (cat.code.equals(code, ignoreCase = true)) {
+                    cat.copy(label = cleanLabel, colorIndex = newColorIndex)
+                } else {
+                    cat
+                }
+            }
+            prefs[Keys.CUSTOM_CATEGORIES] = encodeCustomCategories(updated)
+        }
+    }
+
+    suspend fun deleteCustomCategory(code: String) {
+        update { prefs ->
+            val remaining = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES])
+                .filterNot { it.code.equals(code, ignoreCase = true) }
+            prefs[Keys.CUSTOM_CATEGORIES] = encodeCustomCategories(remaining)
+        }
+    }
+
+    suspend fun mergeCustomCategories(imported: List<CustomCategory>) {
+        if (imported.isEmpty()) return
+        update { prefs ->
+            val current = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES]).toMutableList()
+            for (item in imported) {
+                if (current.none { it.code.equals(item.code, ignoreCase = true) }) {
+                    current.add(item)
+                }
+            }
+            prefs[Keys.CUSTOM_CATEGORIES] = encodeCustomCategories(current)
+        }
+    }
+
     suspend fun setAutoBackupEnabled(value: Boolean) = update { it[Keys.AUTO_BACKUP_ENABLED] = value }
     suspend fun setAutoBackupFolder(uri: String, label: String) = update {
         it[Keys.AUTO_BACKUP_FOLDER_URI] = uri
@@ -172,6 +248,43 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs ->
             block(prefs)
         }
+    }
+
+    private fun decodeCustomCategories(rawJson: String?): List<CustomCategory> {
+        if (rawJson.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(rawJson)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val code = obj.optString("code", "").trim()
+                    val label = obj.optString("label", "").trim()
+                    if (code.isNotEmpty() && label.isNotEmpty()) {
+                        add(
+                            CustomCategory(
+                                code = code,
+                                label = label,
+                                colorIndex = obj.optInt("colorIndex", 0)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCustomCategories(categories: List<CustomCategory>): String {
+        val array = JSONArray()
+        for (cat in categories) {
+            array.put(
+                JSONObject().apply {
+                    put("code", cat.code)
+                    put("label", cat.label)
+                    put("colorIndex", cat.colorIndex)
+                }
+            )
+        }
+        return array.toString()
     }
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,16 +40,20 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
@@ -66,6 +71,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -136,6 +142,8 @@ enum class HomeTab {
 @Composable
 fun HomeScreen(
     lists: List<ShoppingListWithItems>,
+    totalListCount: Int,
+    searchQuery: String,
     settings: AppSettings,
     backupStatus: BackupStatus,
     suggestedDayTitle: String,
@@ -147,11 +155,14 @@ fun HomeScreen(
     notesSearchQuery: String,
     onClearPendingSharedText: () -> Unit,
     onRefreshSuggestedTitle: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onCreateFromText: (rawText: String, title: String?) -> Unit,
     onCreateEmptyList: () -> Unit,
     onOpenList: (Long) -> Unit,
     onRenameList: (Long, String) -> Unit,
-    onUpdateItemDetails: (ShoppingItemEntity, String, Double, String, String) -> Unit,
+    onToggleListPinned: (Long, Boolean) -> Unit,
+    onUpdateItemDetails: (ShoppingItemEntity, String, Double, String, String, String) -> Unit,
+    onAddCustomCategory: (String, Int, (String) -> Unit) -> Unit,
     onDeleteList: (ShoppingListWithItems) -> Unit,
     onRestoreDeletedList: (ShoppingListWithItems) -> Unit,
     onChooseBackupFolder: () -> Unit,
@@ -164,7 +175,7 @@ fun HomeScreen(
     onSelectAuditSortField: (AuditSortField) -> Unit,
     onToggleAuditSortDirection: () -> Unit,
     onAuditSearchQueryChange: (String) -> Unit,
-    onSelectAuditCategoryFilter: (ShoppingCategory?) -> Unit,
+    onSelectAuditCategoryFilter: (String?) -> Unit,
     onSelectAuditUnitFilter: (String?) -> Unit,
     onSelectAuditListFilter: (String?) -> Unit,
     onClearAuditFilters: () -> Unit,
@@ -271,11 +282,8 @@ fun HomeScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 when (activeTab) {
-                                    HomeTab.LISTS -> Image(
-                                        painter = painterResource(R.drawable.ic_shop_ticker_bw),
-                                        contentDescription = stringResource(R.string.app_name),
-                                        contentScale = ContentScale.Fit,
-                                        colorFilter = if (isDark) {
+                                    HomeTab.LISTS -> {
+                                        val darkIconFilter = remember {
                                             ColorFilter.colorMatrix(
                                                 ColorMatrix(
                                                     floatArrayOf(
@@ -286,11 +294,15 @@ fun HomeScreen(
                                                     )
                                                 )
                                             )
-                                        } else {
-                                            null
-                                        },
-                                        modifier = Modifier.size(26.dp)
-                                    )
+                                        }
+                                        Image(
+                                            painter = painterResource(R.drawable.ic_shop_ticker_bw),
+                                            contentDescription = stringResource(R.string.app_name),
+                                            contentScale = ContentScale.Fit,
+                                            colorFilter = if (isDark) darkIconFilter else null,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
 
                                     HomeTab.AUDIT -> Icon(
                                         imageVector = Icons.Rounded.ReceiptLong,
@@ -563,60 +575,148 @@ fun HomeScreen(
                             .widthIn(max = 960.dp)
                             .align(Alignment.TopCenter)
                     ) {
-                        if (lists.isEmpty()) {
+                        if (totalListCount == 0 && lists.isEmpty()) {
                             EmptyListsState(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(24.dp)
                             )
                         } else {
-                            Text(
-                                text = "Saved Lists (${lists.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                            )
-
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(columnCount),
-                                contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 4.dp,
-                                    bottom = 96.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(
-                                    when (settings.cardDensity) {
-                                        CardDensity.COMPACT -> 8.dp
-                                        CardDensity.STANDARD -> 10.dp
-                                        CardDensity.COMFORTABLE -> 14.dp
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = { Text("Search lists, items, or notes...") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Search, contentDescription = null)
+                                },
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = { onSearchQueryChange("") },
+                                            modifier = Modifier.testTag("home_clear_search_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Clear search"
+                                            )
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = if (isDark) {
+                                        Color.Transparent
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLowest
+                                    },
+                                    unfocusedContainerColor = if (isDark) {
+                                        Color.Transparent
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLowest
                                     }
                                 ),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(lists, key = { it.list.id }) { listWithItems ->
-                                    ShoppingListCard(
-                                        item = listWithItems,
-                                        settings = settings,
-                                        isDark = isDark,
-                                        onClick = { onOpenList(listWithItems.list.id) },
-                                        onRename = { renamingTarget = listWithItems },
-                                        onEditItem = { entry -> editingItem = entry },
-                                        onDelete = {
-                                            onDeleteList(listWithItems)
-                                            scope.launch {
-                                                val res = snackbarHostState.showSnackbar(
-                                                    message = "Deleted \"${listWithItems.list.title}\"",
-                                                    actionLabel = "Undo",
-                                                    duration = SnackbarDuration.Short
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .testTag("home_search_input")
+                            )
+
+                            if (lists.isEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(32.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(44.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = "No matching lists",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "No list title, item, or sub-note matched \"$searchQuery\".",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    TextButton(
+                                        onClick = { onSearchQueryChange("") },
+                                        modifier = Modifier.testTag("home_empty_search_clear")
+                                    ) {
+                                        Text("Clear search")
+                                    }
+                                }
+                            } else {
+                                val headerLabel = if (searchQuery.isNotBlank()) {
+                                    "Matching Lists (${lists.size})"
+                                } else {
+                                    "Saved Lists (${lists.size})"
+                                }
+                                Text(
+                                    text = headerLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                                )
+
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(columnCount),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 4.dp,
+                                        bottom = 96.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        when (settings.cardDensity) {
+                                            CardDensity.COMPACT -> 8.dp
+                                            CardDensity.STANDARD -> 10.dp
+                                            CardDensity.COMFORTABLE -> 14.dp
+                                        }
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    items(lists, key = { it.list.id }) { listWithItems ->
+                                        ShoppingListCard(
+                                            item = listWithItems,
+                                            searchQuery = searchQuery,
+                                            settings = settings,
+                                            isDark = isDark,
+                                            onClick = { onOpenList(listWithItems.list.id) },
+                                            onRename = { renamingTarget = listWithItems },
+                                            onTogglePinned = {
+                                                onToggleListPinned(
+                                                    listWithItems.list.id,
+                                                    listWithItems.list.isPinned
                                                 )
-                                                if (res == SnackbarResult.ActionPerformed) {
-                                                    onRestoreDeletedList(listWithItems)
+                                            },
+                                            onEditItem = { entry -> editingItem = entry },
+                                            onDelete = {
+                                                onDeleteList(listWithItems)
+                                                scope.launch {
+                                                    val res = snackbarHostState.showSnackbar(
+                                                        message = "Deleted \"${listWithItems.list.title}\"",
+                                                        actionLabel = "Undo",
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                    if (res == SnackbarResult.ActionPerformed) {
+                                                        onRestoreDeletedList(listWithItems)
+                                                    }
                                                 }
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -695,6 +795,7 @@ fun HomeScreen(
         BackupSheet(
             backupStatus = backupStatus,
             configuredFolderLabel = settings.autoBackupFolderLabel,
+            autoBackupEnabled = settings.autoBackupEnabled,
             onChooseBackupFolder = {
                 showBackupSheet = false
                 onChooseBackupFolder()
@@ -729,9 +830,11 @@ fun HomeScreen(
     editingItem?.let { item ->
         ItemQuantityDialog(
             item = item,
+            customCategories = settings.customCategories,
+            onAddCustomCategory = onAddCustomCategory,
             onDismiss = { editingItem = null },
-            onSave = { newName, newQty, newUnit, newCategory ->
-                onUpdateItemDetails(item, newName, newQty, newUnit, newCategory)
+            onSave = { newName, newQty, newUnit, newCategory, newNote ->
+                onUpdateItemDetails(item, newName, newQty, newUnit, newCategory, newNote)
                 editingItem = null
             }
         )
@@ -756,24 +859,28 @@ fun HomeScreen(
 @Composable
 private fun ShoppingListCard(
     item: ShoppingListWithItems,
+    searchQuery: String,
     settings: AppSettings,
     isDark: Boolean,
     onClick: () -> Unit,
     onRename: () -> Unit,
+    onTogglePinned: () -> Unit,
     onEditItem: (ShoppingItemEntity) -> Unit,
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
 
+    val checkedCount = remember(item.items) { item.checkedCount }
     val progressTarget = if (item.totalCount == 0) 0f else {
-        item.checkedCount.toFloat() / item.totalCount.toFloat()
+        checkedCount.toFloat() / item.totalCount.toFloat()
     }
     val animatedProgress by animateFloatAsState(
         targetValue = progressTarget,
+        animationSpec = tween(180),
         label = "list_progress"
     )
-    val allDone = item.totalCount > 0 && item.checkedCount == item.totalCount
+    val allDone = item.totalCount > 0 && checkedCount == item.totalCount
     val listTone = remember(item.list.id, item.list.createdAt) {
         SubtlePalette.toneForList(item.list.id, item.list.createdAt)
     }
@@ -782,25 +889,41 @@ private fun ShoppingListCard(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val cardBg = if (settings.subtleListColors) {
-        SubtlePalette.blendedSurface(
-            baseSurface = baseCardSurface,
-            tone = listTone,
-            isDark = isDark,
-            ratio = settings.tintIntensity.ratio
-        )
-    } else {
-        baseCardSurface
-    }
-    val cardBorder = if (settings.showCardBorders) {
-        val borderColor = if (settings.subtleListColors) {
-            listTone.accent.copy(alpha = if (isDark) 0.24f else 0.44f)
+    val cardBg = remember(baseCardSurface, listTone, isDark, settings.subtleListColors, settings.tintIntensity) {
+        if (settings.subtleListColors) {
+            SubtlePalette.blendedSurface(
+                baseSurface = baseCardSurface,
+                tone = listTone,
+                isDark = isDark,
+                ratio = settings.tintIntensity.ratio
+            )
         } else {
-            MaterialTheme.colorScheme.outlineVariant
+            baseCardSurface
         }
-        BorderStroke(1.dp, borderColor)
-    } else {
-        null
+    }
+    val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val cardBorder = remember(
+        settings.showCardBorders,
+        settings.subtleListColors,
+        item.list.isPinned,
+        listTone,
+        isDark,
+        outlineVariantColor,
+        primaryColor
+    ) {
+        when {
+            item.list.isPinned -> BorderStroke(1.5.dp, primaryColor.copy(alpha = if (isDark) 0.55f else 0.7f))
+            settings.showCardBorders -> {
+                val borderColor = if (settings.subtleListColors) {
+                    listTone.accent.copy(alpha = if (isDark) 0.24f else 0.44f)
+                } else {
+                    outlineVariantColor
+                }
+                BorderStroke(1.dp, borderColor)
+            }
+            else -> null
+        }
     }
 
     val (horizPad, vertPad, innerGap) = when (settings.cardDensity) {
@@ -809,14 +932,19 @@ private fun ShoppingListCard(
         CardDensity.COMFORTABLE -> Triple(18.dp, 16.dp, 10.dp)
     }
 
-    val cardShape = RoundedCornerShape(settings.cardCornerStyle.radiusDp.dp)
+    val createdSubtitle = remember(item.list.createdAt) {
+        DayNameFormatter.formatDateTimeSubtitle(item.list.createdAt)
+    }
+    val cardShape = remember(settings.cardCornerStyle) {
+        RoundedCornerShape(settings.cardCornerStyle.radiusDp.dp)
+    }
     Card(
         shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = cardBg
         ),
         border = cardBorder,
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 0.dp else 1.5.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
@@ -844,16 +972,31 @@ private fun ShoppingListCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.list.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (item.list.isPinned) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = "Pinned list",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .testTag("pinned_badge_${item.list.id}")
+                            )
+                        }
+                        Text(
+                            text = item.list.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     if (settings.showCreatedTimestamp) {
                         Text(
-                            text = DayNameFormatter.formatDateTimeSubtitle(item.list.createdAt),
+                            text = createdSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -897,7 +1040,7 @@ private fun ShoppingListCard(
                                 )
                             }
                             Text(
-                                text = "${item.checkedCount}/${item.totalCount}",
+                                text = "$checkedCount/${item.totalCount}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (allDone) {
@@ -930,6 +1073,24 @@ private fun ShoppingListCard(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text(if (item.list.isPinned) "Unpin list" else "Pin to top") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (item.list.isPinned) {
+                                            Icons.Outlined.PushPin
+                                        } else {
+                                            Icons.Rounded.PushPin
+                                        },
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onTogglePinned()
+                                },
+                                modifier = Modifier.testTag("pin_list_menu_${item.list.id}")
+                            )
                             DropdownMenuItem(
                                 text = { Text("Rename list") },
                                 leadingIcon = {
@@ -973,9 +1134,18 @@ private fun ShoppingListCard(
                 }
 
                 if (settings.showPreviewChips) {
-                    val previewItems = item.items
-                        .sortedWith(compareBy({ it.isChecked }, { it.sortOrder }, { it.id }))
-                        .take(4)
+                    val previewItems = remember(item.items, searchQuery) {
+                        val trimmedQuery = searchQuery.trim().lowercase()
+                        val comparator = if (trimmedQuery.isEmpty()) {
+                            compareBy<ShoppingItemEntity>({ it.isChecked }, { it.sortOrder }, { it.id })
+                        } else {
+                            compareByDescending<ShoppingItemEntity> {
+                                it.name.lowercase().contains(trimmedQuery) ||
+                                    it.note.lowercase().contains(trimmedQuery)
+                            }.thenBy { it.isChecked }.thenBy { it.sortOrder }.thenBy { it.id }
+                        }
+                        item.items.sortedWith(comparator).take(4)
+                    }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1170,6 +1340,7 @@ private fun BottomNavPillItem(
         } else {
             Color.Transparent
         },
+        animationSpec = tween(160),
         label = "bottom_nav_container"
     )
     val contentColor by animateColorAsState(
@@ -1178,6 +1349,7 @@ private fun BottomNavPillItem(
             isDark -> MaterialTheme.colorScheme.onSurfaceVariant
             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
         },
+        animationSpec = tween(160),
         label = "bottom_nav_content"
     )
 
@@ -1194,7 +1366,7 @@ private fun BottomNavPillItem(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick)
-            .animateContentSize()
+            .animateContentSize(animationSpec = tween(160))
             .testTag(testTag)
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -1209,8 +1381,14 @@ private fun BottomNavPillItem(
                 icon()
                 AnimatedVisibility(
                     visible = selected,
-                    enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
-                    exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start)
+                    enter = fadeIn(tween(150)) + expandHorizontally(
+                        animationSpec = tween(160),
+                        expandFrom = Alignment.Start
+                    ),
+                    exit = fadeOut(tween(120)) + shrinkHorizontally(
+                        animationSpec = tween(140),
+                        shrinkTowards = Alignment.Start
+                    )
                 ) {
                     Text(
                         text = label,

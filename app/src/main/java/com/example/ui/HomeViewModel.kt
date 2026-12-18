@@ -13,11 +13,15 @@ import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingTextParser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -33,23 +37,59 @@ class HomeViewModel(
             initialValue = AppSettings()
         )
 
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    val totalListCount: StateFlow<Int> = repository.allLists
+        .map { it.size }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
+
     val lists: StateFlow<List<ShoppingListWithItems>> = combine(
         repository.allLists,
-        settings
-    ) { rawLists, currentSettings ->
-        when (currentSettings.listSortOrder) {
-            ListSortOrder.NEWEST_FIRST -> rawLists.sortedByDescending { it.list.createdAt }
-            ListSortOrder.OLDEST_FIRST -> rawLists.sortedBy { it.list.createdAt }
-            ListSortOrder.NAME_ASC -> rawLists.sortedBy { it.list.title.lowercase() }
-            ListSortOrder.MOST_REMAINING -> rawLists.sortedByDescending {
-                it.items.count { item -> !item.isChecked }
+        settings.map { it.listSortOrder }.distinctUntilChanged(),
+        _searchQuery
+    ) { rawLists, sortOrder, rawQuery ->
+        val query = rawQuery.trim().lowercase()
+        val filtered = if (query.isEmpty()) {
+            rawLists
+        } else {
+            rawLists.filter { relation ->
+                relation.list.title.lowercase().contains(query) ||
+                    relation.items.any { item ->
+                        item.name.lowercase().contains(query) ||
+                            item.note.lowercase().contains(query)
+                    }
             }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+        val secondaryComparator: Comparator<ShoppingListWithItems> = when (sortOrder) {
+            ListSortOrder.NEWEST_FIRST -> compareByDescending<ShoppingListWithItems> { it.list.createdAt }
+                .thenByDescending { it.list.id }
+            ListSortOrder.OLDEST_FIRST -> compareBy<ShoppingListWithItems> { it.list.createdAt }
+                .thenBy { it.list.id }
+            ListSortOrder.NAME_ASC -> compareBy<ShoppingListWithItems> { it.list.title.lowercase() }
+            ListSortOrder.MOST_REMAINING -> compareByDescending<ShoppingListWithItems> {
+                it.items.count { item -> !item.isChecked }
+            }.thenByDescending { it.list.createdAt }
+        }
+        filtered.sortedWith(
+            compareByDescending<ShoppingListWithItems> { it.list.isPinned }
+                .then(secondaryComparator)
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
 
     val backupStatus: StateFlow<BackupStatus> = repository.backupStatus
 
@@ -104,6 +144,12 @@ class HomeViewModel(
         }
     }
 
+    fun toggleListPinned(listId: Long, currentPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setListPinned(listId, !currentPinned)
+        }
+    }
+
     fun deleteList(list: ShoppingListWithItems) {
         viewModelScope.launch {
             repository.deleteList(list.list.id)
@@ -121,10 +167,20 @@ class HomeViewModel(
         name: String,
         quantity: Double,
         unit: String,
-        category: String
+        category: String,
+        note: String = item.note
     ) {
         viewModelScope.launch {
-            repository.updateItemDetails(item, name, quantity, unit, category)
+            repository.updateItemDetails(item, name, quantity, unit, category, note)
+        }
+    }
+
+    fun addCustomCategory(label: String, colorIndex: Int, onCreated: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val created = settingsRepository.addCustomCategory(label, colorIndex)
+            if (created != null) {
+                onCreated(created.code)
+            }
         }
     }
 

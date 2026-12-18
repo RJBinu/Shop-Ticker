@@ -12,6 +12,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,12 +31,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.data.AppDatabase
 import com.example.data.AppSettings
-import com.example.data.LocalBackupManager
+import com.example.data.DailyBackupScheduler
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingRepository
 import com.example.data.ThemeMode
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.example.ui.AuditViewModel
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
@@ -61,9 +68,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val repository: ShoppingRepository by lazy {
-        val db = AppDatabase.getInstance(applicationContext)
-        val backupManager = LocalBackupManager(applicationContext)
-        ShoppingRepository(db.shoppingDao(), backupManager, settingsRepository)
+        ShoppingRepository.getInstance(applicationContext)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,6 +78,17 @@ class MainActivity : ComponentActivity() {
         extractSharedText(intent)
 
         setContent {
+            LaunchedEffect(Unit) {
+                settingsRepository.settings
+                    .map { it.autoBackupEnabled }
+                    .distinctUntilChanged()
+                    .collect { enabled ->
+                        DailyBackupScheduler.syncSchedule(applicationContext, enabled)
+                        if (enabled) {
+                            repository.runDailyAutoBackupIfDue()
+                        }
+                    }
+            }
             val settings by settingsRepository.settings.collectAsStateWithLifecycle(
                 initialValue = AppSettings()
             )
@@ -231,7 +247,35 @@ private fun DayCartApp(
 
     NavHost(
         navController = navController,
-        startDestination = ROUTE_HOME
+        startDestination = ROUTE_HOME,
+        enterTransition = {
+            fadeIn(animationSpec = tween(180)) +
+                slideInHorizontally(
+                    initialOffsetX = { it / 10 },
+                    animationSpec = tween(200, easing = FastOutSlowInEasing)
+                )
+        },
+        exitTransition = {
+            fadeOut(animationSpec = tween(140)) +
+                slideOutHorizontally(
+                    targetOffsetX = { -it / 16 },
+                    animationSpec = tween(180, easing = FastOutSlowInEasing)
+                )
+        },
+        popEnterTransition = {
+            fadeIn(animationSpec = tween(180)) +
+                slideInHorizontally(
+                    initialOffsetX = { -it / 16 },
+                    animationSpec = tween(200, easing = FastOutSlowInEasing)
+                )
+        },
+        popExitTransition = {
+            fadeOut(animationSpec = tween(140)) +
+                slideOutHorizontally(
+                    targetOffsetX = { it / 10 },
+                    animationSpec = tween(180, easing = FastOutSlowInEasing)
+                )
+        }
     ) {
         composable(ROUTE_HOME) {
             val auditViewModel: AuditViewModel = viewModel(
@@ -241,6 +285,8 @@ private fun DayCartApp(
                 factory = NotesViewModel.Factory(repository)
             )
             val lists by homeViewModel.lists.collectAsStateWithLifecycle()
+            val totalListCount by homeViewModel.totalListCount.collectAsStateWithLifecycle()
+            val searchQuery by homeViewModel.searchQuery.collectAsStateWithLifecycle()
             val backupStatus by homeViewModel.backupStatus.collectAsStateWithLifecycle()
             val suggestedTitle by homeViewModel.suggestedDayTitle.collectAsStateWithLifecycle()
             val statusMessage by homeViewModel.statusMessage.collectAsStateWithLifecycle()
@@ -251,6 +297,8 @@ private fun DayCartApp(
 
             HomeScreen(
                 lists = lists,
+                totalListCount = totalListCount,
+                searchQuery = searchQuery,
                 settings = settings,
                 backupStatus = backupStatus,
                 suggestedDayTitle = suggestedTitle,
@@ -262,6 +310,7 @@ private fun DayCartApp(
                 notesSearchQuery = notesSearchQuery,
                 onClearPendingSharedText = onClearPendingSharedText,
                 onRefreshSuggestedTitle = { homeViewModel.refreshSuggestedDayTitle() },
+                onSearchQueryChange = homeViewModel::setSearchQuery,
                 onCreateFromText = { rawText, customTitle ->
                     homeViewModel.createListFromText(rawText, customTitle) { newId ->
                         navController.navigate("detail/$newId")
@@ -278,7 +327,9 @@ private fun DayCartApp(
                 onRenameList = { listId, newTitle ->
                     homeViewModel.renameList(listId, newTitle)
                 },
+                onToggleListPinned = homeViewModel::toggleListPinned,
                 onUpdateItemDetails = homeViewModel::updateItemDetails,
+                onAddCustomCategory = homeViewModel::addCustomCategory,
                 onDeleteList = { list ->
                     homeViewModel.deleteList(list)
                 },
@@ -347,6 +398,9 @@ private fun DayCartApp(
                 onAddQuickItem = detailViewModel::addQuickItem,
                 onAppendVerticalText = detailViewModel::appendVerticalText,
                 onUpdateItemDetails = detailViewModel::updateItemDetails,
+                onStepItemQuantity = detailViewModel::stepItemQuantity,
+                onReorderUncheckedItems = detailViewModel::reorderUncheckedItems,
+                onAddCustomCategory = detailViewModel::addCustomCategory,
                 onDeleteItem = detailViewModel::deleteItem,
                 onRestoreItem = detailViewModel::restoreItem,
                 onRenameList = detailViewModel::renameList,

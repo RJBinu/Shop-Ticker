@@ -1,6 +1,38 @@
 package com.example.domain
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+
+@Immutable
+data class CustomCategory(
+    val code: String,
+    val label: String,
+    val colorIndex: Int = 0
+)
+
+@Immutable
+data class CategoryInfo(
+    val code: String,
+    val label: String,
+    val lightBg: Color,
+    val lightFg: Color,
+    val darkBg: Color,
+    val darkFg: Color,
+    val dotColor: Color,
+    val isCustom: Boolean = false
+) {
+    fun containerColor(isDark: Boolean): Color = if (isDark) darkBg else lightBg
+    fun contentColor(isDark: Boolean): Color = if (isDark) darkFg else lightFg
+}
+
+data class CustomCategorySwatch(
+    val name: String,
+    val lightBg: Color,
+    val lightFg: Color,
+    val darkBg: Color,
+    val darkFg: Color,
+    val dotColor: Color
+)
 
 enum class ShoppingCategory(
     val code: String,
@@ -96,7 +128,137 @@ enum class ShoppingCategory(
     fun containerColor(isDark: Boolean): Color = if (isDark) darkBg else lightBg
     fun contentColor(isDark: Boolean): Color = if (isDark) darkFg else lightFg
 
+    fun toInfo(): CategoryInfo = CategoryInfo(
+        code = code,
+        label = label,
+        lightBg = lightBg,
+        lightFg = lightFg,
+        darkBg = darkBg,
+        darkFg = darkFg,
+        dotColor = dotColor,
+        isCustom = false
+    )
+
     companion object {
+        val customSwatches: List<CustomCategorySwatch> = listOf(
+            CustomCategorySwatch(
+                name = "Teal",
+                lightBg = Color(0xFFCCF2EC),
+                lightFg = Color(0xFF0A433D),
+                darkBg = Color(0xFF103835),
+                darkFg = Color(0xFF99F6E4),
+                dotColor = Color(0xFF0D9488)
+            ),
+            CustomCategorySwatch(
+                name = "Cobalt",
+                lightBg = Color(0xFFD9E6FF),
+                lightFg = Color(0xFF123470),
+                darkBg = Color(0xFF172B52),
+                darkFg = Color(0xFFBFDBFE),
+                dotColor = Color(0xFF2563EB)
+            ),
+            CustomCategorySwatch(
+                name = "Coral",
+                lightBg = Color(0xFFFFDFD6),
+                lightFg = Color(0xFF6B2212),
+                darkBg = Color(0xFF472017),
+                darkFg = Color(0xFFFECACA),
+                dotColor = Color(0xFFEA580C)
+            ),
+            CustomCategorySwatch(
+                name = "Berry",
+                lightBg = Color(0xFFFADDF0),
+                lightFg = Color(0xFF69144A),
+                darkBg = Color(0xFF441835),
+                darkFg = Color(0xFFFBCFE8),
+                dotColor = Color(0xFFDB2777)
+            ),
+            CustomCategorySwatch(
+                name = "Olive",
+                lightBg = Color(0xFFE4F0C8),
+                lightFg = Color(0xFF33440E),
+                darkBg = Color(0xFF2A3614),
+                darkFg = Color(0xFFD9F99D),
+                dotColor = Color(0xFF65A30D)
+            ),
+            CustomCategorySwatch(
+                name = "Gold",
+                lightBg = Color(0xFFFEF0BF),
+                lightFg = Color(0xFF5D3A07),
+                darkBg = Color(0xFF3F2D0D),
+                darkFg = Color(0xFFFDE68A),
+                dotColor = Color(0xFFCA8A04)
+            ),
+            CustomCategorySwatch(
+                name = "Violet",
+                lightBg = Color(0xFFE9DFFF),
+                lightFg = Color(0xFF431A75),
+                darkBg = Color(0xFF2E1C4D),
+                darkFg = Color(0xFFDDD6FE),
+                dotColor = Color(0xFF7C3AED)
+            ),
+            CustomCategorySwatch(
+                name = "Slate",
+                lightBg = Color(0xFFE0E7EC),
+                lightFg = Color(0xFF1F2D38),
+                darkBg = Color(0xFF232E36),
+                darkFg = Color(0xFFCBD5E1),
+                dotColor = Color(0xFF475569)
+            )
+        )
+
+        fun customInfo(custom: CustomCategory): CategoryInfo {
+            val idx = ((custom.colorIndex % customSwatches.size) + customSwatches.size) % customSwatches.size
+            val swatch = customSwatches[idx]
+            return CategoryInfo(
+                code = custom.code,
+                label = custom.label,
+                lightBg = swatch.lightBg,
+                lightFg = swatch.lightFg,
+                darkBg = swatch.darkBg,
+                darkFg = swatch.darkFg,
+                dotColor = swatch.dotColor,
+                isCustom = true
+            )
+        }
+
+        fun allCategories(customCategories: List<CustomCategory> = emptyList()): List<CategoryInfo> {
+            val builtIns = entries.filter { it != OTHER }.map { it.toInfo() }
+            val customs = customCategories.map { customInfo(it) }
+            return builtIns + customs + OTHER.toInfo()
+        }
+
+        fun resolve(code: String?, customCategories: List<CustomCategory> = emptyList()): CategoryInfo {
+            if (code.isNullOrBlank()) return OTHER.toInfo()
+            val trimmed = code.trim()
+            entries.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }?.let {
+                return it.toInfo()
+            }
+            customCategories.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }?.let {
+                return customInfo(it)
+            }
+            return OTHER.toInfo()
+        }
+
+        fun sortOrderIndex(code: String?, customCategories: List<CustomCategory>): Int {
+            if (code.isNullOrBlank()) return Int.MAX_VALUE
+            val trimmed = code.trim()
+            val builtIn = entries.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }
+            if (builtIn != null) {
+                return if (builtIn == OTHER) 10_000 else builtIn.ordinal
+            }
+            val customIdx = customCategories.indexOfFirst { it.code.equals(trimmed, ignoreCase = true) }
+            return if (customIdx >= 0) 1_000 + customIdx else 10_000
+        }
+
+        fun sanitizeCode(code: String?, customCategories: List<CustomCategory>): String {
+            if (code.isNullOrBlank()) return OTHER.code
+            val trimmed = code.trim()
+            entries.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }?.let { return it.code }
+            customCategories.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }?.let { return it.code }
+            return OTHER.code
+        }
+
         fun fromCode(code: String?): ShoppingCategory {
             if (code.isNullOrBlank()) return OTHER
             return entries.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) } ?: OTHER

@@ -1,9 +1,10 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import kotlin.random.Random
 
+@Immutable
 data class SubtleTone(
     val lightTint: Color,
     val darkTint: Color,
@@ -28,18 +29,24 @@ object SubtlePalette {
         SubtleTone(Color(0xFFF6E9F6), Color(0xFF2C1E2C), Color(0xFF994999))  // Lilac Mist
     )
 
+    private fun mixSeed(seed: Long): Int {
+        var x = seed
+        x = (x xor (x ushr 30)) * -0x40a7b892e31b1a47L
+        x = (x xor (x ushr 27)) * -0x6b2fb644ecceee15L
+        x = x xor (x ushr 31)
+        return ((x ushr 32).toInt() and Int.MAX_VALUE) % tones.size
+    }
+
     fun toneForList(listId: Long, createdAt: Long): SubtleTone {
         val seed = (listId * 0x9E3779B97F4A7C15UL.toLong()) xor createdAt
-        val index = Random(seed).nextInt(tones.size)
-        return tones[index]
+        return tones[mixSeed(seed)]
     }
 
     fun toneForItem(itemId: Long, createdAt: Long, sortOrder: Int): SubtleTone {
         val seed = (itemId * 0xBF58476D1CE4E5B9UL.toLong()) xor
             createdAt xor
             (sortOrder.toLong() * 0x94D049BB133111EBUL.toLong())
-        val index = Random(seed).nextInt(tones.size)
-        return tones[index]
+        return tones[mixSeed(seed)]
     }
 
     fun blendedSurface(baseSurface: Color, tone: SubtleTone, isDark: Boolean, ratio: Float = 0.55f): Color {

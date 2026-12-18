@@ -8,7 +8,9 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Immutable
 import androidx.core.content.edit
+import com.example.domain.CustomCategory
 import com.example.domain.ShoppingCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +20,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Calendar
 
+@Immutable
 data class BackupStatus(
     val lastBackupTimestamp: Long? = null,
     val backupSizeBytes: Long = 0L,
@@ -30,7 +34,8 @@ data class BackupStatus(
 data class BackupBundle(
     val lists: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>,
     val auditRecords: List<AuditRecordEntity>? = null,
-    val notes: List<NoteEntity>? = null
+    val notes: List<NoteEntity>? = null,
+    val customCategories: List<CustomCategory> = emptyList()
 )
 
 class LocalBackupManager(private val context: Context) {
@@ -45,7 +50,7 @@ class LocalBackupManager(private val context: Context) {
     private fun loadInitialStatus(): BackupStatus {
         val ts = prefs.getLong(KEY_LAST_BACKUP_TS, -1L).takeIf { it > 0L }
         val count = prefs.getInt(KEY_LAST_BACKUP_LIST_COUNT, 0)
-        val size = if (autoBackupFile.exists()) autoBackupFile.length() else 0L
+        val size = prefs.getLong(KEY_LAST_BACKUP_SIZE, 0L)
         val lastLabel = prefs.getString(KEY_LAST_LOCATION_LABEL, "").orEmpty()
         val externalActive = prefs.getBoolean(KEY_EXTERNAL_ACTIVE, false)
         return BackupStatus(
@@ -57,13 +62,21 @@ class LocalBackupManager(private val context: Context) {
         )
     }
 
+    fun isDailyAutoBackupDue(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val lastTs = _status.value.lastBackupTimestamp
+            ?: prefs.getLong(KEY_LAST_BACKUP_TS, -1L).takeIf { it > 0L }
+            ?: return true
+        return isNewBackupDay(lastTs, nowMillis)
+    }
+
     suspend fun writeAutoBackup(
         lists: List<ShoppingListWithItems>,
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
+        customCategories: List<CustomCategory> = emptyList(),
         customFolderUri: String = ""
     ) = withContext(Dispatchers.IO) {
-        val json = serializeToJson(lists, auditRecords, notes)
+        val json = serializeToJson(lists, auditRecords, notes, customCategories)
 
         // 1. Always update app-private snapshot as a fast fallback.
         if (!backupDir.exists()) {
@@ -102,16 +115,18 @@ class LocalBackupManager(private val context: Context) {
         }
 
         val now = System.currentTimeMillis()
+        val sizeBytes = autoBackupFile.length()
         prefs.edit {
             putLong(KEY_LAST_BACKUP_TS, now)
             putInt(KEY_LAST_BACKUP_LIST_COUNT, lists.size)
+            putLong(KEY_LAST_BACKUP_SIZE, sizeBytes)
             putString(KEY_LAST_LOCATION_LABEL, locationLabel)
             putBoolean(KEY_EXTERNAL_ACTIVE, externalSuccess)
         }
 
         _status.value = BackupStatus(
             lastBackupTimestamp = now,
-            backupSizeBytes = autoBackupFile.length(),
+            backupSizeBytes = sizeBytes,
             listCount = lists.size,
             activeLocationLabel = locationLabel,
             externalBackupActive = externalSuccess
@@ -122,11 +137,12 @@ class LocalBackupManager(private val context: Context) {
         uri: Uri,
         lists: List<ShoppingListWithItems>,
         auditRecords: List<AuditRecordEntity> = emptyList(),
-        notes: List<NoteEntity> = emptyList()
+        notes: List<NoteEntity> = emptyList(),
+        customCategories: List<CustomCategory> = emptyList()
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val json = serializeToJson(lists, auditRecords, notes)
+                val json = serializeToJson(lists, auditRecords, notes, customCategories)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                     out.flush()
@@ -336,16 +352,20 @@ class LocalBackupManager(private val context: Context) {
     fun serializeToJson(
         lists: List<ShoppingListWithItems>,
         auditRecords: List<AuditRecordEntity> = emptyList(),
-        notes: List<NoteEntity> = emptyList()
+        notes: List<NoteEntity> = emptyList(),
+        customCategories: List<CustomCategory> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("version", 3)
+        root.put("version", 4)
         root.put("exportedAt", System.currentTimeMillis())
 
         val listsArray = JSONArray()
         for (entry in lists) {
             val listObj = JSONObject()
             listObj.put("title", entry.list.title)
+            if (entry.list.isPinned) {
+                listObj.put("isPinned", true)
+            }
             listObj.put("createdAt", entry.list.createdAt)
             listObj.put("updatedAt", entry.list.updatedAt)
 
@@ -354,6 +374,9 @@ class LocalBackupManager(private val context: Context) {
             for (item in sortedItems) {
                 val itemObj = JSONObject()
                 itemObj.put("name", item.name)
+                if (item.note.isNotBlank()) {
+                    itemObj.put("note", item.note)
+                }
                 itemObj.put("quantity", item.quantity)
                 itemObj.put("unit", item.unit)
                 itemObj.put("category", item.category)
@@ -394,6 +417,16 @@ class LocalBackupManager(private val context: Context) {
         }
         root.put("notes", notesArray)
 
+        val customCatsArray = JSONArray()
+        for (cat in customCategories) {
+            val catObj = JSONObject()
+            catObj.put("code", cat.code)
+            catObj.put("label", cat.label)
+            catObj.put("colorIndex", cat.colorIndex)
+            customCatsArray.put(catObj)
+        }
+        root.put("customCategories", customCatsArray)
+
         return root.toString(2)
     }
 
@@ -403,6 +436,28 @@ class LocalBackupManager(private val context: Context) {
 
     fun deserializeBundleFromJson(jsonText: String): BackupBundle {
         val root = JSONObject(jsonText)
+        val customCatsArray = root.optJSONArray("customCategories")
+        val customCategories = if (customCatsArray != null) {
+            buildList {
+                for (c in 0 until customCatsArray.length()) {
+                    val obj = customCatsArray.optJSONObject(c) ?: continue
+                    val code = obj.optString("code", "").trim()
+                    val label = obj.optString("label", "").trim()
+                    if (code.isNotEmpty() && label.isNotEmpty()) {
+                        add(
+                            CustomCategory(
+                                code = code,
+                                label = label,
+                                colorIndex = obj.optInt("colorIndex", 0)
+                            )
+                        )
+                    }
+                }
+            }
+        } else {
+            emptyList()
+        }
+
         val listsArray = root.getJSONArray("lists")
         val result = mutableListOf<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>()
 
@@ -410,6 +465,7 @@ class LocalBackupManager(private val context: Context) {
             val listObj = listsArray.getJSONObject(i)
             val listEntity = ShoppingListEntity(
                 title = listObj.getString("title"),
+                isPinned = listObj.optBoolean("isPinned", false),
                 createdAt = listObj.optLong("createdAt", System.currentTimeMillis()),
                 updatedAt = listObj.optLong("updatedAt", System.currentTimeMillis())
             )
@@ -420,7 +476,7 @@ class LocalBackupManager(private val context: Context) {
                 val itemName = itemObj.getString("name")
                 val rawCategory = itemObj.optString("category", "")
                 val resolvedCategory = if (rawCategory.isNotBlank()) {
-                    ShoppingCategory.fromCode(rawCategory).code
+                    rawCategory.trim()
                 } else {
                     ShoppingCategory.inferFromName(itemName).code
                 }
@@ -433,6 +489,7 @@ class LocalBackupManager(private val context: Context) {
                     ShoppingItemEntity(
                         listId = 0L,
                         name = itemName,
+                        note = itemObj.optString("note", ""),
                         quantity = itemObj.optDouble("quantity", 1.0),
                         unit = itemObj.optString("unit", "pcs"),
                         category = resolvedCategory,
@@ -454,7 +511,7 @@ class LocalBackupManager(private val context: Context) {
                     val itemName = obj.getString("itemName")
                     val rawCategory = obj.optString("category", "")
                     val resolvedCategory = if (rawCategory.isNotBlank()) {
-                        ShoppingCategory.fromCode(rawCategory).code
+                        rawCategory.trim()
                     } else {
                         ShoppingCategory.inferFromName(itemName).code
                     }
@@ -499,7 +556,8 @@ class LocalBackupManager(private val context: Context) {
         return BackupBundle(
             lists = result,
             auditRecords = auditRecords,
-            notes = notes
+            notes = notes,
+            customCategories = customCategories
         )
     }
 
@@ -512,12 +570,32 @@ class LocalBackupManager(private val context: Context) {
         private const val PREFS_NAME = "daycart_backup_prefs"
         private const val KEY_LAST_BACKUP_TS = "last_backup_ts"
         private const val KEY_LAST_BACKUP_LIST_COUNT = "last_backup_list_count"
+        private const val KEY_LAST_BACKUP_SIZE = "last_backup_size"
         private const val KEY_LAST_LOCATION_LABEL = "last_location_label"
         private const val KEY_EXTERNAL_ACTIVE = "external_backup_active"
         private const val KEY_MEDIASTORE_URI = "mediastore_backup_uri"
         private const val INTERNAL_BACKUP_FILENAME = "daycart_auto_backup.json"
         private const val EXTERNAL_BACKUP_FILENAME = "shopticker_auto_backup.json"
         private const val MIME_JSON = "application/json"
+        private const val ONE_DAY_MILLIS = 24L * 60L * 60L * 1000L
+
+        @Volatile
+        private var INSTANCE: LocalBackupManager? = null
+
+        fun getInstance(context: Context): LocalBackupManager {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: LocalBackupManager(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+
+        internal fun isNewBackupDay(lastBackupMillis: Long, nowMillis: Long): Boolean {
+            if (lastBackupMillis <= 0L) return true
+            if (nowMillis - lastBackupMillis >= ONE_DAY_MILLIS) return true
+            val lastCal = Calendar.getInstance().apply { timeInMillis = lastBackupMillis }
+            val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+            return lastCal.get(Calendar.YEAR) != nowCal.get(Calendar.YEAR) ||
+                lastCal.get(Calendar.DAY_OF_YEAR) != nowCal.get(Calendar.DAY_OF_YEAR)
+        }
 
         fun defaultLocationLabel(): String {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

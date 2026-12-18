@@ -108,10 +108,27 @@ class SettingsViewModel(
         settingsRepository.setConfirmBeforeClearTicked(enabled)
     }
 
+    fun addCustomCategory(label: String, colorIndex: Int) = launch {
+        val created = settingsRepository.addCustomCategory(label, colorIndex)
+        if (created != null) {
+            _statusMessage.value = "Added category \"${created.label}\""
+        }
+    }
+
+    fun updateCustomCategory(code: String, label: String, colorIndex: Int) = launch {
+        settingsRepository.updateCustomCategory(code, label, colorIndex)
+        _statusMessage.value = "Updated category"
+    }
+
+    fun deleteCustomCategory(code: String) = launch {
+        settingsRepository.deleteCustomCategory(code)
+        _statusMessage.value = "Deleted custom category"
+    }
+
     fun setAutoBackupEnabled(enabled: Boolean) = launch {
         settingsRepository.setAutoBackupEnabled(enabled)
         if (enabled) {
-            shoppingRepository.runManualAutoBackupNow()
+            shoppingRepository.runDailyAutoBackupIfDue()
         }
     }
 

@@ -7,14 +7,23 @@ import java.util.Locale
 
 object DayNameFormatter {
 
+    private val formatterCache = ThreadLocal.withInitial {
+        HashMap<String, SimpleDateFormat>()
+    }
+
+    private fun formatterFor(pattern: String, locale: Locale): SimpleDateFormat {
+        val map = formatterCache.get()!!
+        val key = "$pattern|${locale.toLanguageTag()}"
+        return map.getOrPut(key) { SimpleDateFormat(pattern, locale) }
+    }
+
     fun baseNameForTimestamp(
         timestampMillis: Long,
         locale: Locale = Locale.getDefault(),
         style: DayFormatStyle = DayFormatStyle.FULL_DAY,
         prefix: String = ""
     ): String {
-        val formatter = SimpleDateFormat(style.pattern, locale)
-        val formattedDate = formatter.format(Date(timestampMillis))
+        val formattedDate = formatterFor(style.pattern, locale).format(Date(timestampMillis))
         val cleanPrefix = prefix.trim()
         return if (cleanPrefix.isEmpty()) formattedDate else "$cleanPrefix $formattedDate"
     }
@@ -41,12 +50,10 @@ object DayNameFormatter {
     }
 
     fun formatDateTimeSubtitle(timestampMillis: Long, locale: Locale = Locale.getDefault()): String {
-        val formatter = SimpleDateFormat("EEE, MMM d • h:mm a", locale)
-        return formatter.format(Date(timestampMillis))
+        return formatterFor("EEE, MMM d • h:mm a", locale).format(Date(timestampMillis))
     }
 
     fun formatBackupTime(timestampMillis: Long, locale: Locale = Locale.getDefault()): String {
-        val formatter = SimpleDateFormat("MMM d, h:mm a", locale)
-        return formatter.format(Date(timestampMillis))
+        return formatterFor("MMM d, h:mm a", locale).format(Date(timestampMillis))
     }
 }

@@ -2,7 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -90,6 +90,7 @@ import com.example.domain.AuditPeriod
 import com.example.domain.AuditSortField
 import com.example.domain.AuditViewMode
 import com.example.domain.CategoryAuditStat
+import com.example.domain.CustomCategory
 import com.example.domain.DayNameFormatter
 import com.example.domain.GroupedAuditItem
 import com.example.domain.ShoppingCategory
@@ -111,7 +112,7 @@ fun AuditScreen(
     onSelectSortField: (AuditSortField) -> Unit,
     onToggleSortDirection: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onSelectCategoryFilter: (ShoppingCategory?) -> Unit,
+    onSelectCategoryFilter: (String?) -> Unit,
     onSelectUnitFilter: (String?) -> Unit,
     onSelectListFilter: (String?) -> Unit,
     onClearAllFilters: () -> Unit,
@@ -227,7 +228,7 @@ fun AuditTabContent(
     onSelectSortField: (AuditSortField) -> Unit,
     onToggleSortDirection: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onSelectCategoryFilter: (ShoppingCategory?) -> Unit,
+    onSelectCategoryFilter: (String?) -> Unit,
     onSelectUnitFilter: (String?) -> Unit,
     onSelectListFilter: (String?) -> Unit,
     onClearAllFilters: () -> Unit,
@@ -372,7 +373,7 @@ fun AuditTabContent(
                     item(key = "category_breakdown") {
                         CategoryBreakdownCard(
                             stats = analytics.categoryBreakdown,
-                            selectedCategory = controls.categoryFilter,
+                            selectedCategoryCode = controls.categoryCodeFilter,
                             onSelectCategory = onSelectCategoryFilter,
                             isDark = isDark
                         )
@@ -437,7 +438,7 @@ fun AuditTabContent(
                             }
 
                             val activeFilterCount = listOfNotNull(
-                                controls.categoryFilter,
+                                controls.categoryCodeFilter,
                                 controls.unitFilter,
                                 controls.listTitleFilter
                             ).size
@@ -492,13 +493,24 @@ fun AuditTabContent(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         // Category filter menu
+                                        val selectedCatInfo = remember(
+                                            controls.categoryCodeFilter,
+                                            settings.customCategories
+                                        ) {
+                                            controls.categoryCodeFilter?.let {
+                                                ShoppingCategory.resolve(it, settings.customCategories)
+                                            }
+                                        }
+                                        val allCategories = remember(settings.customCategories) {
+                                            ShoppingCategory.allCategories(settings.customCategories)
+                                        }
                                         Box {
                                             FilterChip(
-                                                selected = controls.categoryFilter != null,
+                                                selected = selectedCatInfo != null,
                                                 onClick = { showCategoryDropdown = true },
                                                 label = {
                                                     Text(
-                                                        controls.categoryFilter?.let { "Category: ${it.label}" }
+                                                        selectedCatInfo?.let { "Category: ${it.label}" }
                                                             ?: "Category: All"
                                                     )
                                                 },
@@ -514,12 +526,12 @@ fun AuditTabContent(
                                                     text = { Text("All categories") },
                                                     onClick = {
                                                         showCategoryDropdown = false
-                                                        if (controls.categoryFilter != null) {
-                                                            onSelectCategoryFilter(controls.categoryFilter)
+                                                        if (controls.categoryCodeFilter != null) {
+                                                            onSelectCategoryFilter(controls.categoryCodeFilter)
                                                         }
                                                     }
                                                 )
-                                                ShoppingCategory.entries.forEach { cat ->
+                                                allCategories.forEach { cat ->
                                                     DropdownMenuItem(
                                                         text = { Text(cat.label) },
                                                         leadingIcon = {
@@ -532,8 +544,8 @@ fun AuditTabContent(
                                                         },
                                                         onClick = {
                                                             showCategoryDropdown = false
-                                                            if (controls.categoryFilter != cat) {
-                                                                onSelectCategoryFilter(cat)
+                                                            if (!controls.categoryCodeFilter.equals(cat.code, ignoreCase = true)) {
+                                                                onSelectCategoryFilter(cat.code)
                                                             }
                                                         }
                                                     )
@@ -786,6 +798,7 @@ fun AuditTabContent(
                     ) { record ->
                         AuditEntryRow(
                             record = record,
+                            customCategories = settings.customCategories,
                             isDark = isDark,
                             onDelete = { onDeleteAuditRecord(record.id) },
                             modifier = Modifier.animateItem()
@@ -957,7 +970,7 @@ private fun TimelineBarChart(buckets: List<AuditBucket>) {
                 .let { if (bucket.count > 0) it.coerceAtLeast(0.12f) else 0.04f }
             val animatedFraction by animateFloatAsState(
                 targetValue = targetFraction,
-                animationSpec = spring(),
+                animationSpec = tween(200),
                 label = "bar_${bucket.label}"
             )
             Column(
@@ -1009,8 +1022,8 @@ private fun TimelineBarChart(buckets: List<AuditBucket>) {
 @Composable
 private fun CategoryBreakdownCard(
     stats: List<CategoryAuditStat>,
-    selectedCategory: ShoppingCategory?,
-    onSelectCategory: (ShoppingCategory?) -> Unit,
+    selectedCategoryCode: String?,
+    onSelectCategory: (String?) -> Unit,
     isDark: Boolean
 ) {
     Surface(
@@ -1038,12 +1051,13 @@ private fun CategoryBreakdownCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             stats.take(5).forEach { stat ->
-                val isSelected = selectedCategory == stat.category
+                val isSelected = selectedCategoryCode != null &&
+                    stat.category.code.equals(selectedCategoryCode, ignoreCase = true)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelectCategory(stat.category) }
+                        .clickable { onSelectCategory(stat.category.code) }
                         .background(
                             if (isSelected) {
                                 stat.category.containerColor(isDark).copy(alpha = if (isDark) 0.55f else 0.85f)
@@ -1094,11 +1108,14 @@ private fun CategoryBreakdownCard(
 @Composable
 private fun AuditEntryRow(
     record: AuditRecordEntity,
+    customCategories: List<CustomCategory>,
     isDark: Boolean,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val category = remember(record.category) { ShoppingCategory.fromCode(record.category) }
+    val category = remember(record.category, customCategories) {
+        ShoppingCategory.resolve(record.category, customCategories)
+    }
     val tone = remember(record.id, record.shoppedAt) {
         SubtlePalette.toneForItem(record.id, record.shoppedAt, 0)
     }
@@ -1107,12 +1124,20 @@ private fun AuditEntryRow(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val cardColor = SubtlePalette.blendedSurface(
-        baseSurface = baseRowSurface,
-        tone = tone,
-        isDark = isDark,
-        ratio = 0.35f
-    )
+    val cardColor = remember(baseRowSurface, tone, isDark) {
+        SubtlePalette.blendedSurface(
+            baseSurface = baseRowSurface,
+            tone = tone,
+            isDark = isDark,
+            ratio = 0.35f
+        )
+    }
+    val formattedShoppedAt = remember(record.shoppedAt) {
+        DayNameFormatter.formatDateTimeSubtitle(record.shoppedAt)
+    }
+    val formattedQty = remember(record.quantity, record.unit) {
+        formatQuantityWithUnit(record.quantity, record.unit)
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1121,7 +1146,7 @@ private fun AuditEntryRow(
             1.dp,
             tone.accent.copy(alpha = if (isDark) 0.2f else 0.42f)
         ),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("audit_entry_${record.id}")
@@ -1148,10 +1173,10 @@ private fun AuditEntryRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    CategoryTag(category = category)
+                    CategoryTag(category = category, isDark = isDark)
                 }
                 Text(
-                    text = "${record.listTitle} · ${DayNameFormatter.formatDateTimeSubtitle(record.shoppedAt)}",
+                    text = "${record.listTitle} · $formattedShoppedAt",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1166,7 +1191,7 @@ private fun AuditEntryRow(
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(
-                    text = formatQuantityWithUnit(record.quantity, record.unit),
+                    text = formattedQty,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1199,22 +1224,33 @@ private fun GroupedAuditRow(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isDark) {
+    val lowestSurface = MaterialTheme.colorScheme.surfaceContainerLowest
+    val rowBg = remember(grouped.category, isDark, lowestSurface) {
+        if (isDark) {
             grouped.category.containerColor(true).copy(alpha = 0.25f)
         } else {
             androidx.compose.ui.graphics.lerp(
-                MaterialTheme.colorScheme.surfaceContainerLowest,
+                lowestSurface,
                 grouped.category.containerColor(false),
                 0.45f
             )
-        },
+        }
+    }
+    val formattedLastTime = remember(grouped.latestShoppedAt) {
+        DayNameFormatter.formatBackupTime(grouped.latestShoppedAt)
+    }
+    val formattedTotalQty = remember(grouped.totalQuantity, grouped.unit) {
+        formatQuantityWithUnit(grouped.totalQuantity, grouped.unit)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = rowBg,
         border = BorderStroke(
             1.dp,
             grouped.category.dotColor.copy(alpha = if (isDark) 0.25f else 0.45f)
         ),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("audit_grouped_${grouped.key}")
@@ -1241,14 +1277,14 @@ private fun GroupedAuditRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    CategoryTag(category = grouped.category)
+                    CategoryTag(category = grouped.category, isDark = isDark)
                 }
-                val listsSummary = grouped.listTitles.take(2).joinToString(", ") +
-                    if (grouped.listTitles.size > 2) " +${grouped.listTitles.size - 2}" else ""
+                val listsSummary = remember(grouped.listTitles) {
+                    grouped.listTitles.take(2).joinToString(", ") +
+                        if (grouped.listTitles.size > 2) " +${grouped.listTitles.size - 2}" else ""
+                }
                 Text(
-                    text = "${grouped.purchaseCount}× bought · $listsSummary · Last ${
-                        DayNameFormatter.formatBackupTime(grouped.latestShoppedAt)
-                    }",
+                    text = "${grouped.purchaseCount}× bought · $listsSummary · Last $formattedLastTime",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1263,7 +1299,7 @@ private fun GroupedAuditRow(
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(
-                    text = formatQuantityWithUnit(grouped.totalQuantity, grouped.unit),
+                    text = formattedTotalQty,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,

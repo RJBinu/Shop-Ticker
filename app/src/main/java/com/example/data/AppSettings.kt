@@ -1,5 +1,8 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
+import com.example.domain.CustomCategory
+
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
@@ -66,6 +69,7 @@ enum class DayFormatStyle(val label: String, val pattern: String) {
     COMPACT_DAY("Dec 3 (Thu)", "MMM d (EEE)")
 }
 
+@Immutable
 data class AppSettings(
     // Appearance & Theme
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -110,6 +114,7 @@ data class AppSettings(
     val hapticFeedback: Boolean = true,
     val swipeToDeleteEnabled: Boolean = true,
     val confirmBeforeClearTicked: Boolean = false,
+    val customCategories: List<CustomCategory> = emptyList(),
 
     // Backup & Storage
     val autoBackupEnabled: Boolean = true,

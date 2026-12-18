@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -11,15 +12,19 @@ import com.example.domain.AuditPeriod
 import com.example.domain.AuditSortField
 import com.example.domain.AuditViewMode
 import com.example.domain.ShoppingCategory
-import com.example.domain.ShoppingUnit
 import com.example.domain.SortDirection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class AuditFilterControls(
     val period: AuditPeriod = AuditPeriod.WEEK,
     val periodOffset: Int = 0,
@@ -27,17 +32,18 @@ data class AuditFilterControls(
     val sortDirection: SortDirection = SortDirection.DESCENDING,
     val viewMode: AuditViewMode = AuditViewMode.ENTRIES,
     val searchQuery: String = "",
-    val categoryFilter: ShoppingCategory? = null,
+    val categoryCodeFilter: String? = null,
     val unitFilter: String? = null,
     val listTitleFilter: String? = null
 ) {
     val hasActiveFilters: Boolean
         get() = searchQuery.isNotBlank() ||
-            categoryFilter != null ||
+            categoryCodeFilter != null ||
             unitFilter != null ||
             listTitleFilter != null
 }
 
+@Immutable
 data class AuditUiState(
     val controls: AuditFilterControls = AuditFilterControls(),
     val analytics: AuditComputationResult = AuditAnalytics.analyze(
@@ -58,12 +64,11 @@ class AuditViewModel(
 
     private val controls = MutableStateFlow(AuditFilterControls())
 
-    val uiState: StateFlow<AuditUiState> = combine(
+    private val computedAuditFlow = combine(
         repository.allAuditRecords,
         controls,
-        settingsFlow
-    ) { allRecords, currentControls, settings ->
-        val effectiveUnitFilter = currentControls.unitFilter
+        settingsFlow.map { it.customCategories }.distinctUntilChanged()
+    ) { allRecords, currentControls, customCategories ->
         val result = AuditAnalytics.analyze(
             allRecords = allRecords,
             period = currentControls.period,
@@ -71,15 +76,23 @@ class AuditViewModel(
             sortField = currentControls.sortField,
             sortDirection = currentControls.sortDirection,
             searchQuery = currentControls.searchQuery,
-            categoryFilter = currentControls.categoryFilter,
-            unitFilter = effectiveUnitFilter,
+            categoryCodeFilter = currentControls.categoryCodeFilter,
+            customCategories = customCategories,
+            unitFilter = currentControls.unitFilter,
             listTitleFilter = currentControls.listTitleFilter
         )
+        Triple(currentControls, result, allRecords.size)
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<AuditUiState> = combine(
+        computedAuditFlow,
+        settingsFlow.distinctUntilChanged()
+    ) { (currentControls, result, totalCount), settings ->
         AuditUiState(
             controls = currentControls,
             analytics = result,
             settings = settings,
-            totalAllTimeCount = allRecords.size
+            totalAllTimeCount = totalCount
         )
     }.stateIn(
         scope = viewModelScope,
@@ -147,11 +160,14 @@ class AuditViewModel(
         controls.value = controls.value.copy(searchQuery = query)
     }
 
-    fun setCategoryFilter(category: ShoppingCategory?) {
+    fun setCategoryFilter(categoryCode: String?) {
         val current = controls.value
-        controls.value = current.copy(
-            categoryFilter = if (current.categoryFilter == category) null else category
-        )
+        val next = if (current.categoryCodeFilter.equals(categoryCode, ignoreCase = true)) {
+            null
+        } else {
+            categoryCode
+        }
+        controls.value = current.copy(categoryCodeFilter = next)
     }
 
     fun setUnitFilter(unit: String?) {
@@ -169,7 +185,7 @@ class AuditViewModel(
     fun clearAllFilters() {
         controls.value = controls.value.copy(
             searchQuery = "",
-            categoryFilter = null,
+            categoryCodeFilter = null,
             unitFilter = null,
             listTitleFilter = null
         )

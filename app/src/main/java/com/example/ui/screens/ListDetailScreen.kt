@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -16,6 +17,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,17 +50,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
@@ -70,6 +78,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -88,12 +97,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,11 +117,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -116,11 +133,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.CardDensity
 import com.example.data.ShoppingItemEntity
 import com.example.data.ThemeMode
+import com.example.domain.CategoryInfo
 import com.example.domain.DayNameFormatter
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
@@ -132,6 +151,7 @@ import com.example.ui.components.CategoryTag
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.PasteListSheet
 import com.example.ui.theme.SubtlePalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,16 +164,20 @@ fun ListDetailScreen(
         rawInput: String,
         overrideQty: Double?,
         overrideUnit: String?,
-        overrideCategory: String?
+        overrideCategory: String?,
+        overrideNote: String
     ) -> Unit,
     onAppendVerticalText: (String) -> Unit,
-    onUpdateItemDetails: (ShoppingItemEntity, String, Double, String, String) -> Unit,
+    onUpdateItemDetails: (ShoppingItemEntity, String, Double, String, String, String) -> Unit,
+    onStepItemQuantity: (ShoppingItemEntity, Int) -> Unit,
+    onReorderUncheckedItems: (List<ShoppingItemEntity>) -> Unit,
+    onAddCustomCategory: (String, Int, (String) -> Unit) -> Unit,
     onDeleteItem: (ShoppingItemEntity) -> Unit,
     onRestoreItem: (ShoppingItemEntity) -> Unit,
     onRenameList: (String) -> Unit,
     onUncheckAll: () -> Unit,
     onDeleteAllChecked: () -> Unit,
-    onSelectCategoryFilter: (ShoppingCategory?) -> Unit,
+    onSelectCategoryFilter: (String?) -> Unit,
     onToggleGroupByCategory: () -> Unit,
     onBuildCopyText: () -> String,
     onOpenSettings: () -> Unit
@@ -181,11 +205,33 @@ fun ListDetailScreen(
         mutableStateOf(!s.collapseTickedByDefault)
     }
 
+    var keepScreenAwake by rememberSaveable { mutableStateOf(false) }
+    val view = LocalView.current
+    DisposableEffect(view, keepScreenAwake) {
+        view.keepScreenOn = keepScreenAwake
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
+
+    var activeStepperItemId by remember { mutableStateOf<Long?>(null) }
+    var stepperInteractionNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(activeStepperItemId, stepperInteractionNonce) {
+        if (activeStepperItemId != null) {
+            delay(6000)
+            activeStepperItemId = null
+        }
+    }
     // Quick-Add bar state (hidden by default until + FAB is pressed)
     var showQuickAddBar by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = activeStepperItemId != null && !showQuickAddBar) {
+        activeStepperItemId = null
+    }
     var quickInput by remember { mutableStateOf("") }
+    var quickNote by remember { mutableStateOf("") }
     var selectedUnitOverride by remember { mutableStateOf<String?>(null) }
-    var selectedCategoryOverride by remember { mutableStateOf<ShoppingCategory?>(null) }
+    var selectedCategoryCodeOverride by remember { mutableStateOf<String?>(null) }
     var manualQtyOverride by remember { mutableDoubleStateOf(1.0) }
     var useManualQty by remember { mutableStateOf(false) }
 
@@ -226,11 +272,13 @@ fun ListDetailScreen(
             trimmed,
             if (useManualQty) manualQtyOverride else null,
             selectedUnitOverride,
-            selectedCategoryOverride?.code
+            selectedCategoryCodeOverride,
+            quickNote.trim()
         )
         quickInput = ""
+        quickNote = ""
         selectedUnitOverride = null
-        selectedCategoryOverride = null
+        selectedCategoryCodeOverride = null
         manualQtyOverride = 1.0
         useManualQty = false
     }
@@ -304,6 +352,45 @@ fun ListDetailScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = {
+                            val next = !keepScreenAwake
+                            keepScreenAwake = next
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    message = if (next) {
+                                        "Screen will stay awake while shopping"
+                                    } else {
+                                        "Screen auto-sleep restored"
+                                    },
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                        },
+                        colors = if (keepScreenAwake) {
+                            IconButtonDefaults.iconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            IconButtonDefaults.iconButtonColors()
+                        },
+                        modifier = Modifier.testTag("keep_awake_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (keepScreenAwake) {
+                                Icons.Rounded.LightMode
+                            } else {
+                                Icons.Outlined.LightMode
+                            },
+                            contentDescription = if (keepScreenAwake) {
+                                "Keep screen awake enabled"
+                            } else {
+                                "Keep screen awake while shopping"
+                            }
+                        )
+                    }
+                    IconButton(
                         onClick = { showPasteMoreSheet = true },
                         modifier = Modifier.testTag("paste_more_button")
                     ) {
@@ -343,6 +430,35 @@ fun ListDetailScreen(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("Keep screen awake") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (keepScreenAwake) {
+                                            Icons.Rounded.LightMode
+                                        } else {
+                                            Icons.Outlined.LightMode
+                                        },
+                                        contentDescription = null
+                                    )
+                                },
+                                trailingIcon = if (keepScreenAwake) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "On",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    keepScreenAwake = !keepScreenAwake
+                                },
+                                modifier = Modifier.testTag("menu_keep_awake")
+                            )
                             DropdownMenuItem(
                                 text = { Text("Rename list") },
                                 leadingIcon = {
@@ -425,14 +541,17 @@ fun ListDetailScreen(
                     isDark = isDark,
                     input = quickInput,
                     onInputChange = { quickInput = it },
+                    note = quickNote,
+                    onNoteChange = { quickNote = it.take(160) },
                     selectedUnit = selectedUnitOverride,
                     onSelectUnit = { unit ->
                         selectedUnitOverride = if (selectedUnitOverride == unit) null else unit
                     },
-                    selectedCategory = selectedCategoryOverride,
-                    onSelectCategory = { category ->
-                        selectedCategoryOverride =
-                            if (selectedCategoryOverride == category) null else category
+                    allCategories = ShoppingCategory.allCategories(s.customCategories),
+                    selectedCategoryCode = selectedCategoryCodeOverride,
+                    onSelectCategory = { code ->
+                        selectedCategoryCodeOverride =
+                            if (selectedCategoryCodeOverride.equals(code, ignoreCase = true)) null else code
                     },
                     manualQty = manualQtyOverride,
                     useManualQty = useManualQty,
@@ -551,10 +670,13 @@ fun ListDetailScreen(
                         )
 
                         uiState.availableCategories.forEach { category ->
-                            val isSelected = uiState.selectedCategoryFilter == category
+                            val isSelected = uiState.selectedCategoryFilter?.code?.equals(
+                                category.code,
+                                ignoreCase = true
+                            ) == true
                             FilterChip(
                                 selected = isSelected,
-                                onClick = { onSelectCategoryFilter(category) },
+                                onClick = { onSelectCategoryFilter(category.code) },
                                 leadingIcon = {
                                     Box(
                                         modifier = Modifier
@@ -600,7 +722,113 @@ fun ListDetailScreen(
                         CardDensity.STANDARD -> 6.dp
                         CardDensity.COMFORTABLE -> 8.dp
                     }
+                    val groupedByCategory = remember(
+                        uiState.uncheckedItems,
+                        uiState.groupByCategory,
+                        s.customCategories
+                    ) {
+                        if (uiState.groupByCategory && uiState.uncheckedItems.isNotEmpty()) {
+                            uiState.uncheckedItems
+                                .groupBy { ShoppingCategory.resolve(it.category, s.customCategories) }
+                                .toSortedMap(
+                                    compareBy<CategoryInfo> {
+                                        ShoppingCategory.sortOrderIndex(it.code, s.customCategories)
+                                    }.thenBy { it.label.lowercase() }
+                                )
+                        } else {
+                            emptyMap()
+                        }
+                    }
+
+                    val listState = rememberLazyListState()
+                    val canReorder = !uiState.groupByCategory &&
+                        uiState.selectedCategoryFilter == null &&
+                        uiState.uncheckedItems.size > 1
+                    var draggingItemId by remember { mutableStateOf<Long?>(null) }
+                    var draggingOffsetY by remember { mutableFloatStateOf(0f) }
+                    var localUncheckedItems by remember { mutableStateOf(uiState.uncheckedItems) }
+                    LaunchedEffect(uiState.uncheckedItems, draggingItemId) {
+                        if (draggingItemId == null) {
+                            localUncheckedItems = uiState.uncheckedItems
+                        }
+                    }
+
+                    LaunchedEffect(draggingItemId) {
+                        val activeId = draggingItemId ?: return@LaunchedEffect
+                        while (draggingItemId == activeId) {
+                            val layoutInfo = listState.layoutInfo
+                            val currentInfo = layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == "u_$activeId" }
+                            if (currentInfo != null) {
+                                val itemTop = currentInfo.offset + draggingOffsetY
+                                val itemBottom = itemTop + currentInfo.size
+                                val threshold = 90f
+                                val scrollDelta = when {
+                                    itemTop < layoutInfo.viewportStartOffset + threshold -> -14f
+                                    itemBottom > layoutInfo.viewportEndOffset - threshold -> 14f
+                                    else -> 0f
+                                }
+                                if (scrollDelta != 0f) {
+                                    val consumed = listState.scrollBy(scrollDelta)
+                                    if (consumed != 0f) {
+                                        draggingOffsetY += consumed
+                                    }
+                                }
+                            }
+                            delay(16)
+                        }
+                    }
+
+                    fun handleDragDelta(itemId: Long, deltaY: Float) {
+                        if (draggingItemId != itemId) return
+                        draggingOffsetY += deltaY
+                        val layoutInfo = listState.layoutInfo
+                        val currentIndex = localUncheckedItems.indexOfFirst { it.id == itemId }
+                        if (currentIndex < 0) return
+                        val currentInfo = layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.key == "u_$itemId" } ?: return
+                        val draggedCenter = currentInfo.offset + draggingOffsetY + currentInfo.size / 2f
+
+                        val neighborIndex = when {
+                            draggingOffsetY > 0f && currentIndex < localUncheckedItems.lastIndex -> currentIndex + 1
+                            draggingOffsetY < 0f && currentIndex > 0 -> currentIndex - 1
+                            else -> -1
+                        }
+                        if (neighborIndex >= 0) {
+                            val neighborId = localUncheckedItems[neighborIndex].id
+                            val neighborInfo = layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == "u_$neighborId" } ?: return
+                            val neighborMid = neighborInfo.offset + neighborInfo.size / 2f
+                            val crossed = if (draggingOffsetY > 0f) {
+                                draggedCenter > neighborMid
+                            } else {
+                                draggedCenter < neighborMid
+                            }
+                            if (crossed) {
+                                val mutable = localUncheckedItems.toMutableList()
+                                val moved = mutable.removeAt(currentIndex)
+                                mutable.add(neighborIndex, moved)
+                                localUncheckedItems = mutable
+                                draggingOffsetY -= (neighborInfo.offset - currentInfo.offset)
+                                if (s.hapticFeedback) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        }
+                    }
+
+                    fun commitReorder() {
+                        val finalOrder = localUncheckedItems
+                        val previousIds = uiState.uncheckedItems.map { it.id }
+                        draggingItemId = null
+                        draggingOffsetY = 0f
+                        if (finalOrder.map { it.id } != previousIds) {
+                            onReorderUncheckedItems(finalOrder)
+                        }
+                    }
+
                     LazyColumn(
+                        state = listState,
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
@@ -610,12 +838,8 @@ fun ListDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(rowSpacing),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        if (uiState.groupByCategory && uiState.uncheckedItems.isNotEmpty()) {
-                            val grouped = uiState.uncheckedItems
-                                .groupBy { ShoppingCategory.fromCode(it.category) }
-                                .toSortedMap(compareBy { it.ordinal })
-
-                            grouped.forEach { (category, groupItems) ->
+                        if (uiState.groupByCategory && groupedByCategory.isNotEmpty()) {
+                            groupedByCategory.forEach { (category, groupItems) ->
                                 item(key = "cat_header_${category.code}") {
                                     Row(
                                         modifier = Modifier
@@ -624,7 +848,7 @@ fun ListDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        CategoryTag(category = category)
+                                        CategoryTag(category = category, isDark = isDark)
                                         Text(
                                             text = "${groupItems.size} item${if (groupItems.size == 1) "" else "s"}",
                                             style = MaterialTheme.typography.labelMedium,
@@ -642,7 +866,25 @@ fun ListDetailScreen(
                                         settings = s,
                                         isDark = isDark,
                                         showCategoryTag = false,
+                                        showDragHandle = false,
+                                        isDragging = false,
+                                        isAnyDragging = false,
+                                        dragOffsetY = 0f,
+                                        isStepperExpanded = activeStepperItemId == item.id,
+                                        onOpenStepper = {
+                                            activeStepperItemId = item.id
+                                            stepperInteractionNonce++
+                                        },
+                                        onCloseStepper = { activeStepperItemId = null },
+                                        onStepQuantity = { deltaSign ->
+                                            stepperInteractionNonce++
+                                            onStepItemQuantity(item, deltaSign)
+                                        },
+                                        onDragStart = {},
+                                        onDragDelta = {},
+                                        onDragEnd = {},
                                         onToggle = {
+                                            if (activeStepperItemId == item.id) activeStepperItemId = null
                                             if (s.hapticFeedback) {
                                                 haptics.performHapticFeedback(
                                                     HapticFeedbackType.TextHandleMove
@@ -650,23 +892,61 @@ fun ListDetailScreen(
                                             }
                                             onToggleItem(item)
                                         },
-                                        onEditItem = { editingItem = item },
-                                        onDelete = { handleDeleteWithUndo(item) },
+                                        onEditItem = {
+                                            activeStepperItemId = null
+                                            editingItem = item
+                                        },
+                                        onDelete = {
+                                            if (activeStepperItemId == item.id) activeStepperItemId = null
+                                            handleDeleteWithUndo(item)
+                                        },
                                         modifier = Modifier.animateItem()
                                     )
                                 }
                             }
                         } else {
                             items(
-                                items = uiState.uncheckedItems,
+                                items = localUncheckedItems,
                                 key = { "u_${it.id}" }
                             ) { item ->
+                                val isThisDragging = draggingItemId == item.id
+                                val isAnyDragging = draggingItemId != null
+                                val rowModifier = if (isThisDragging) {
+                                    Modifier.zIndex(1f)
+                                } else {
+                                    Modifier.animateItem()
+                                }
                                 ShoppingItemRow(
                                     item = item,
                                     settings = s,
                                     isDark = isDark,
                                     showCategoryTag = true,
+                                    showDragHandle = canReorder,
+                                    isDragging = isThisDragging,
+                                    isAnyDragging = isAnyDragging,
+                                    dragOffsetY = if (isThisDragging) draggingOffsetY else 0f,
+                                    isStepperExpanded = activeStepperItemId == item.id,
+                                    onOpenStepper = {
+                                        activeStepperItemId = item.id
+                                        stepperInteractionNonce++
+                                    },
+                                    onCloseStepper = { activeStepperItemId = null },
+                                    onStepQuantity = { deltaSign ->
+                                        stepperInteractionNonce++
+                                        onStepItemQuantity(item, deltaSign)
+                                    },
+                                    onDragStart = {
+                                        activeStepperItemId = null
+                                        if (s.hapticFeedback) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        draggingItemId = item.id
+                                        draggingOffsetY = 0f
+                                    },
+                                    onDragDelta = { deltaY -> handleDragDelta(item.id, deltaY) },
+                                    onDragEnd = { commitReorder() },
                                     onToggle = {
+                                        if (activeStepperItemId == item.id) activeStepperItemId = null
                                         if (s.hapticFeedback) {
                                             haptics.performHapticFeedback(
                                                 HapticFeedbackType.TextHandleMove
@@ -674,9 +954,15 @@ fun ListDetailScreen(
                                         }
                                         onToggleItem(item)
                                     },
-                                    onEditItem = { editingItem = item },
-                                    onDelete = { handleDeleteWithUndo(item) },
-                                    modifier = Modifier.animateItem()
+                                    onEditItem = {
+                                        activeStepperItemId = null
+                                        editingItem = item
+                                    },
+                                    onDelete = {
+                                        if (activeStepperItemId == item.id) activeStepperItemId = null
+                                        handleDeleteWithUndo(item)
+                                    },
+                                    modifier = rowModifier
                                 )
                             }
                         }
@@ -723,7 +1009,25 @@ fun ListDetailScreen(
                                         settings = s,
                                         isDark = isDark,
                                         showCategoryTag = true,
+                                        showDragHandle = false,
+                                        isDragging = false,
+                                        isAnyDragging = draggingItemId != null,
+                                        dragOffsetY = 0f,
+                                        isStepperExpanded = activeStepperItemId == item.id,
+                                        onOpenStepper = {
+                                            activeStepperItemId = item.id
+                                            stepperInteractionNonce++
+                                        },
+                                        onCloseStepper = { activeStepperItemId = null },
+                                        onStepQuantity = { deltaSign ->
+                                            stepperInteractionNonce++
+                                            onStepItemQuantity(item, deltaSign)
+                                        },
+                                        onDragStart = {},
+                                        onDragDelta = {},
+                                        onDragEnd = {},
                                         onToggle = {
+                                            if (activeStepperItemId == item.id) activeStepperItemId = null
                                             if (s.hapticFeedback) {
                                                 haptics.performHapticFeedback(
                                                     HapticFeedbackType.TextHandleMove
@@ -731,8 +1035,14 @@ fun ListDetailScreen(
                                             }
                                             onToggleItem(item)
                                         },
-                                        onEditItem = { editingItem = item },
-                                        onDelete = { handleDeleteWithUndo(item) },
+                                        onEditItem = {
+                                            activeStepperItemId = null
+                                            editingItem = item
+                                        },
+                                        onDelete = {
+                                            if (activeStepperItemId == item.id) activeStepperItemId = null
+                                            handleDeleteWithUndo(item)
+                                        },
                                         modifier = Modifier.animateItem()
                                     )
                                 }
@@ -799,9 +1109,11 @@ fun ListDetailScreen(
     editingItem?.let { item ->
         ItemQuantityDialog(
             item = item,
+            customCategories = s.customCategories,
+            onAddCustomCategory = onAddCustomCategory,
             onDismiss = { editingItem = null },
-            onSave = { newName, newQty, newUnit, newCategory ->
-                onUpdateItemDetails(item, newName, newQty, newUnit, newCategory)
+            onSave = { newName, newQty, newUnit, newCategory, newNote ->
+                onUpdateItemDetails(item, newName, newQty, newUnit, newCategory, newNote)
                 editingItem = null
             },
             onDelete = if (!s.swipeToDeleteEnabled) {
@@ -823,15 +1135,30 @@ private fun ShoppingItemRow(
     settings: AppSettings,
     isDark: Boolean,
     showCategoryTag: Boolean,
+    showDragHandle: Boolean,
+    isDragging: Boolean,
+    isAnyDragging: Boolean,
+    dragOffsetY: Float,
+    isStepperExpanded: Boolean,
+    onOpenStepper: () -> Unit,
+    onCloseStepper: () -> Unit,
+    onStepQuantity: (Int) -> Unit,
+    onDragStart: () -> Unit,
+    onDragDelta: (Float) -> Unit,
+    onDragEnd: () -> Unit,
     onToggle: () -> Unit,
     onEditItem: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragDelta by rememberUpdatedState(onDragDelta)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (settings.swipeToDeleteEnabled && value == SwipeToDismissBoxValue.EndToStart) {
+            if (settings.swipeToDeleteEnabled && !isAnyDragging && value == SwipeToDismissBoxValue.EndToStart) {
                 if (settings.hapticFeedback) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
@@ -851,29 +1178,47 @@ private fun ShoppingItemRow(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val uncheckedBg = if (settings.subtleItemColors) {
-        SubtlePalette.blendedSurface(
-            baseSurface = uncheckedBase,
-            tone = itemTone,
-            isDark = isDark,
-            ratio = settings.tintIntensity.ratio
-        )
-    } else {
-        uncheckedBase
+    val checkedBase = MaterialTheme.colorScheme.surfaceContainerLow
+    val uncheckedBg = remember(
+        uncheckedBase,
+        itemTone,
+        isDark,
+        settings.subtleItemColors,
+        settings.tintIntensity
+    ) {
+        if (settings.subtleItemColors) {
+            SubtlePalette.blendedSurface(
+                baseSurface = uncheckedBase,
+                tone = itemTone,
+                isDark = isDark,
+                ratio = settings.tintIntensity.ratio
+            )
+        } else {
+            uncheckedBase
+        }
     }
-    val checkedBg = if (settings.subtleItemColors) {
-        SubtlePalette.blendedSurface(
-            baseSurface = MaterialTheme.colorScheme.surfaceContainerLow,
-            tone = itemTone,
-            isDark = isDark,
-            ratio = settings.tintIntensity.ratio * 0.42f
-        )
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+    val checkedBg = remember(
+        checkedBase,
+        itemTone,
+        isDark,
+        settings.subtleItemColors,
+        settings.tintIntensity
+    ) {
+        if (settings.subtleItemColors) {
+            SubtlePalette.blendedSurface(
+                baseSurface = checkedBase,
+                tone = itemTone,
+                isDark = isDark,
+                ratio = settings.tintIntensity.ratio * 0.42f
+            )
+        } else {
+            checkedBase
+        }
     }
 
     val containerColor by animateColorAsState(
         targetValue = if (item.isChecked) checkedBg else uncheckedBg,
+        animationSpec = tween(140),
         label = "item_bg"
     )
     val contentAlpha by animateFloatAsState(
@@ -882,43 +1227,49 @@ private fun ShoppingItemRow(
         } else {
             1f
         },
+        animationSpec = tween(140),
         label = "item_alpha"
     )
-    val category = remember(item.category) {
-        ShoppingCategory.fromCode(item.category)
+    val category = remember(item.category, settings.customCategories) {
+        ShoppingCategory.resolve(item.category, settings.customCategories)
     }
-    val cornerShape = RoundedCornerShape(settings.cardCornerStyle.radiusDp.dp)
+    val formattedQty = remember(item.quantity, item.unit) {
+        formatQuantityWithUnit(item.quantity, item.unit)
+    }
+    val cornerShape = remember(settings.cardCornerStyle) {
+        RoundedCornerShape(settings.cardCornerStyle.radiusDp.dp)
+    }
     val rowPadding = when (settings.cardDensity) {
-        CardDensity.COMPACT -> PaddingValues(start = 4.dp, end = 10.dp, top = 0.dp, bottom = 0.dp)
-        CardDensity.STANDARD -> PaddingValues(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
-        CardDensity.COMFORTABLE -> PaddingValues(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
+        CardDensity.COMPACT -> PaddingValues(start = 4.dp, end = 8.dp, top = 0.dp, bottom = 0.dp)
+        CardDensity.STANDARD -> PaddingValues(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+        CardDensity.COMFORTABLE -> PaddingValues(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
     }
 
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = settings.swipeToDeleteEnabled,
+        enableDismissFromEndToStart = settings.swipeToDeleteEnabled && !isAnyDragging,
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                translationY = dragOffsetY
+                val scale = if (isDragging) 1.02f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
             .testTag("swipe_item_${item.id}"),
         backgroundContent = {
             val isArmed = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
-            val swipeBgColor by animateColorAsState(
-                targetValue = if (isArmed) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                label = "swipe_delete_bg"
-            )
-            val swipeIconTint by animateColorAsState(
-                targetValue = if (isArmed) {
-                    MaterialTheme.colorScheme.onErrorContainer
-                } else {
-                    MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
-                },
-                label = "swipe_delete_tint"
-            )
+            val swipeBgColor = if (isArmed) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            }
+            val swipeIconTint = if (isArmed) {
+                MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -935,30 +1286,50 @@ private fun ShoppingItemRow(
             }
         }
     ) {
-        val borderColor = if (settings.subtleItemColors) {
-            itemTone.accent.copy(alpha = if (isDark) 0.22f else 0.42f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        }
-        val rowBorder = when {
-            !settings.showCardBorders -> null
-            item.isChecked && isDark -> null
-            item.isChecked -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-            else -> BorderStroke(1.dp, borderColor)
+        val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val rowBorder = remember(
+            settings.showCardBorders,
+            item.isChecked,
+            isDragging,
+            isDark,
+            settings.subtleItemColors,
+            itemTone,
+            outlineVariantColor,
+            primaryColor
+        ) {
+            when {
+                isDragging -> BorderStroke(1.5.dp, primaryColor)
+                !settings.showCardBorders -> null
+                item.isChecked && isDark -> null
+                item.isChecked -> BorderStroke(1.dp, outlineVariantColor.copy(alpha = 0.7f))
+                else -> {
+                    val borderColor = if (settings.subtleItemColors) {
+                        itemTone.accent.copy(alpha = if (isDark) 0.22f else 0.42f)
+                    } else {
+                        outlineVariantColor
+                    }
+                    BorderStroke(1.dp, borderColor)
+                }
+            }
         }
 
         Surface(
             shape = cornerShape,
             color = containerColor,
             border = rowBorder,
-            shadowElevation = if (isDark || item.isChecked) 0.dp else 1.dp,
+            shadowElevation = if (isDragging) 8.dp else 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cornerShape)
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {},
+                    onClick = {
+                        if (isStepperExpanded) {
+                            onCloseStepper()
+                        }
+                    },
                     onLongClick = {
                         if (settings.hapticFeedback) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1002,26 +1373,41 @@ private fun ShoppingItemRow(
                     )
                 }
 
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (item.isChecked && settings.strikeThroughTicked) {
-                        TextDecoration.LineThrough
-                    } else {
-                        TextDecoration.None
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .alpha(contentAlpha)
-                        .padding(end = 6.dp)
-                )
+                        .padding(end = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textDecoration = if (item.isChecked && settings.strikeThroughTicked) {
+                            TextDecoration.LineThrough
+                        } else {
+                            TextDecoration.None
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.note.isNotBlank()) {
+                        Text(
+                            text = item.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("item_sub_note_${item.id}")
+                        )
+                    }
+                }
 
-                if (showCategoryTag && settings.showCategoryTags) {
+                if (showCategoryTag && settings.showCategoryTags && !isStepperExpanded) {
                     CategoryTag(
                         category = category,
+                        isDark = isDark,
                         onClick = onEditItem,
                         modifier = Modifier
                             .alpha(contentAlpha)
@@ -1030,43 +1416,167 @@ private fun ShoppingItemRow(
                     Spacer(modifier = Modifier.width(6.dp))
                 }
 
-                // Tappable Quantity & Unit pill (opens item editor for qty/unit/category)
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (item.isChecked) {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    border = if (isDark) {
-                        null
-                    } else {
-                        BorderStroke(
+                // Quantity & unit pill: tap opens full editor; long-press reveals inline - / + steppers
+                if (isStepperExpanded) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(
                             1.dp,
-                            if (item.isChecked) {
-                                MaterialTheme.colorScheme.outlineVariant
-                            } else {
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier
+                            .alpha(contentAlpha)
+                            .testTag("inline_stepper_bar_${item.id}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.8f))
+                                    .clickable {
+                                        if (settings.hapticFeedback) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onStepQuantity(-1)
+                                    }
+                                    .testTag("inline_qty_minus_${item.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = "Decrease ${item.name} quantity",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
-                        )
-                    },
-                    modifier = Modifier
-                        .alpha(contentAlpha)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable(onClick = onEditItem)
-                        .testTag("qty_pill_${item.id}")
-                ) {
-                    Text(
-                        text = formatQuantityWithUnit(item.quantity, item.unit),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
+
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onCloseStepper() }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                    .testTag("inline_qty_value_${item.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = formattedQty,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.8f))
+                                    .clickable {
+                                        if (settings.hapticFeedback) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onStepQuantity(1)
+                                    }
+                                    .testTag("inline_qty_plus_${item.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Increase ${item.name} quantity",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
                         color = if (item.isChecked) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.surfaceContainerHighest
                         } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                            MaterialTheme.colorScheme.secondaryContainer
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                        border = if (isDark) {
+                            null
+                        } else {
+                            BorderStroke(
+                                1.dp,
+                                if (item.isChecked) {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                } else {
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
+                                }
+                            )
+                        },
+                        modifier = Modifier
+                            .alpha(contentAlpha)
+                            .clip(RoundedCornerShape(9.dp))
+                            .combinedClickable(
+                                onClick = onEditItem,
+                                onLongClick = {
+                                    if (settings.hapticFeedback) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    onOpenStepper()
+                                },
+                                onLongClickLabel = "Adjust ${item.name} quantity inline"
+                            )
+                            .testTag("qty_pill_${item.id}")
+                    ) {
+                        Text(
+                            text = formattedQty,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (item.isChecked) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                if (showDragHandle && !item.isChecked && !isStepperExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .pointerInput(item.id) {
+                                detectDragGestures(
+                                    onDragStart = { currentOnDragStart() },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        currentOnDragDelta(dragAmount.y)
+                                    },
+                                    onDragEnd = { currentOnDragEnd() },
+                                    onDragCancel = { currentOnDragEnd() }
+                                )
+                            }
+                            .testTag("drag_handle_${item.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DragHandle,
+                            contentDescription = "Drag to reorder ${item.name}",
+                            tint = if (isDragging) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
                 if (item.isChecked) {
@@ -1103,10 +1613,13 @@ private fun QuickAddItemBar(
     isDark: Boolean,
     input: String,
     onInputChange: (String) -> Unit,
+    note: String,
+    onNoteChange: (String) -> Unit,
     selectedUnit: String?,
     onSelectUnit: (String) -> Unit,
-    selectedCategory: ShoppingCategory?,
-    onSelectCategory: (ShoppingCategory) -> Unit,
+    allCategories: List<CategoryInfo>,
+    selectedCategoryCode: String?,
+    onSelectCategory: (String) -> Unit,
     manualQty: Double,
     useManualQty: Boolean,
     onStepManualQty: (Double) -> Unit,
@@ -1148,11 +1661,23 @@ private fun QuickAddItemBar(
         ) {
             AnimatedVisibility(
                 visible = input.isNotBlank() ||
+                    note.isNotBlank() ||
                     selectedUnit != null ||
-                    selectedCategory != null ||
+                    selectedCategoryCode != null ||
                     useManualQty
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = onNoteChange,
+                        placeholder = { Text("Optional sub-note (brand, aisle...)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_add_note_input")
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1168,9 +1693,13 @@ private fun QuickAddItemBar(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 4.dp)
                             ) {
-                                IconButton(
-                                    onClick = { onStepManualQty(-1.0) },
-                                    modifier = Modifier.size(34.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onStepManualQty(-1.0) },
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Remove,
@@ -1184,9 +1713,13 @@ private fun QuickAddItemBar(
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 4.dp)
                                 )
-                                IconButton(
-                                    onClick = { onStepManualQty(1.0) },
-                                    modifier = Modifier.size(34.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onStepManualQty(1.0) },
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
@@ -1219,11 +1752,12 @@ private fun QuickAddItemBar(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 2.dp)
                         )
-                        ShoppingCategory.entries.forEach { category ->
-                            val isSelected = selectedCategory == category
+                        allCategories.forEach { category ->
+                            val isSelected = selectedCategoryCode != null &&
+                                selectedCategoryCode.equals(category.code, ignoreCase = true)
                             FilterChip(
                                 selected = isSelected,
-                                onClick = { onSelectCategory(category) },
+                                onClick = { onSelectCategory(category.code) },
                                 leadingIcon = {
                                     Box(
                                         modifier = Modifier

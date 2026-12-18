@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 interface ShoppingDao {
 
     @Transaction
-    @Query("SELECT * FROM shopping_lists ORDER BY createdAt DESC, id DESC")
+    @Query("SELECT * FROM shopping_lists ORDER BY isPinned DESC, createdAt DESC, id DESC")
     fun observeAllListsWithItems(): Flow<List<ShoppingListWithItems>>
 
     @Transaction
@@ -20,7 +20,7 @@ interface ShoppingDao {
     fun observeListWithItems(listId: Long): Flow<ShoppingListWithItems?>
 
     @Transaction
-    @Query("SELECT * FROM shopping_lists ORDER BY createdAt DESC, id DESC")
+    @Query("SELECT * FROM shopping_lists ORDER BY isPinned DESC, createdAt DESC, id DESC")
     suspend fun getAllListsWithItemsOnce(): List<ShoppingListWithItems>
 
     @Query("SELECT title FROM shopping_lists WHERE title LIKE :prefix || '%'")
@@ -34,6 +34,9 @@ interface ShoppingDao {
 
     @Query("UPDATE shopping_lists SET title = :title, updatedAt = :updatedAt WHERE id = :listId")
     suspend fun updateListTitle(listId: Long, title: String, updatedAt: Long)
+
+    @Query("UPDATE shopping_lists SET isPinned = :pinned WHERE id = :listId")
+    suspend fun updateListPinned(listId: Long, pinned: Boolean)
 
     @Query("UPDATE shopping_lists SET updatedAt = :updatedAt WHERE id = :listId")
     suspend fun touchListUpdatedAt(listId: Long, updatedAt: Long)
@@ -49,6 +52,16 @@ interface ShoppingDao {
 
     @Update
     suspend fun updateItem(item: ShoppingItemEntity)
+
+    @Query("UPDATE shopping_items SET sortOrder = :sortOrder WHERE id = :itemId")
+    suspend fun updateItemSortOrder(itemId: Long, sortOrder: Int)
+
+    @Transaction
+    suspend fun reorderItems(orderedIds: List<Long>) {
+        orderedIds.forEachIndexed { index, itemId ->
+            updateItemSortOrder(itemId, index)
+        }
+    }
 
     @Query("DELETE FROM shopping_items WHERE id = :itemId")
     suspend fun deleteItemById(itemId: Long)

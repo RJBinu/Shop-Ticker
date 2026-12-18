@@ -43,6 +43,7 @@ import com.example.domain.DayNameFormatter
 fun BackupSheet(
     backupStatus: BackupStatus,
     configuredFolderLabel: String,
+    autoBackupEnabled: Boolean = true,
     onChooseBackupFolder: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -88,15 +89,29 @@ fun BackupSheet(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Automatic On-Device Backup Active",
+                            text = if (autoBackupEnabled) {
+                                "Daily Auto-Backup Active"
+                            } else {
+                                "Daily Auto-Backup Paused"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        val subtitle = if (backupStatus.lastBackupTimestamp != null) {
-                            val formatted = DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)
-                            "Last saved $formatted (${backupStatus.listCount} lists)"
-                        } else {
-                            "Every change saves automatically to your device"
+                        val subtitle = when {
+                            !autoBackupEnabled && backupStatus.lastBackupTimestamp != null -> {
+                                val formatted = DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)
+                                "Turn on in Settings • Last saved $formatted (${backupStatus.listCount} lists)"
+                            }
+                            !autoBackupEnabled -> {
+                                "Turn on Daily Automatic Backup in Settings"
+                            }
+                            backupStatus.lastBackupTimestamp != null -> {
+                                val formatted = DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)
+                                "Backs up once everyday • Last saved $formatted (${backupStatus.listCount} lists)"
+                            }
+                            else -> {
+                                "Saves automatically once everyday to your device"
+                            }
                         }
                         Text(
                             text = subtitle,

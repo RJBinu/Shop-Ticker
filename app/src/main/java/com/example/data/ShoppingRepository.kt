@@ -1,18 +1,25 @@
 package com.example.data
 
+import android.content.Context
 import android.net.Uri
 import com.example.domain.DayNameFormatter
 import com.example.domain.ParsedShoppingItem
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingTextParser
+import com.example.domain.ShoppingUnit
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class ShoppingRepository(
     private val dao: ShoppingDao,
@@ -20,6 +27,9 @@ class ShoppingRepository(
     private val settingsRepository: SettingsRepository
 ) {
     private val backupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val backupMutex = Mutex()
+    @Volatile
+    private var pendingBackupJob: Job? = null
 
     val allLists: Flow<List<ShoppingListWithItems>> = dao.observeAllListsWithItems()
     val allAuditRecords: Flow<List<AuditRecordEntity>> = dao.observeAllAuditRecords()
@@ -100,6 +110,11 @@ class ShoppingRepository(
         triggerAutoBackupIfEnabled()
     }
 
+    suspend fun setListPinned(listId: Long, pinned: Boolean) {
+        dao.updateListPinned(listId, pinned)
+        triggerAutoBackupIfEnabled()
+    }
+
     suspend fun deleteList(listId: Long) {
         dao.deleteListById(listId)
         triggerAutoBackupIfEnabled()
@@ -142,7 +157,8 @@ class ShoppingRepository(
         rawNameInput: String,
         overrideQuantity: Double? = null,
         overrideUnit: String? = null,
-        overrideCategory: String? = null
+        overrideCategory: String? = null,
+        overrideNote: String = ""
     ) {
         val currentSettings = settingsRepository.settings.first()
         val parserOptions = ParserOptions(
@@ -154,18 +170,20 @@ class ShoppingRepository(
         val parsed = ShoppingTextParser.parseSingleLine(rawNameInput, parserOptions) ?: return
         val finalQty = overrideQuantity?.takeIf { it > 0.0 } ?: parsed.quantity
         val finalUnit = overrideUnit?.trim()?.takeIf { it.isNotEmpty() } ?: parsed.unit
-        val finalCategory = overrideCategory?.takeIf { it.isNotBlank() }
-            ?: if (currentSettings.autoInferCategory) {
-                ShoppingCategory.inferFromName(parsed.name).code
-            } else {
-                ShoppingCategory.OTHER.code
-            }
+        val finalCategory = overrideCategory?.takeIf { it.isNotBlank() }?.let {
+            ShoppingCategory.sanitizeCode(it, currentSettings.customCategories)
+        } ?: if (currentSettings.autoInferCategory) {
+            ShoppingCategory.inferFromName(parsed.name).code
+        } else {
+            ShoppingCategory.OTHER.code
+        }
         val now = System.currentTimeMillis()
         val nextOrder = dao.getMaxSortOrder(listId) + 1
         dao.insertItem(
             ShoppingItemEntity(
                 listId = listId,
                 name = parsed.name,
+                note = overrideNote.trim(),
                 quantity = finalQty,
                 unit = finalUnit,
                 category = finalCategory,
@@ -214,15 +232,19 @@ class ShoppingRepository(
         name: String,
         quantity: Double,
         unit: String,
-        category: String = item.category
+        category: String = item.category,
+        note: String = item.note
     ) {
+        val customCategories = settingsRepository.settings.first().customCategories
         val cleanName = name.trim().ifEmpty { item.name }
+        val cleanNote = note.trim()
         val safeQty = if (quantity > 0.0) quantity else item.quantity
         val cleanUnit = unit.trim().ifEmpty { "pcs" }
-        val cleanCategory = ShoppingCategory.fromCode(category).code
+        val cleanCategory = ShoppingCategory.sanitizeCode(category, customCategories)
         dao.updateItem(
             item.copy(
                 name = cleanName,
+                note = cleanNote,
                 quantity = safeQty,
                 unit = cleanUnit,
                 category = cleanCategory
@@ -238,6 +260,32 @@ class ShoppingRepository(
             )
         }
         dao.touchListUpdatedAt(item.listId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun stepItemQuantity(item: ShoppingItemEntity, deltaSign: Int) {
+        val step = ShoppingUnit.stepFor(item.unit)
+        val rawNext = if (deltaSign > 0) item.quantity + step else item.quantity - step
+        val clamped = rawNext.coerceAtLeast(step)
+        val rounded = (clamped * 100.0).roundToLong() / 100.0
+        dao.updateItem(item.copy(quantity = rounded))
+        if (item.isChecked) {
+            dao.updateAuditForSourceItem(
+                sourceItemId = item.id,
+                name = item.name,
+                quantity = rounded,
+                unit = item.unit,
+                category = item.category
+            )
+        }
+        dao.touchListUpdatedAt(item.listId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun reorderListItems(listId: Long, orderedItemIds: List<Long>) {
+        if (orderedItemIds.isEmpty()) return
+        dao.reorderItems(orderedItemIds)
+        dao.touchListUpdatedAt(listId, System.currentTimeMillis())
         triggerAutoBackupIfEnabled()
     }
 
@@ -360,12 +408,14 @@ class ShoppingRepository(
         val all = dao.getAllListsWithItemsOnce()
         val audits = dao.getAllAuditRecordsOnce()
         val notes = dao.getAllNotesOnce()
-        return backupManager.exportToUri(uri, all, audits, notes)
+        val customCategories = settingsRepository.settings.first().customCategories
+        return backupManager.exportToUri(uri, all, audits, notes, customCategories)
     }
 
     suspend fun importBackupFromUri(uri: Uri): Result<Int> {
         val parsed = backupManager.importBundleFromUri(uri)
         return parsed.map { bundle ->
+            settingsRepository.mergeCustomCategories(bundle.customCategories)
             dao.replaceAllFromBackup(bundle.lists, bundle.auditRecords, bundle.notes)
             triggerAutoBackupIfEnabled()
             bundle.lists.size
@@ -376,32 +426,75 @@ class ShoppingRepository(
         val folderUri = settingsRepository.settings.first().autoBackupFolderUri
         val bundle = backupManager.readAutoBackupBundleIfAvailable(customFolderUri = folderUri)
             ?: return Result.failure(IllegalStateException("No automatic local backup found yet"))
+        settingsRepository.mergeCustomCategories(bundle.customCategories)
         dao.replaceAllFromBackup(bundle.lists, bundle.auditRecords, bundle.notes)
         triggerAutoBackupIfEnabled()
         return Result.success(bundle.lists.size)
     }
 
     suspend fun runManualAutoBackupNow() {
-        val folderUri = settingsRepository.settings.first().autoBackupFolderUri
-        val all = dao.getAllListsWithItemsOnce()
-        val audits = dao.getAllAuditRecordsOnce()
-        val notes = dao.getAllNotesOnce()
-        backupManager.writeAutoBackup(all, audits, notes, customFolderUri = folderUri)
+        pendingBackupJob?.cancel()
+        backupMutex.withLock {
+            val currentSettings = settingsRepository.settings.first()
+            val all = dao.getAllListsWithItemsOnce()
+            val audits = dao.getAllAuditRecordsOnce()
+            val notes = dao.getAllNotesOnce()
+            backupManager.writeAutoBackup(
+                lists = all,
+                auditRecords = audits,
+                notes = notes,
+                customCategories = currentSettings.customCategories,
+                customFolderUri = currentSettings.autoBackupFolderUri
+            )
+        }
+    }
+
+    suspend fun runDailyAutoBackupIfDue() {
+        backupMutex.withLock {
+            val currentSettings = settingsRepository.settings.first()
+            if (!currentSettings.autoBackupEnabled) return
+            if (!backupManager.isDailyAutoBackupDue()) return
+            val all = dao.getAllListsWithItemsOnce()
+            val audits = dao.getAllAuditRecordsOnce()
+            val notes = dao.getAllNotesOnce()
+            if (
+                all.isEmpty() &&
+                audits.isEmpty() &&
+                notes.isEmpty() &&
+                backupManager.status.value.lastBackupTimestamp == null
+            ) {
+                return
+            }
+            backupManager.writeAutoBackup(
+                lists = all,
+                auditRecords = audits,
+                notes = notes,
+                customCategories = currentSettings.customCategories,
+                customFolderUri = currentSettings.autoBackupFolderUri
+            )
+        }
     }
 
     private fun triggerAutoBackupIfEnabled() {
-        backupScope.launch {
-            val currentSettings = settingsRepository.settings.first()
-            if (currentSettings.autoBackupEnabled) {
-                val all = dao.getAllListsWithItemsOnce()
-                val audits = dao.getAllAuditRecordsOnce()
-                val notes = dao.getAllNotesOnce()
-                backupManager.writeAutoBackup(
-                    lists = all,
-                    auditRecords = audits,
-                    notes = notes,
-                    customFolderUri = currentSettings.autoBackupFolderUri
-                )
+        if (!backupManager.isDailyAutoBackupDue()) return
+        pendingBackupJob?.cancel()
+        pendingBackupJob = backupScope.launch {
+            delay(1200L)
+            runDailyAutoBackupIfDue()
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var INSTANCE: ShoppingRepository? = null
+
+        fun getInstance(context: Context): ShoppingRepository {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: ShoppingRepository(
+                    dao = AppDatabase.getInstance(context).shoppingDao(),
+                    backupManager = LocalBackupManager.getInstance(context),
+                    settingsRepository = SettingsRepository(context.applicationContext)
+                ).also { INSTANCE = it }
             }
         }
     }

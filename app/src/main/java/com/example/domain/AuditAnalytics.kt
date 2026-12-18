@@ -1,5 +1,6 @@
 package com.example.domain
 
+import androidx.compose.runtime.Immutable
 import com.example.data.AuditRecordEntity
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -34,6 +35,7 @@ enum class AuditViewMode(val label: String) {
     SUMMARY("Grouped")
 }
 
+@Immutable
 data class PeriodWindow(
     val startMillis: Long,
     val endMillis: Long,
@@ -41,33 +43,38 @@ data class PeriodWindow(
     val relativeHint: String
 )
 
+@Immutable
 data class AuditBucket(
     val label: String,
     val count: Int
 )
 
+@Immutable
 data class CategoryAuditStat(
-    val category: ShoppingCategory,
+    val category: CategoryInfo,
     val count: Int,
     val share: Float
 )
 
+@Immutable
 data class UnitTotalStat(
     val unit: String,
     val totalQuantity: Double
 )
 
+@Immutable
 data class GroupedAuditItem(
     val key: String,
     val itemName: String,
     val totalQuantity: Double,
     val unit: String,
-    val category: ShoppingCategory,
+    val category: CategoryInfo,
     val purchaseCount: Int,
     val latestShoppedAt: Long,
     val listTitles: List<String>
 )
 
+@Immutable
 data class AuditComputationResult(
     val periodWindow: PeriodWindow,
     val filteredEntries: List<AuditRecordEntity>,
@@ -79,10 +86,12 @@ data class AuditComputationResult(
     val timelineBuckets: List<AuditBucket>,
     val availableUnits: List<String>,
     val availableLists: List<String>,
-    val availableCategories: List<ShoppingCategory>
+    val availableCategories: List<CategoryInfo>
 )
 
 object AuditAnalytics {
+
+    private val calendarCache = ThreadLocal.withInitial { Calendar.getInstance() }
 
     fun computePeriodWindow(
         period: AuditPeriod,
@@ -183,6 +192,8 @@ object AuditAnalytics {
         sortDirection: SortDirection,
         searchQuery: String = "",
         categoryFilter: ShoppingCategory? = null,
+        categoryCodeFilter: String? = categoryFilter?.code,
+        customCategories: List<CustomCategory> = emptyList(),
         unitFilter: String? = null,
         listTitleFilter: String? = null,
         nowMillis: Long = System.currentTimeMillis(),
@@ -207,14 +218,15 @@ object AuditAnalytics {
             .sortedBy { it.lowercase(locale) }
 
         val availableCategories = inPeriod
-            .map { ShoppingCategory.fromCode(it.category) }
-            .distinct()
-            .sortedBy { it.ordinal }
+            .map { ShoppingCategory.resolve(it.category, customCategories) }
+            .distinctBy { it.code }
+            .sortedBy { ShoppingCategory.sortOrderIndex(it.code, customCategories) }
 
         val query = searchQuery.trim().lowercase(locale)
         val filtered = inPeriod.filter { record ->
-            val category = ShoppingCategory.fromCode(record.category)
-            val matchesCategory = categoryFilter == null || category == categoryFilter
+            val category = ShoppingCategory.resolve(record.category, customCategories)
+            val matchesCategory = categoryCodeFilter == null ||
+                category.code.equals(categoryCodeFilter, ignoreCase = true)
             val matchesUnit = unitFilter == null || record.unit.equals(unitFilter, ignoreCase = true)
             val matchesList = listTitleFilter == null ||
                 record.listTitle.equals(listTitleFilter, ignoreCase = true)
@@ -238,10 +250,11 @@ object AuditAnalytics {
             sortField = sortField,
             sortDirection = sortDirection,
             frequencyLookup = freqMap,
+            customCategories = customCategories,
             locale = locale
         )
 
-        val groupedRaw = buildGroupedItems(filtered, locale)
+        val groupedRaw = buildGroupedItems(filtered, customCategories, locale)
         val sortedGrouped = sortGroupedItems(
             items = groupedRaw,
             sortField = sortField,
@@ -265,7 +278,7 @@ object AuditAnalytics {
             emptyList()
         } else {
             filtered
-                .groupBy { ShoppingCategory.fromCode(it.category) }
+                .groupBy { ShoppingCategory.resolve(it.category, customCategories) }
                 .map { (cat, items) ->
                     CategoryAuditStat(
                         category = cat,
@@ -308,6 +321,7 @@ object AuditAnalytics {
         sortField: AuditSortField,
         sortDirection: SortDirection,
         frequencyLookup: Map<String, Int>,
+        customCategories: List<CustomCategory>,
         locale: Locale
     ): List<AuditRecordEntity> {
         val comparator = when (sortField) {
@@ -326,7 +340,7 @@ object AuditAnalytics {
             }.thenByDescending { it.quantity }
 
             AuditSortField.CATEGORY -> compareBy<AuditRecordEntity> {
-                ShoppingCategory.fromCode(it.category).label.lowercase(locale)
+                ShoppingCategory.resolve(it.category, customCategories).label.lowercase(locale)
             }.thenBy { it.itemName.trim().lowercase(locale) }
 
             AuditSortField.LIST_TITLE -> compareBy<AuditRecordEntity> {
@@ -351,6 +365,7 @@ object AuditAnalytics {
 
     private fun buildGroupedItems(
         records: List<AuditRecordEntity>,
+        customCategories: List<CustomCategory>,
         locale: Locale
     ): List<GroupedAuditItem> {
         return records
@@ -360,9 +375,9 @@ object AuditAnalytics {
             .map { (key, group) ->
                 val representative = group.maxByOrNull { it.shoppedAt } ?: group.first()
                 val topCategory = group
-                    .groupBy { ShoppingCategory.fromCode(it.category) }
+                    .groupBy { ShoppingCategory.resolve(it.category, customCategories) }
                     .maxByOrNull { it.value.size }
-                    ?.key ?: ShoppingCategory.OTHER
+                    ?.key ?: ShoppingCategory.OTHER.toInfo()
 
                 GroupedAuditItem(
                     key = key,
@@ -420,7 +435,12 @@ object AuditAnalytics {
     }
 
     private fun dayOfWeekIndex(timestampMillis: Long, locale: Locale): Int {
-        val cal = Calendar.getInstance(locale).apply { timeInMillis = timestampMillis }
+        val cal = if (locale == Locale.getDefault()) {
+            calendarCache.get()!!
+        } else {
+            Calendar.getInstance(locale)
+        }
+        cal.timeInMillis = timestampMillis
         val firstDay = cal.firstDayOfWeek
         return (cal.get(Calendar.DAY_OF_WEEK) - firstDay + 7) % 7
     }
@@ -431,12 +451,18 @@ object AuditAnalytics {
         window: PeriodWindow,
         locale: Locale
     ): List<AuditBucket> {
-        val cal = Calendar.getInstance(locale)
+        val cal = if (locale == Locale.getDefault()) {
+            calendarCache.get()!!
+        } else {
+            Calendar.getInstance(locale)
+        }
         return when (period) {
             AuditPeriod.WEEK -> {
                 val counts = IntArray(7)
+                val firstDay = cal.firstDayOfWeek
                 records.forEach { rec ->
-                    val idx = dayOfWeekIndex(rec.shoppedAt, locale)
+                    cal.timeInMillis = rec.shoppedAt
+                    val idx = (cal.get(Calendar.DAY_OF_WEEK) - firstDay + 7) % 7
                     if (idx in 0..6) counts[idx]++
                 }
                 val fmt = SimpleDateFormat("EEE", locale)

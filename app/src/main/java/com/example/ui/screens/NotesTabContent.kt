@@ -208,11 +208,15 @@ private fun NoteCard(
         MaterialTheme.colorScheme.outlineVariant
     }
 
+    val formattedCreatedAt = remember(note.createdAt) {
+        DayNameFormatter.formatDateTimeSubtitle(note.createdAt)
+    }
+
     Surface(
         shape = RoundedCornerShape(cornerRadius),
         color = cardColor,
         border = if (settings.showCardBorders) BorderStroke(1.dp, borderColor) else null,
-        shadowElevation = if (isDark) 0.dp else 1.5.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(cornerRadius))
@@ -242,7 +246,7 @@ private fun NoteCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = DayNameFormatter.formatDateTimeSubtitle(note.createdAt),
+                        text = formattedCreatedAt,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,

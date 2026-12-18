@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -9,18 +10,22 @@ import com.example.data.SettingsRepository
 import com.example.data.ShoppingItemEntity
 import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
+import com.example.domain.CategoryInfo
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingTextParser
 import com.example.domain.formatQuantityWithUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class ListDetailUiState(
     val isLoading: Boolean = true,
     val listTitle: String = "",
@@ -29,8 +34,8 @@ data class ListDetailUiState(
     val allCheckedCount: Int = 0,
     val uncheckedItems: List<ShoppingItemEntity> = emptyList(),
     val checkedItems: List<ShoppingItemEntity> = emptyList(),
-    val availableCategories: List<ShoppingCategory> = emptyList(),
-    val selectedCategoryFilter: ShoppingCategory? = null,
+    val availableCategories: List<CategoryInfo> = emptyList(),
+    val selectedCategoryFilter: CategoryInfo? = null,
     val groupByCategory: Boolean = false,
     val settings: AppSettings = AppSettings()
 ) {
@@ -46,38 +51,50 @@ class ListDetailViewModel(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
-    private val selectedCategoryFilter = MutableStateFlow<ShoppingCategory?>(null)
+    private val selectedCategoryFilterCode = MutableStateFlow<String?>(null)
     private val groupByCategoryOverride = MutableStateFlow<Boolean?>(null)
 
     val uiState: StateFlow<ListDetailUiState> = combine(
         repository.observeList(listId),
-        selectedCategoryFilter,
+        selectedCategoryFilterCode,
         groupByCategoryOverride,
         settingsRepository.settings
     ) { relation: ShoppingListWithItems?,
-        filter: ShoppingCategory?,
+        filterCode: String?,
         groupedOverride: Boolean?,
         currentSettings: AppSettings ->
         if (relation == null) {
             ListDetailUiState(isLoading = false, settings = currentSettings)
         } else {
+            val customCategories = currentSettings.customCategories
             val sorted = when (currentSettings.itemSortOrder) {
                 ItemSortOrder.ORIGINAL -> relation.items.sortedWith(compareBy({ it.sortOrder }, { it.id }))
                 ItemSortOrder.NAME_ASC -> relation.items.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
                 ItemSortOrder.CATEGORY -> relation.items.sortedWith(
-                    compareBy({ ShoppingCategory.fromCode(it.category).ordinal }, { it.sortOrder }, { it.id })
+                    compareBy(
+                        { ShoppingCategory.sortOrderIndex(it.category, customCategories) },
+                        { it.sortOrder },
+                        { it.id }
+                    )
                 )
             }
             val presentCategories = sorted
-                .map { ShoppingCategory.fromCode(it.category) }
-                .distinct()
-                .sortedBy { it.ordinal }
+                .map { ShoppingCategory.resolve(it.category, customCategories) }
+                .distinctBy { it.code }
+                .sortedBy { ShoppingCategory.sortOrderIndex(it.code, customCategories) }
 
-            val effectiveFilter = if (filter != null && filter in presentCategories) filter else null
+            val effectiveFilter = if (filterCode != null) {
+                presentCategories.firstOrNull { it.code.equals(filterCode, ignoreCase = true) }
+            } else {
+                null
+            }
             val filtered = if (effectiveFilter == null) {
                 sorted
             } else {
-                sorted.filter { ShoppingCategory.fromCode(it.category) == effectiveFilter }
+                sorted.filter {
+                    ShoppingCategory.resolve(it.category, customCategories).code
+                        .equals(effectiveFilter.code, ignoreCase = true)
+                }
             }
 
             ListDetailUiState(
@@ -94,14 +111,23 @@ class ListDetailViewModel(
                 settings = currentSettings
             )
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = ListDetailUiState(isLoading = true)
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ListDetailUiState(isLoading = true)
+        )
 
-    fun selectCategoryFilter(category: ShoppingCategory?) {
-        selectedCategoryFilter.value = if (selectedCategoryFilter.value == category) null else category
+    fun selectCategoryFilter(categoryCode: String?) {
+        selectedCategoryFilterCode.value = if (
+            categoryCode != null &&
+            selectedCategoryFilterCode.value.equals(categoryCode, ignoreCase = true)
+        ) {
+            null
+        } else {
+            categoryCode
+        }
     }
 
     fun toggleGroupByCategory() {
@@ -119,7 +145,8 @@ class ListDetailViewModel(
         rawInput: String,
         overrideQuantity: Double?,
         overrideUnit: String?,
-        overrideCategory: String?
+        overrideCategory: String?,
+        overrideNote: String = ""
     ) {
         viewModelScope.launch {
             repository.addSingleItem(
@@ -127,7 +154,8 @@ class ListDetailViewModel(
                 rawNameInput = rawInput,
                 overrideQuantity = overrideQuantity,
                 overrideUnit = overrideUnit,
-                overrideCategory = overrideCategory
+                overrideCategory = overrideCategory,
+                overrideNote = overrideNote
             )
         }
     }
@@ -151,10 +179,41 @@ class ListDetailViewModel(
         name: String,
         quantity: Double,
         unit: String,
-        category: String
+        category: String,
+        note: String = item.note
     ) {
         viewModelScope.launch {
-            repository.updateItemDetails(item, name, quantity, unit, category)
+            repository.updateItemDetails(item, name, quantity, unit, category, note)
+        }
+    }
+
+    fun stepItemQuantity(item: ShoppingItemEntity, deltaSign: Int) {
+        viewModelScope.launch {
+            repository.stepItemQuantity(item, deltaSign)
+        }
+    }
+
+    fun reorderUncheckedItems(orderedItems: List<ShoppingItemEntity>) {
+        if (orderedItems.isEmpty()) return
+        viewModelScope.launch {
+            val currentOrder = settingsRepository.settings.first().itemSortOrder
+            if (currentOrder != ItemSortOrder.ORIGINAL) {
+                settingsRepository.setItemSortOrder(ItemSortOrder.ORIGINAL)
+            }
+            val checkedIds = uiState.value.checkedItems.map { it.id }
+            repository.reorderListItems(
+                listId = listId,
+                orderedItemIds = orderedItems.map { it.id } + checkedIds
+            )
+        }
+    }
+
+    fun addCustomCategory(label: String, colorIndex: Int, onCreated: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val created = settingsRepository.addCustomCategory(label, colorIndex)
+            if (created != null) {
+                onCreated(created.code)
+            }
         }
     }
 

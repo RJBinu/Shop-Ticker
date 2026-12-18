@@ -19,15 +19,31 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.CategoryInfo
 import com.example.domain.ShoppingCategory
 
 @Composable
 fun CategoryTag(
     category: ShoppingCategory,
     modifier: Modifier = Modifier,
+    isDark: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f,
     onClick: (() -> Unit)? = null
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    CategoryTag(
+        category = category.toInfo(),
+        modifier = modifier,
+        isDark = isDark,
+        onClick = onClick
+    )
+}
+
+@Composable
+fun CategoryTag(
+    category: CategoryInfo,
+    modifier: Modifier = Modifier,
+    isDark: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+    onClick: (() -> Unit)? = null
+) {
     val bgColor = category.containerColor(isDark)
     val fgColor = category.contentColor(isDark)
     val border = BorderStroke(
@@ -59,7 +75,7 @@ fun CategoryTag(
 
 @Composable
 private fun CategoryTagContent(
-    category: ShoppingCategory,
+    category: CategoryInfo,
     fgColor: androidx.compose.ui.graphics.Color
 ) {
     Row(

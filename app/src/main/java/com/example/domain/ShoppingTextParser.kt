@@ -1,11 +1,15 @@
 package com.example.domain
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class ParsedShoppingItem(
     val name: String,
     val quantity: Double,
     val unit: String
 )
 
+@Immutable
 data class ParserOptions(
     val defaultUnit: String = "pcs",
     val defaultQuantity: Double = 1.0,

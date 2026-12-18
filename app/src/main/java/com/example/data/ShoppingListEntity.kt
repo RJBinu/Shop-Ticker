@@ -1,12 +1,15 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+@Immutable
 @Entity(tableName = "shopping_lists")
 data class ShoppingListEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val title: String,
+    val isPinned: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
