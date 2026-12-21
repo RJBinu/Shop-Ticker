@@ -148,6 +148,72 @@ interface ShoppingDao {
     @Query("DELETE FROM notes")
     suspend fun clearAllNotes()
 
+    // Autocomplete history
+    @Query("SELECT * FROM shopping_items ORDER BY createdAt DESC, id DESC")
+    fun observeAllShoppingItems(): Flow<List<ShoppingItemEntity>>
+
+    @Query("SELECT * FROM staple_template_items ORDER BY sortOrder ASC, id ASC")
+    fun observeAllTemplateItems(): Flow<List<StapleTemplateItemEntity>>
+
+    // Staple Templates
+    @Transaction
+    @Query("SELECT * FROM staple_templates ORDER BY updatedAt DESC, id DESC")
+    fun observeAllTemplatesWithItems(): Flow<List<StapleTemplateWithItems>>
+
+    @Transaction
+    @Query("SELECT * FROM staple_templates WHERE id = :templateId")
+    fun observeTemplateWithItems(templateId: Long): Flow<StapleTemplateWithItems?>
+
+    @Transaction
+    @Query("SELECT * FROM staple_templates ORDER BY updatedAt DESC, id DESC")
+    suspend fun getAllTemplatesWithItemsOnce(): List<StapleTemplateWithItems>
+
+    @Transaction
+    @Query("SELECT * FROM staple_templates WHERE id = :templateId")
+    suspend fun getTemplateWithItemsOnce(templateId: Long): StapleTemplateWithItems?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTemplate(template: StapleTemplateEntity): Long
+
+    @Query("UPDATE staple_templates SET title = :title, updatedAt = :updatedAt WHERE id = :templateId")
+    suspend fun updateTemplateTitle(templateId: Long, title: String, updatedAt: Long)
+
+    @Query("UPDATE staple_templates SET updatedAt = :updatedAt WHERE id = :templateId")
+    suspend fun touchTemplateUpdatedAt(templateId: Long, updatedAt: Long)
+
+    @Query("DELETE FROM staple_templates WHERE id = :templateId")
+    suspend fun deleteTemplateById(templateId: Long)
+
+    @Query("DELETE FROM staple_templates")
+    suspend fun deleteAllTemplates()
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM staple_template_items WHERE templateId = :templateId")
+    suspend fun getMaxTemplateSortOrder(templateId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTemplateItem(item: StapleTemplateItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTemplateItems(items: List<StapleTemplateItemEntity>)
+
+    @Update
+    suspend fun updateTemplateItem(item: StapleTemplateItemEntity)
+
+    @Query("DELETE FROM staple_template_items WHERE id = :itemId")
+    suspend fun deleteTemplateItemById(itemId: Long)
+
+    @Transaction
+    suspend fun insertTemplateWithItems(
+        template: StapleTemplateEntity,
+        items: List<StapleTemplateItemEntity>
+    ): Long {
+        val newId = insertTemplate(template)
+        if (items.isNotEmpty()) {
+            insertTemplateItems(items.map { it.copy(id = 0L, templateId = newId) })
+        }
+        return newId
+    }
+
     @Transaction
     suspend fun insertListWithItems(
         list: ShoppingListEntity,
@@ -164,7 +230,8 @@ interface ShoppingDao {
     suspend fun replaceAllFromBackup(
         entries: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>,
         auditEntries: List<AuditRecordEntity>? = null,
-        notes: List<NoteEntity>? = null
+        notes: List<NoteEntity>? = null,
+        templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null
     ) {
         deleteAllLists()
         val insertedAudit = mutableListOf<AuditRecordEntity>()
@@ -203,6 +270,17 @@ interface ShoppingDao {
             clearAllNotes()
             if (notes.isNotEmpty()) {
                 insertNotes(notes.map { it.copy(id = 0L) })
+            }
+        }
+        if (templates != null) {
+            deleteAllTemplates()
+            for ((template, templateItems) in templates) {
+                val insertedTemplateId = insertTemplate(template.copy(id = 0L))
+                if (templateItems.isNotEmpty()) {
+                    insertTemplateItems(
+                        templateItems.map { it.copy(id = 0L, templateId = insertedTemplateId) }
+                    )
+                }
             }
         }
     }

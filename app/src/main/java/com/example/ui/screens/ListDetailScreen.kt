@@ -52,6 +52,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -73,9 +75,11 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -138,9 +142,12 @@ import com.example.R
 import com.example.data.AppSettings
 import com.example.data.CardDensity
 import com.example.data.ShoppingItemEntity
+import com.example.data.StapleTemplateWithItems
 import com.example.data.ThemeMode
 import com.example.domain.CategoryInfo
 import com.example.domain.DayNameFormatter
+import com.example.domain.ItemSuggestion
+import com.example.domain.ItemSuggestionEngine
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingUnit
@@ -150,7 +157,13 @@ import com.example.ui.ListDetailUiState
 import com.example.ui.components.CategoryTag
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.PasteListSheet
+import com.example.ui.components.SaveTemplateNameDialog
+import com.example.ui.components.StapleTemplatesSheet
+import com.example.ui.theme.LiquidGlassBackdrop
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
+import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -158,6 +171,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ListDetailScreen(
     uiState: ListDetailUiState,
+    itemSuggestions: List<ItemSuggestion> = emptyList(),
+    templates: List<StapleTemplateWithItems> = emptyList(),
     onBack: () -> Unit,
     onToggleItem: (ShoppingItemEntity) -> Unit,
     onAddQuickItem: (
@@ -179,6 +194,8 @@ fun ListDetailScreen(
     onDeleteAllChecked: () -> Unit,
     onSelectCategoryFilter: (String?) -> Unit,
     onToggleGroupByCategory: () -> Unit,
+    onSaveAsTemplate: (String?, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
+    onAppendTemplateToList: (Long, (Int) -> Unit) -> Unit = { _, onDone -> onDone(0) },
     onBuildCopyText: () -> String,
     onOpenSettings: () -> Unit
 ) {
@@ -194,12 +211,16 @@ fun ListDetailScreen(
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.BLACK -> true
+        ThemeMode.LIQUID_GLASS -> systemDark
     }
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showPasteMoreSheet by remember { mutableStateOf(false) }
     var showClearTickedConfirm by remember { mutableStateOf(false) }
+    var showTemplatesSheet by remember { mutableStateOf(false) }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
     var showCheckedSection by remember(s.collapseTickedByDefault) {
         mutableStateOf(!s.collapseTickedByDefault)
@@ -265,6 +286,27 @@ fun ListDetailScreen(
         )
     }
 
+    val existingUncheckedNames = remember(uiState.uncheckedItems) {
+        uiState.uncheckedItems.mapTo(HashSet()) { it.name.trim().lowercase() }
+    }
+    val matchingSuggestions = remember(itemSuggestions, quickInput, existingUncheckedNames) {
+        ItemSuggestionEngine.filterSuggestions(
+            allSuggestions = itemSuggestions,
+            rawQuery = quickInput,
+            existingUncheckedNames = existingUncheckedNames,
+            limit = 8
+        )
+    }
+
+    fun resetQuickAddFields() {
+        quickInput = ""
+        quickNote = ""
+        selectedUnitOverride = null
+        selectedCategoryCodeOverride = null
+        manualQtyOverride = 1.0
+        useManualQty = false
+    }
+
     fun submitQuickAdd() {
         val trimmed = quickInput.trim()
         if (trimmed.isEmpty()) return
@@ -275,12 +317,33 @@ fun ListDetailScreen(
             selectedCategoryCodeOverride,
             quickNote.trim()
         )
-        quickInput = ""
-        quickNote = ""
-        selectedUnitOverride = null
-        selectedCategoryCodeOverride = null
-        manualQtyOverride = 1.0
-        useManualQty = false
+        resetQuickAddFields()
+    }
+
+    fun applyQuickSuggestion(suggestion: ItemSuggestion) {
+        if (s.hapticFeedback) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        onAddQuickItem(
+            suggestion.name,
+            suggestion.quantity,
+            suggestion.unit,
+            suggestion.category,
+            suggestion.note
+        )
+        resetQuickAddFields()
+    }
+
+    fun populateQuickSuggestion(suggestion: ItemSuggestion) {
+        if (s.hapticFeedback) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        quickInput = suggestion.name
+        quickNote = suggestion.note
+        manualQtyOverride = suggestion.quantity
+        useManualQty = true
+        selectedUnitOverride = suggestion.unit
+        selectedCategoryCodeOverride = suggestion.category
     }
 
     fun handleDeleteWithUndo(item: ShoppingItemEntity) {
@@ -297,15 +360,20 @@ fun ListDetailScreen(
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+    LiquidGlassBackdrop(isDark = isDark) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (isLiquidGlass) {
+                            LiquidGlassStyle.barColor(isDark)
+                        } else {
+                            MaterialTheme.colorScheme.background
+                        }
+                    ),
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -391,15 +459,6 @@ fun ListDetailScreen(
                         )
                     }
                     IconButton(
-                        onClick = { showPasteMoreSheet = true },
-                        modifier = Modifier.testTag("paste_more_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = "Paste more items"
-                        )
-                    }
-                    IconButton(
                         onClick = {
                             val text = onBuildCopyText()
                             if (text.isNotBlank()) {
@@ -430,6 +489,41 @@ fun ListDetailScreen(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("Paste more items") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.ContentPaste, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showPasteMoreSheet = true
+                                },
+                                modifier = Modifier.testTag("paste_more_button")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add from template") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Bookmarks, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showTemplatesSheet = true
+                                },
+                                modifier = Modifier.testTag("detail_add_from_template")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save as staple template") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null)
+                                },
+                                enabled = uiState.totalCount > 0,
+                                onClick = {
+                                    showMenu = false
+                                    showSaveTemplateDialog = true
+                                },
+                                modifier = Modifier.testTag("detail_save_as_template")
+                            )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Keep screen awake") },
                                 leadingIcon = {
@@ -495,6 +589,7 @@ fun ListDetailScreen(
                                     }
                                 }
                             )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.settings_title)) },
                                 leadingIcon = {
@@ -543,6 +638,10 @@ fun ListDetailScreen(
                     onInputChange = { quickInput = it },
                     note = quickNote,
                     onNoteChange = { quickNote = it.take(160) },
+                    suggestions = matchingSuggestions,
+                    customCategories = s.customCategories,
+                    onApplySuggestion = ::applyQuickSuggestion,
+                    onPopulateSuggestion = ::populateQuickSuggestion,
                     selectedUnit = selectedUnitOverride,
                     onSelectUnit = { unit ->
                         selectedUnitOverride = if (selectedUnitOverride == unit) null else unit
@@ -582,21 +681,27 @@ fun ListDetailScreen(
                 // Progress strip
                 if (uiState.totalCount > 0 && s.showProgressBars) {
                     val allDone = uiState.checkedCount == uiState.totalCount
+                    val progressCornerRadius = s.cardCornerStyle.radiusDp.dp
                     Surface(
-                        color = if (isDark) {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        color = when {
+                            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
+                            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
                         },
-                        border = if (isDark) {
-                            null
-                        } else {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        border = when {
+                            isLiquidGlass -> LiquidGlassStyle.borderStroke(
+                                isDark = isDark,
+                                highlighted = allDone,
+                                accent = if (allDone) MaterialTheme.colorScheme.primary else null
+                            )
+                            isDark -> null
+                            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         },
-                        shape = RoundedCornerShape(s.cardCornerStyle.radiusDp.dp),
+                        shape = RoundedCornerShape(progressCornerRadius),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .liquidGlassSheen(isLiquidGlass, isDark, progressCornerRadius)
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -711,10 +816,40 @@ fun ListDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tap the + button to add items like \"2 kg Tomatoes\" or tap the paste icon above to paste a list.",
+                            text = "Tap + below to add items like \"2 kg Tomatoes\", paste a list, or fill from a staple template.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledTonalButton(
+                                onClick = { showPasteMoreSheet = true },
+                                modifier = Modifier.testTag("empty_detail_paste_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentPaste,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("Paste List", modifier = Modifier.padding(start = 6.dp))
+                            }
+                            if (templates.isNotEmpty()) {
+                                FilledTonalButton(
+                                    onClick = { showTemplatesSheet = true },
+                                    modifier = Modifier.testTag("empty_detail_template_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bookmarks,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text("Staples", modifier = Modifier.padding(start = 6.dp))
+                                }
+                            }
+                        }
                     }
                 } else {
                     val rowSpacing = when (s.cardDensity) {
@@ -1052,6 +1187,7 @@ fun ListDetailScreen(
                 }
             }
         }
+        }
     }
 
     if (showRenameDialog) {
@@ -1102,6 +1238,51 @@ fun ListDetailScreen(
             onConfirm = { rawText, _ ->
                 onAppendVerticalText(rawText)
                 showPasteMoreSheet = false
+            }
+        )
+    }
+
+    if (showSaveTemplateDialog) {
+        SaveTemplateNameDialog(
+            initialName = uiState.listTitle.takeIf { it.isNotBlank() }?.let { "$it Staples" } ?: "Weekly Staples",
+            onDismiss = { showSaveTemplateDialog = false },
+            onConfirm = { templateTitle ->
+                showSaveTemplateDialog = false
+                onSaveAsTemplate(templateTitle) { saved ->
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (saved) {
+                                "Saved \"$templateTitle\" to Staple Templates"
+                            } else {
+                                "Add at least one item before saving a template"
+                            }
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    if (showTemplatesSheet) {
+        StapleTemplatesSheet(
+            templates = templates,
+            customCategories = s.customCategories,
+            itemSuggestions = itemSuggestions,
+            targetListTitle = uiState.listTitle.ifBlank { "this list" },
+            onDismiss = { showTemplatesSheet = false },
+            onUseTemplate = { chosen ->
+                showTemplatesSheet = false
+                onAppendTemplateToList(chosen.template.id) { addedCount ->
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (addedCount > 0) {
+                                "Added $addedCount item${if (addedCount == 1) "" else "s"} from ${chosen.template.title}"
+                            } else {
+                                "All items from ${chosen.template.title} are already on your list"
+                            }
+                        )
+                    }
+                }
             }
         )
     }
@@ -1170,6 +1351,7 @@ private fun ShoppingItemRow(
         }
     )
 
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val itemTone = remember(item.id, item.createdAt, item.sortOrder) {
         SubtlePalette.toneForItem(item.id, item.createdAt, item.sortOrder)
     }
@@ -1183,10 +1365,18 @@ private fun ShoppingItemRow(
         uncheckedBase,
         itemTone,
         isDark,
+        isLiquidGlass,
         settings.subtleItemColors,
         settings.tintIntensity
     ) {
-        if (settings.subtleItemColors) {
+        if (isLiquidGlass) {
+            LiquidGlassStyle.tintedSurfaceColor(
+                tone = itemTone,
+                isDark = isDark,
+                subtleEnabled = settings.subtleItemColors,
+                tintRatio = settings.tintIntensity.ratio
+            )
+        } else if (settings.subtleItemColors) {
             SubtlePalette.blendedSurface(
                 baseSurface = uncheckedBase,
                 tone = itemTone,
@@ -1201,10 +1391,18 @@ private fun ShoppingItemRow(
         checkedBase,
         itemTone,
         isDark,
+        isLiquidGlass,
         settings.subtleItemColors,
         settings.tintIntensity
     ) {
-        if (settings.subtleItemColors) {
+        if (isLiquidGlass) {
+            LiquidGlassStyle.tintedSurfaceColor(
+                tone = itemTone,
+                isDark = isDark,
+                subtleEnabled = settings.subtleItemColors,
+                tintRatio = settings.tintIntensity.ratio * 0.42f
+            ).copy(alpha = if (isDark) 0.46f else 0.44f)
+        } else if (settings.subtleItemColors) {
             SubtlePalette.blendedSurface(
                 baseSurface = checkedBase,
                 tone = itemTone,
@@ -1288,11 +1486,13 @@ private fun ShoppingItemRow(
     ) {
         val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
         val primaryColor = MaterialTheme.colorScheme.primary
+        val rowCornerRadius = settings.cardCornerStyle.radiusDp.dp
         val rowBorder = remember(
             settings.showCardBorders,
             item.isChecked,
             isDragging,
             isDark,
+            isLiquidGlass,
             settings.subtleItemColors,
             itemTone,
             outlineVariantColor,
@@ -1300,6 +1500,10 @@ private fun ShoppingItemRow(
         ) {
             when {
                 isDragging -> BorderStroke(1.5.dp, primaryColor)
+                isLiquidGlass -> LiquidGlassStyle.borderStroke(
+                    isDark = isDark,
+                    accent = if (settings.subtleItemColors && !item.isChecked) itemTone.accent else null
+                )
                 !settings.showCardBorders -> null
                 item.isChecked && isDark -> null
                 item.isChecked -> BorderStroke(1.dp, outlineVariantColor.copy(alpha = 0.7f))
@@ -1322,6 +1526,11 @@ private fun ShoppingItemRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cornerShape)
+                .liquidGlassSheen(
+                    enabled = isLiquidGlass && !item.isChecked,
+                    isDark = isDark,
+                    cornerRadius = rowCornerRadius
+                )
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1608,6 +1817,7 @@ private fun ShoppingItemRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickAddItemBar(
     isDark: Boolean,
@@ -1615,6 +1825,10 @@ private fun QuickAddItemBar(
     onInputChange: (String) -> Unit,
     note: String,
     onNoteChange: (String) -> Unit,
+    suggestions: List<ItemSuggestion>,
+    customCategories: List<com.example.domain.CustomCategory>,
+    onApplySuggestion: (ItemSuggestion) -> Unit,
+    onPopulateSuggestion: (ItemSuggestion) -> Unit,
     selectedUnit: String?,
     onSelectUnit: (String) -> Unit,
     allCategories: List<CategoryInfo>,
@@ -1628,6 +1842,7 @@ private fun QuickAddItemBar(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -1635,21 +1850,22 @@ private fun QuickAddItemBar(
     }
 
     Surface(
-        tonalElevation = if (isDark) 3.dp else 0.dp,
-        shadowElevation = if (isDark) 0.dp else 6.dp,
-        color = if (isDark) {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
+        tonalElevation = if (isDark && !isLiquidGlass) 3.dp else 0.dp,
+        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 6.dp,
+        color = when {
+            isLiquidGlass -> LiquidGlassStyle.dockColor(isDark)
+            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        border = if (isDark) {
-            null
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = when {
+            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark = isDark, highlighted = true)
+            isDark -> null
+            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         },
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 22.dp)
             .imePadding()
             .navigationBarsPadding()
     ) {
@@ -1659,6 +1875,68 @@ private fun QuickAddItemBar(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            AnimatedVisibility(visible = suggestions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Tap to add · Hold to edit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        suggestions.forEach { suggestion ->
+                            val category = remember(suggestion.category, customCategories) {
+                                ShoppingCategory.resolve(suggestion.category, customCategories)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                border = if (isDark) {
+                                    null
+                                } else {
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .combinedClickable(
+                                        onClick = { onApplySuggestion(suggestion) },
+                                        onLongClick = { onPopulateSuggestion(suggestion) },
+                                        onLongClickLabel = "Edit ${suggestion.name} before adding"
+                                    )
+                                    .testTag("quick_add_suggestion_${suggestion.name}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(category.dotColor)
+                                    )
+                                    Text(
+                                        text = "${suggestion.name} · ${formatQuantityWithUnit(suggestion.quantity, suggestion.unit)}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             AnimatedVisibility(
                 visible = input.isNotBlank() ||
                     note.isNotBlank() ||

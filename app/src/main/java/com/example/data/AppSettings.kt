@@ -7,7 +7,8 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
-    BLACK("Black")
+    BLACK("Black"),
+    LIQUID_GLASS("Liquid Glass")
 }
 
 enum class AccentPalette(val label: String) {
@@ -41,6 +42,13 @@ enum class TintIntensity(val label: String, val ratio: Float) {
     SOFT("Soft", 0.35f),
     BALANCED("Balanced", 0.60f),
     VIVID("Vivid", 0.85f)
+}
+
+enum class RefreshRatePreference(val label: String, val targetHz: Float?) {
+    AUTO("Auto (Max)", null),
+    HZ_60("60 Hz", 60f),
+    HZ_90("90 Hz", 90f),
+    HZ_120("120 Hz", 120f)
 }
 
 enum class HomeLayoutMode(val label: String) {
@@ -86,6 +94,7 @@ data class AppSettings(
     val showCardBorders: Boolean = true,
     val showPreviewChips: Boolean = true,
     val showProgressBars: Boolean = true,
+    val refreshRatePreference: RefreshRatePreference = RefreshRatePreference.AUTO,
 
     // Lists & Naming
     val dayFormatStyle: DayFormatStyle = DayFormatStyle.FULL_DAY,

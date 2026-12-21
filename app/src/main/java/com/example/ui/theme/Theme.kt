@@ -13,6 +13,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -229,13 +230,18 @@ fun DayCartTheme(
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.BLACK -> true
+        ThemeMode.LIQUID_GLASS -> systemDark
     }
     val isAmoledBlack = themeMode == ThemeMode.BLACK
+    val isLiquidGlass = themeMode == ThemeMode.LIQUID_GLASS
 
     val context = LocalContext.current
     val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colorScheme = remember(themeMode, useDynamic, accentPalette, darkTheme) {
         val baseScheme = when {
+            isLiquidGlass && !useDynamic && accentPalette == AccentPalette.EMERALD -> {
+                if (darkTheme) LiquidGlassDarkScheme else LiquidGlassLightScheme
+            }
             useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }
@@ -254,6 +260,7 @@ fun DayCartTheme(
                 surfaceVariant = Color(0xFF141414),
                 surfaceBright = Color(0xFF1C1C1C)
             )
+            isLiquidGlass -> baseScheme.applyLiquidGlassSurfaces(darkTheme)
             !darkTheme -> baseScheme.boostLightContrast()
             else -> baseScheme
         }
@@ -276,11 +283,95 @@ fun DayCartTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalLiquidGlassEnabled provides isLiquidGlass) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            content = content
+        )
+    }
+}
+
+private val LiquidGlassLightScheme = lightColorScheme(
+    primary = Color(0xFF0066CC),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD2E8FF),
+    onPrimaryContainer = Color(0xFF001E42),
+    secondary = Color(0xFF127A8C),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFCCEFF7),
+    onSecondaryContainer = Color(0xFF04262E),
+    tertiary = Color(0xFF4F5FD6),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFE0E4FF),
+    onTertiaryContainer = Color(0xFF0C1559),
+    background = Color(0xFFE6F0FA),
+    onBackground = Color(0xFF0B1726),
+    surface = Color(0xFFEAF3FC),
+    onSurface = Color(0xFF0B1726),
+    surfaceVariant = Color(0xFFD8E8F8),
+    onSurfaceVariant = Color(0xFF33475C),
+    outline = Color(0xFF5D7690),
+    outlineVariant = Color(0xFFB5CDE4)
+)
+
+private val LiquidGlassDarkScheme = darkColorScheme(
+    primary = Color(0xFF72C8FF),
+    onPrimary = Color(0xFF002D4F),
+    primaryContainer = Color(0xFF0C4876),
+    onPrimaryContainer = Color(0xFFD4ECFF),
+    secondary = Color(0xFF7EE6E1),
+    onSecondary = Color(0xFF003735),
+    secondaryContainer = Color(0xFF144B57),
+    onSecondaryContainer = Color(0xFFCFF7F5),
+    tertiary = Color(0xFFB0BDFF),
+    onTertiary = Color(0xFF1A2563),
+    tertiaryContainer = Color(0xFF2E3B82),
+    onTertiaryContainer = Color(0xFFE1E6FF),
+    background = Color(0xFF07111F),
+    onBackground = Color(0xFFE8F2FF),
+    surface = Color(0xFF0A1729),
+    onSurface = Color(0xFFE8F2FF),
+    surfaceVariant = Color(0xFF182A42),
+    onSurfaceVariant = Color(0xFFB5CBE3),
+    outline = Color(0xFF6B85A3),
+    outlineVariant = Color(0xFF2B415C)
+)
+
+private fun ColorScheme.applyLiquidGlassSurfaces(darkTheme: Boolean): ColorScheme {
+    return if (darkTheme) {
+        copy(
+            background = Color(0xFF07111F),
+            onBackground = Color(0xFFEAF3FF),
+            surface = Color(0xFF0D1B2E),
+            onSurface = Color(0xFFEAF3FF),
+            onSurfaceVariant = Color(0xFFB6CCE3),
+            surfaceContainerLowest = Color(0xFF091423),
+            surfaceContainerLow = Color(0xFF102035),
+            surfaceContainer = Color(0xFF152841),
+            surfaceContainerHigh = Color(0xFF1C3250),
+            surfaceContainerHighest = Color(0xFF253E61),
+            surfaceVariant = Color(0xFF1B304B),
+            outline = Color(0xFF7593B5),
+            outlineVariant = Color(0xFF334C6B)
+        )
+    } else {
+        copy(
+            background = Color(0xFFE6F0FA),
+            onBackground = Color(0xFF0A1726),
+            surface = Color(0xFFF3F8FE),
+            onSurface = Color(0xFF0A1726),
+            onSurfaceVariant = Color(0xFF32475D),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFF1F7FE),
+            surfaceContainer = Color(0xFFE8F2FC),
+            surfaceContainerHigh = Color(0xFFDEECF9),
+            surfaceContainerHighest = Color(0xFFD2E4F5),
+            surfaceVariant = Color(0xFFDCEBFA),
+            outline = Color(0xFF5D7690),
+            outlineVariant = Color(0xFFB9CFE5)
+        )
+    }
 }
 
 private fun ColorScheme.boostLightContrast(): ColorScheme {

@@ -3,6 +3,8 @@ package com.example.data
 import android.content.Context
 import android.net.Uri
 import com.example.domain.DayNameFormatter
+import com.example.domain.ItemSuggestion
+import com.example.domain.ItemSuggestionEngine
 import com.example.domain.ParsedShoppingItem
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
@@ -16,7 +18,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,9 +38,23 @@ class ShoppingRepository(
     val allLists: Flow<List<ShoppingListWithItems>> = dao.observeAllListsWithItems()
     val allAuditRecords: Flow<List<AuditRecordEntity>> = dao.observeAllAuditRecords()
     val allNotes: Flow<List<NoteEntity>> = dao.observeAllNotes()
+    val allTemplates: Flow<List<StapleTemplateWithItems>> = dao.observeAllTemplatesWithItems()
+    val itemSuggestions: Flow<List<ItemSuggestion>> = combine(
+        dao.observeAllShoppingItems(),
+        dao.observeAllAuditRecords(),
+        dao.observeAllTemplateItems()
+    ) { items, audits, stapleItems ->
+        ItemSuggestionEngine.buildSuggestions(
+            listItems = items,
+            auditRecords = audits,
+            stapleItems = stapleItems
+        )
+    }.flowOn(Dispatchers.Default)
     val backupStatus: StateFlow<BackupStatus> = backupManager.status
 
     fun observeList(listId: Long): Flow<ShoppingListWithItems?> = dao.observeListWithItems(listId)
+    fun observeTemplate(templateId: Long): Flow<StapleTemplateWithItems?> =
+        dao.observeTemplateWithItems(templateId)
 
     suspend fun suggestUniqueDayTitle(timestampMillis: Long = System.currentTimeMillis()): String {
         val currentSettings = settingsRepository.settings.first()
@@ -404,19 +422,219 @@ class ShoppingRepository(
         triggerAutoBackupIfEnabled()
     }
 
+    suspend fun createEmptyTemplate(title: String): Long {
+        val now = System.currentTimeMillis()
+        val cleanTitle = title.trim().ifEmpty { "Weekly Staples" }
+        val newId = dao.insertTemplate(
+            StapleTemplateEntity(
+                title = cleanTitle,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        triggerAutoBackupIfEnabled()
+        return newId
+    }
+
+    suspend fun saveListAsTemplate(listId: Long, customTitle: String? = null): Long? {
+        val sourceItems = dao.getItemsForList(listId)
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        if (sourceItems.isEmpty()) return null
+        val listTitle = dao.getListTitleById(listId).orEmpty()
+        val resolvedTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
+            ?: listTitle.takeIf { it.isNotBlank() }?.let { "$it Staples" }
+            ?: "Weekly Staples"
+        val now = System.currentTimeMillis()
+        val templateItems = sourceItems.mapIndexed { idx, item ->
+            StapleTemplateItemEntity(
+                templateId = 0L,
+                name = item.name,
+                note = item.note,
+                quantity = item.quantity,
+                unit = item.unit,
+                category = item.category,
+                sortOrder = idx
+            )
+        }
+        val newId = dao.insertTemplateWithItems(
+            StapleTemplateEntity(
+                title = resolvedTitle,
+                createdAt = now,
+                updatedAt = now
+            ),
+            templateItems
+        )
+        triggerAutoBackupIfEnabled()
+        return newId
+    }
+
+    suspend fun createListFromTemplate(templateId: Long, customTitle: String? = null): Long? {
+        val templateWithItems = dao.getTemplateWithItemsOnce(templateId) ?: return null
+        val now = System.currentTimeMillis()
+        val resolvedTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
+            ?: suggestUniqueDayTitle(now)
+        val sortedItems = templateWithItems.items
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        val listItems = sortedItems.mapIndexed { idx, item ->
+            ShoppingItemEntity(
+                listId = 0L,
+                name = item.name,
+                note = item.note,
+                quantity = item.quantity,
+                unit = item.unit,
+                category = item.category,
+                isChecked = false,
+                sortOrder = idx,
+                createdAt = now
+            )
+        }
+        val newListId = dao.insertListWithItems(
+            ShoppingListEntity(
+                title = resolvedTitle,
+                createdAt = now,
+                updatedAt = now
+            ),
+            listItems
+        )
+        triggerAutoBackupIfEnabled()
+        return newListId
+    }
+
+    suspend fun appendTemplateToList(templateId: Long, targetListId: Long): Int {
+        val templateWithItems = dao.getTemplateWithItemsOnce(templateId) ?: return 0
+        val existingUncheckedNames = dao.getItemsForList(targetListId)
+            .filter { !it.isChecked }
+            .mapTo(HashSet()) { it.name.trim().lowercase() }
+        val toInsert = templateWithItems.items
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+            .filter { it.name.trim().lowercase() !in existingUncheckedNames }
+        if (toInsert.isEmpty()) return 0
+
+        val now = System.currentTimeMillis()
+        val startOrder = dao.getMaxSortOrder(targetListId) + 1
+        val entities = toInsert.mapIndexed { idx, item ->
+            ShoppingItemEntity(
+                listId = targetListId,
+                name = item.name,
+                note = item.note,
+                quantity = item.quantity,
+                unit = item.unit,
+                category = item.category,
+                isChecked = false,
+                sortOrder = startOrder + idx,
+                createdAt = now
+            )
+        }
+        dao.insertItems(entities)
+        dao.touchListUpdatedAt(targetListId, now)
+        triggerAutoBackupIfEnabled()
+        return entities.size
+    }
+
+    suspend fun renameTemplate(templateId: Long, newTitle: String) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty()) return
+        dao.updateTemplateTitle(templateId, trimmed, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun deleteTemplate(templateId: Long) {
+        dao.deleteTemplateById(templateId)
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun addTemplateItem(
+        templateId: Long,
+        rawNameInput: String,
+        overrideQuantity: Double? = null,
+        overrideUnit: String? = null,
+        overrideCategory: String? = null,
+        overrideNote: String = ""
+    ) {
+        val currentSettings = settingsRepository.settings.first()
+        val parserOptions = ParserOptions(
+            defaultUnit = currentSettings.defaultUnit,
+            defaultQuantity = currentSettings.defaultQuantity,
+            trailingNumberAsQuantity = currentSettings.trailingNumberAsQuantity,
+            stripBulletsAndNumbers = currentSettings.stripBulletsAndNumbers
+        )
+        val parsed = ShoppingTextParser.parseSingleLine(rawNameInput, parserOptions) ?: return
+        val finalQty = overrideQuantity?.takeIf { it > 0.0 } ?: parsed.quantity
+        val finalUnit = overrideUnit?.trim()?.takeIf { it.isNotEmpty() } ?: parsed.unit
+        val finalCategory = overrideCategory?.takeIf { it.isNotBlank() }?.let {
+            ShoppingCategory.sanitizeCode(it, currentSettings.customCategories)
+        } ?: if (currentSettings.autoInferCategory) {
+            ShoppingCategory.inferFromName(parsed.name).code
+        } else {
+            ShoppingCategory.OTHER.code
+        }
+        val nextOrder = dao.getMaxTemplateSortOrder(templateId) + 1
+        dao.insertTemplateItem(
+            StapleTemplateItemEntity(
+                templateId = templateId,
+                name = parsed.name,
+                note = overrideNote.trim(),
+                quantity = finalQty,
+                unit = finalUnit,
+                category = finalCategory,
+                sortOrder = nextOrder
+            )
+        )
+        dao.touchTemplateUpdatedAt(templateId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun updateTemplateItemDetails(
+        item: StapleTemplateItemEntity,
+        name: String,
+        quantity: Double,
+        unit: String,
+        category: String,
+        note: String
+    ) {
+        val customCategories = settingsRepository.settings.first().customCategories
+        val cleanName = name.trim().ifEmpty { item.name }
+        val safeQty = if (quantity > 0.0) quantity else item.quantity
+        val cleanUnit = unit.trim().ifEmpty { "pcs" }
+        val cleanCategory = ShoppingCategory.sanitizeCode(category, customCategories)
+        dao.updateTemplateItem(
+            item.copy(
+                name = cleanName,
+                note = note.trim(),
+                quantity = safeQty,
+                unit = cleanUnit,
+                category = cleanCategory
+            )
+        )
+        dao.touchTemplateUpdatedAt(item.templateId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun deleteTemplateItem(itemId: Long, templateId: Long) {
+        dao.deleteTemplateItemById(itemId)
+        dao.touchTemplateUpdatedAt(templateId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
     suspend fun exportBackupToUri(uri: Uri): Result<Int> {
         val all = dao.getAllListsWithItemsOnce()
         val audits = dao.getAllAuditRecordsOnce()
         val notes = dao.getAllNotesOnce()
+        val templates = dao.getAllTemplatesWithItemsOnce()
         val customCategories = settingsRepository.settings.first().customCategories
-        return backupManager.exportToUri(uri, all, audits, notes, customCategories)
+        return backupManager.exportToUri(uri, all, audits, notes, customCategories, templates)
     }
 
     suspend fun importBackupFromUri(uri: Uri): Result<Int> {
         val parsed = backupManager.importBundleFromUri(uri)
         return parsed.map { bundle ->
             settingsRepository.mergeCustomCategories(bundle.customCategories)
-            dao.replaceAllFromBackup(bundle.lists, bundle.auditRecords, bundle.notes)
+            dao.replaceAllFromBackup(
+                entries = bundle.lists,
+                auditEntries = bundle.auditRecords,
+                notes = bundle.notes,
+                templates = bundle.templates
+            )
             triggerAutoBackupIfEnabled()
             bundle.lists.size
         }
@@ -427,7 +645,12 @@ class ShoppingRepository(
         val bundle = backupManager.readAutoBackupBundleIfAvailable(customFolderUri = folderUri)
             ?: return Result.failure(IllegalStateException("No automatic local backup found yet"))
         settingsRepository.mergeCustomCategories(bundle.customCategories)
-        dao.replaceAllFromBackup(bundle.lists, bundle.auditRecords, bundle.notes)
+        dao.replaceAllFromBackup(
+            entries = bundle.lists,
+            auditEntries = bundle.auditRecords,
+            notes = bundle.notes,
+            templates = bundle.templates
+        )
         triggerAutoBackupIfEnabled()
         return Result.success(bundle.lists.size)
     }
@@ -439,11 +662,13 @@ class ShoppingRepository(
             val all = dao.getAllListsWithItemsOnce()
             val audits = dao.getAllAuditRecordsOnce()
             val notes = dao.getAllNotesOnce()
+            val templates = dao.getAllTemplatesWithItemsOnce()
             backupManager.writeAutoBackup(
                 lists = all,
                 auditRecords = audits,
                 notes = notes,
                 customCategories = currentSettings.customCategories,
+                templates = templates,
                 customFolderUri = currentSettings.autoBackupFolderUri
             )
         }
@@ -457,10 +682,12 @@ class ShoppingRepository(
             val all = dao.getAllListsWithItemsOnce()
             val audits = dao.getAllAuditRecordsOnce()
             val notes = dao.getAllNotesOnce()
+            val templates = dao.getAllTemplatesWithItemsOnce()
             if (
                 all.isEmpty() &&
                 audits.isEmpty() &&
                 notes.isEmpty() &&
+                templates.isEmpty() &&
                 backupManager.status.value.lastBackupTimestamp == null
             ) {
                 return
@@ -470,6 +697,7 @@ class ShoppingRepository(
                 auditRecords = audits,
                 notes = notes,
                 customCategories = currentSettings.customCategories,
+                templates = templates,
                 customFolderUri = currentSettings.autoBackupFolderUri
             )
         }

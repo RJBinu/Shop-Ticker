@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ShoppingRepository
 import com.example.domain.DayNameFormatter
+import com.example.ui.theme.LiquidGlassBackdrop
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,14 +109,22 @@ fun NoteEditorScreen(
         saveAndExit()
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+
+    LiquidGlassBackdrop(isDark = isDark) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (isLiquidGlass) {
+                            LiquidGlassStyle.barColor(isDark)
+                        } else {
+                            MaterialTheme.colorScheme.background
+                        }
+                    ),
                 navigationIcon = {
                     IconButton(
                         onClick = { saveAndExit() },
@@ -173,10 +184,17 @@ fun NoteEditorScreen(
                     .widthIn(max = 720.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 val fieldColors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = if (isDark) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest,
-                    unfocusedContainerColor = if (isDark) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest
+                    focusedContainerColor = when {
+                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
+                        isDark -> Color.Transparent
+                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+                    unfocusedContainerColor = when {
+                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
+                        isDark -> Color.Transparent
+                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    }
                 )
                 // Creation Date & Time badge (always stamped from time of creation)
                 Surface(
@@ -258,6 +276,7 @@ fun NoteEditorScreen(
                 }
             }
         }
+    }
     }
 
     if (showDeleteConfirm) {

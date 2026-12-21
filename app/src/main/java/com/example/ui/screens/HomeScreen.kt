@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -8,13 +9,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +49,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
@@ -51,17 +59,20 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -73,6 +84,7 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -95,6 +107,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -116,11 +129,14 @@ import com.example.data.HomeLayoutMode
 import com.example.data.NoteEntity
 import com.example.data.ShoppingItemEntity
 import com.example.data.ShoppingListWithItems
+import com.example.data.StapleTemplateItemEntity
+import com.example.data.StapleTemplateWithItems
 import com.example.data.ThemeMode
 import com.example.domain.AuditPeriod
 import com.example.domain.AuditSortField
 import com.example.domain.AuditViewMode
 import com.example.domain.DayNameFormatter
+import com.example.domain.ItemSuggestion
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
 import com.example.domain.formatQuantityWithUnit
@@ -129,7 +145,13 @@ import com.example.ui.components.BackupSheet
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.PasteListSheet
+import com.example.ui.components.SaveTemplateNameDialog
+import com.example.ui.components.StapleTemplatesSheet
+import com.example.ui.theme.LiquidGlassBackdrop
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
+import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.launch
 
 enum class HomeTab {
@@ -153,11 +175,21 @@ fun HomeScreen(
     notes: List<NoteEntity>,
     totalNotesCount: Int,
     notesSearchQuery: String,
+    templates: List<StapleTemplateWithItems> = emptyList(),
+    itemSuggestions: List<ItemSuggestion> = emptyList(),
     onClearPendingSharedText: () -> Unit,
     onRefreshSuggestedTitle: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCreateFromText: (rawText: String, title: String?) -> Unit,
     onCreateEmptyList: () -> Unit,
+    onCreateListFromTemplate: (Long) -> Unit = {},
+    onSaveListAsTemplate: (Long, String?) -> Unit = { _, _ -> },
+    onCreateEmptyTemplate: (String, (Long) -> Unit) -> Unit = { _, _ -> },
+    onRenameTemplate: (Long, String) -> Unit = { _, _ -> },
+    onDeleteTemplate: (Long) -> Unit = {},
+    onAddTemplateItem: (Long, String, Double?, String?, String?, String) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateTemplateItemDetails: (StapleTemplateItemEntity, String, Double, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onDeleteTemplateItem: (Long, Long) -> Unit = { _, _ -> },
     onOpenList: (Long) -> Unit,
     onRenameList: (Long, String) -> Unit,
     onToggleListPinned: (Long, Boolean) -> Unit,
@@ -192,19 +224,28 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
 
     var activeTab by rememberSaveable { mutableStateOf(HomeTab.LISTS) }
+    var fabMenuExpanded by remember { mutableStateOf(false) }
     var showPasteSheet by remember { mutableStateOf(false) }
     var pasteInitialText by remember { mutableStateOf("") }
     var showBackupSheet by remember { mutableStateOf(false) }
+    var showTemplatesSheet by remember { mutableStateOf(false) }
     var showClearAuditDialog by remember { mutableStateOf(false) }
     var renamingTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
+    var savingTemplateTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
+
+    BackHandler(enabled = fabMenuExpanded && activeTab == HomeTab.LISTS) {
+        fabMenuExpanded = false
+    }
 
     val systemDark = isSystemInDarkTheme()
     val isDark = when (settings.themeMode) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.BLACK -> true
+        ThemeMode.LIQUID_GLASS -> systemDark
     }
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     val parserOptions = remember(
         settings.defaultUnit,
@@ -245,15 +286,20 @@ fun HomeScreen(
         )
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+    LiquidGlassBackdrop(isDark = isDark) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (isLiquidGlass) {
+                            LiquidGlassStyle.barColor(isDark)
+                        } else {
+                            MaterialTheme.colorScheme.background
+                        }
+                    ),
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -419,35 +465,67 @@ fun HomeScreen(
         floatingActionButton = {
             when (activeTab) {
                 HomeTab.LISTS -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    val fabIconRotation by animateFloatAsState(
+                        targetValue = if (fabMenuExpanded) 45f else 0f,
+                        animationSpec = tween(180),
+                        label = "home_fab_rotation"
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        FloatingActionButton(
-                            onClick = onCreateEmptyList,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.testTag("new_empty_list_button")
+                        AnimatedVisibility(
+                            visible = fabMenuExpanded,
+                            enter = fadeIn(tween(150)) + slideInVertically(initialOffsetY = { it / 2 }) + scaleIn(initialScale = 0.9f),
+                            exit = fadeOut(tween(120)) + slideOutVertically(targetOffsetY = { it / 2 }) + scaleOut(targetScale = 0.9f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.new_empty_list_cta)
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SpeedDialFabOption(
+                                    label = stringResource(R.string.new_empty_list_cta),
+                                    icon = Icons.Rounded.NoteAdd,
+                                    testTag = "new_empty_list_button",
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        onCreateEmptyList()
+                                    }
+                                )
+                                SpeedDialFabOption(
+                                    label = "From Staple Template",
+                                    icon = Icons.Rounded.Bookmarks,
+                                    testTag = "fab_from_template",
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        showTemplatesSheet = true
+                                    }
+                                )
+                                SpeedDialFabOption(
+                                    label = stringResource(R.string.paste_list_cta),
+                                    icon = Icons.Rounded.ContentPaste,
+                                    testTag = "fab_paste_list",
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        onRefreshSuggestedTitle()
+                                        pasteInitialText = ""
+                                        showPasteSheet = true
+                                    }
+                                )
+                            }
                         }
 
                         FloatingActionButton(
-                            onClick = {
-                                onRefreshSuggestedTitle()
-                                pasteInitialText = ""
-                                showPasteSheet = true
-                            },
+                            onClick = { fabMenuExpanded = !fabMenuExpanded },
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.testTag("fab_paste_list")
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.testTag("fab_create_menu")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = stringResource(R.string.paste_list_cta)
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = if (fabMenuExpanded) "Close create options" else "Create shopping list",
+                                modifier = Modifier.rotate(fabIconRotation)
                             )
                         }
                     }
@@ -460,6 +538,7 @@ fun HomeScreen(
                         onClick = { onOpenNote(0L) },
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.testTag("fab_add_note")
                     ) {
                         Icon(
@@ -471,33 +550,28 @@ fun HomeScreen(
             }
         },
         bottomBar = {
-            Surface(
-                color = if (isDark) {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                },
-                tonalElevation = if (isDark) 3.dp else 0.dp,
-                shadowElevation = if (isDark) 0.dp else 4.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(
-                            alpha = if (isDark) 0.35f else 0.9f
-                        )
-                    )
-                    Box(
+            if (isLiquidGlass) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(30.dp),
+                        color = LiquidGlassStyle.dockColor(isDark),
+                        border = LiquidGlassStyle.borderStroke(isDark = isDark, highlighted = true),
+                        shadowElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .windowInsetsPadding(NavigationBarDefaults.windowInsets),
-                        contentAlignment = Alignment.Center
+                            .widthIn(max = 540.dp)
+                            .liquidGlassSheen(enabled = true, isDark = isDark, cornerRadius = 30.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 560.dp)
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -552,6 +626,89 @@ fun HomeScreen(
                         }
                     }
                 }
+            } else {
+                Surface(
+                    color = if (isDark) {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+                    tonalElevation = if (isDark) 3.dp else 0.dp,
+                    shadowElevation = if (isDark) 0.dp else 4.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(
+                                alpha = if (isDark) 0.35f else 0.9f
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(NavigationBarDefaults.windowInsets),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 560.dp)
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BottomNavPillItem(
+                                    selected = activeTab == HomeTab.LISTS,
+                                    label = stringResource(R.string.tab_lists),
+                                    isDark = isDark,
+                                    onClick = { activeTab = HomeTab.LISTS },
+                                    testTag = "tab_lists",
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (activeTab == HomeTab.LISTS) {
+                                                Icons.Rounded.ShoppingCart
+                                            } else {
+                                                Icons.Outlined.ShoppingCart
+                                            },
+                                            contentDescription = stringResource(R.string.tab_lists),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                )
+
+                                BottomNavPillItem(
+                                    selected = activeTab == HomeTab.AUDIT,
+                                    label = stringResource(R.string.tab_audit),
+                                    isDark = isDark,
+                                    onClick = { activeTab = HomeTab.AUDIT },
+                                    testTag = "tab_audit",
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ReceiptLong,
+                                            contentDescription = stringResource(R.string.tab_audit),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                )
+
+                                BottomNavPillItem(
+                                    selected = activeTab == HomeTab.NOTES,
+                                    label = stringResource(R.string.tab_notes),
+                                    isDark = isDark,
+                                    onClick = { activeTab = HomeTab.NOTES },
+                                    testTag = "tab_notes",
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_clipboard_pen),
+                                            contentDescription = stringResource(R.string.tab_notes),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     ) { innerPadding ->
@@ -577,6 +734,13 @@ fun HomeScreen(
                     ) {
                         if (totalListCount == 0 && lists.isEmpty()) {
                             EmptyListsState(
+                                templateCount = templates.size,
+                                onPasteList = {
+                                    onRefreshSuggestedTitle()
+                                    pasteInitialText = ""
+                                    showPasteSheet = true
+                                },
+                                onOpenTemplates = { showTemplatesSheet = true },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(24.dp)
@@ -605,15 +769,15 @@ fun HomeScreen(
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = if (isDark) {
-                                        Color.Transparent
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerLowest
+                                    focusedContainerColor = when {
+                                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
+                                        isDark -> Color.Transparent
+                                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
                                     },
-                                    unfocusedContainerColor = if (isDark) {
-                                        Color.Transparent
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerLowest
+                                    unfocusedContainerColor = when {
+                                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
+                                        isDark -> Color.Transparent
+                                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
                                     }
                                 ),
                                 modifier = Modifier
@@ -658,16 +822,80 @@ fun HomeScreen(
                                 }
                             } else {
                                 val headerLabel = if (searchQuery.isNotBlank()) {
-                                    "Matching Lists (${lists.size})"
+                                    "Matching Lists"
                                 } else {
-                                    "Saved Lists (${lists.size})"
+                                    "Saved Lists"
                                 }
-                                Text(
-                                    text = headerLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = headerLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isLiquidGlass) {
+                                                LiquidGlassStyle.surfaceColor(isDark)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHighest
+                                            },
+                                            border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null
+                                        ) {
+                                            Text(
+                                                text = "${lists.size}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isLiquidGlass) {
+                                            LiquidGlassStyle.surfaceColor(isDark, elevated = true)
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        },
+                                        border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { showTemplatesSheet = true }
+                                            .testTag("home_open_templates_chip")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Bookmarks,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = if (templates.isNotEmpty()) {
+                                                    "Staples (${templates.size})"
+                                                } else {
+                                                    "Staples"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
+                                }
 
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(columnCount),
@@ -695,6 +923,7 @@ fun HomeScreen(
                                             isDark = isDark,
                                             onClick = { onOpenList(listWithItems.list.id) },
                                             onRename = { renamingTarget = listWithItems },
+                                            onSaveAsTemplate = { savingTemplateTarget = listWithItems },
                                             onTogglePinned = {
                                                 onToggleListPinned(
                                                     listWithItems.list.id,
@@ -720,6 +949,19 @@ fun HomeScreen(
                                 }
                             }
                         }
+                    }
+
+                    if (fabMenuExpanded) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.24f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { fabMenuExpanded = false }
+                                )
+                        )
                     }
                 }
             }
@@ -771,6 +1013,7 @@ fun HomeScreen(
                         .padding(innerPadding)
                 )
             }
+        }
         }
     }
 
@@ -840,6 +1083,40 @@ fun HomeScreen(
         )
     }
 
+    if (showTemplatesSheet) {
+        StapleTemplatesSheet(
+            templates = templates,
+            customCategories = settings.customCategories,
+            itemSuggestions = itemSuggestions,
+            targetListTitle = null,
+            onDismiss = { showTemplatesSheet = false },
+            onUseTemplate = { template ->
+                showTemplatesSheet = false
+                onCreateListFromTemplate(template.template.id)
+            },
+            onCreateTemplate = onCreateEmptyTemplate,
+            onRenameTemplate = onRenameTemplate,
+            onDeleteTemplate = { template ->
+                onDeleteTemplate(template.template.id)
+            },
+            onAddTemplateItem = onAddTemplateItem,
+            onUpdateTemplateItem = onUpdateTemplateItemDetails,
+            onDeleteTemplateItem = onDeleteTemplateItem,
+            onAddCustomCategory = onAddCustomCategory
+        )
+    }
+
+    savingTemplateTarget?.let { target ->
+        SaveTemplateNameDialog(
+            initialName = target.list.title.takeIf { it.isNotBlank() }?.let { "$it Staples" } ?: "Weekly Staples",
+            onDismiss = { savingTemplateTarget = null },
+            onConfirm = { templateTitle ->
+                onSaveListAsTemplate(target.list.id, templateTitle)
+                savingTemplateTarget = null
+            }
+        )
+    }
+
     if (showClearAuditDialog) {
         MathConfirmWarningDialog(
             title = "Clear shopping audit history?",
@@ -855,6 +1132,51 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun SpeedDialFabOption(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+    val isDark = isSystemInDarkTheme()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (isLiquidGlass) {
+                LiquidGlassStyle.dockColor(isDark)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+            shadowElevation = if (isLiquidGlass) 0.dp else 2.dp
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
+        SmallFloatingActionButton(
+            onClick = onClick,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.testTag(testTag)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ShoppingListCard(
@@ -864,12 +1186,14 @@ private fun ShoppingListCard(
     isDark: Boolean,
     onClick: () -> Unit,
     onRename: () -> Unit,
+    onSaveAsTemplate: () -> Unit,
     onTogglePinned: () -> Unit,
     onEditItem: (ShoppingItemEntity) -> Unit,
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     val checkedCount = remember(item.items) { item.checkedCount }
     val progressTarget = if (item.totalCount == 0) 0f else {
@@ -889,8 +1213,22 @@ private fun ShoppingListCard(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val cardBg = remember(baseCardSurface, listTone, isDark, settings.subtleListColors, settings.tintIntensity) {
-        if (settings.subtleListColors) {
+    val cardBg = remember(
+        baseCardSurface,
+        listTone,
+        isDark,
+        isLiquidGlass,
+        settings.subtleListColors,
+        settings.tintIntensity
+    ) {
+        if (isLiquidGlass) {
+            LiquidGlassStyle.tintedSurfaceColor(
+                tone = listTone,
+                isDark = isDark,
+                subtleEnabled = settings.subtleListColors,
+                tintRatio = settings.tintIntensity.ratio
+            )
+        } else if (settings.subtleListColors) {
             SubtlePalette.blendedSurface(
                 baseSurface = baseCardSurface,
                 tone = listTone,
@@ -909,10 +1247,22 @@ private fun ShoppingListCard(
         item.list.isPinned,
         listTone,
         isDark,
+        isLiquidGlass,
         outlineVariantColor,
         primaryColor
     ) {
         when {
+            isLiquidGlass -> LiquidGlassStyle.borderStroke(
+                isDark = isDark,
+                highlighted = item.list.isPinned,
+                accent = if (item.list.isPinned) {
+                    primaryColor
+                } else if (settings.subtleListColors) {
+                    listTone.accent
+                } else {
+                    null
+                }
+            )
             item.list.isPinned -> BorderStroke(1.5.dp, primaryColor.copy(alpha = if (isDark) 0.55f else 0.7f))
             settings.showCardBorders -> {
                 val borderColor = if (settings.subtleListColors) {
@@ -935,8 +1285,9 @@ private fun ShoppingListCard(
     val createdSubtitle = remember(item.list.createdAt) {
         DayNameFormatter.formatDateTimeSubtitle(item.list.createdAt)
     }
+    val cardCornerRadius = settings.cardCornerStyle.radiusDp.dp
     val cardShape = remember(settings.cardCornerStyle) {
-        RoundedCornerShape(settings.cardCornerStyle.radiusDp.dp)
+        RoundedCornerShape(cardCornerRadius)
     }
     Card(
         shape = cardShape,
@@ -948,6 +1299,11 @@ private fun ShoppingListCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
+            .liquidGlassSheen(
+                enabled = isLiquidGlass,
+                isDark = isDark,
+                cornerRadius = cardCornerRadius
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -1102,6 +1458,19 @@ private fun ShoppingListCard(
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("Save as staple template") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null)
+                                },
+                                enabled = item.totalCount > 0,
+                                onClick = {
+                                    menuExpanded = false
+                                    onSaveAsTemplate()
+                                },
+                                modifier = Modifier.testTag("save_template_menu_${item.list.id}")
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
                                 text = { Text("Delete list") },
                                 leadingIcon = {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
@@ -1160,7 +1529,14 @@ private fun ShoppingListCard(
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerLowest
                             }
-                            val chipBg = if (settings.subtleItemColors) {
+                            val chipBg = if (isLiquidGlass) {
+                                LiquidGlassStyle.tintedSurfaceColor(
+                                    tone = entryTone,
+                                    isDark = isDark,
+                                    subtleEnabled = settings.subtleItemColors,
+                                    tintRatio = settings.tintIntensity.ratio * 0.85f
+                                )
+                            } else if (settings.subtleItemColors) {
                                 SubtlePalette.blendedSurface(
                                     baseSurface = chipBase,
                                     tone = entryTone,
@@ -1170,10 +1546,13 @@ private fun ShoppingListCard(
                             } else {
                                 chipBase
                             }
-                            val chipBorder = if (isDark) {
-                                null
-                            } else {
-                                BorderStroke(
+                            val chipBorder = when {
+                                isLiquidGlass -> LiquidGlassStyle.borderStroke(
+                                    isDark = isDark,
+                                    accent = if (settings.subtleItemColors) entryTone.accent else null
+                                )
+                                isDark -> null
+                                else -> BorderStroke(
                                     1.dp,
                                     if (settings.subtleItemColors) {
                                         entryTone.accent.copy(alpha = 0.40f)
@@ -1253,6 +1632,9 @@ private fun ShoppingListCard(
 
 @Composable
 private fun EmptyListsState(
+    templateCount: Int,
+    onPasteList: () -> Unit,
+    onOpenTemplates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1282,6 +1664,37 @@ private fun EmptyListsState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(max = 320.dp)
         )
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = onPasteList,
+                modifier = Modifier.testTag("empty_home_paste_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentPaste,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text("Paste List", modifier = Modifier.padding(start = 6.dp))
+            }
+            FilledTonalButton(
+                onClick = onOpenTemplates,
+                modifier = Modifier.testTag("empty_home_templates_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bookmarks,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (templateCount > 0) "Staples ($templateCount)" else "Staples",
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+        }
     }
 }
 

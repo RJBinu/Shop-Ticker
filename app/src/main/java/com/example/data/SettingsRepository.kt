@@ -34,6 +34,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_CARD_BORDERS = booleanPreferencesKey("show_card_borders")
         val SHOW_PREVIEW_CHIPS = booleanPreferencesKey("show_preview_chips")
         val SHOW_PROGRESS_BARS = booleanPreferencesKey("show_progress_bars")
+        val REFRESH_RATE_PREFERENCE = stringPreferencesKey("refresh_rate_preference")
 
         val DAY_FORMAT_STYLE = stringPreferencesKey("day_format_style")
         val LIST_NAME_PREFIX = stringPreferencesKey("list_name_prefix")
@@ -83,6 +84,10 @@ class SettingsRepository(private val context: Context) {
             showCardBorders = prefs[Keys.SHOW_CARD_BORDERS] ?: true,
             showPreviewChips = prefs[Keys.SHOW_PREVIEW_CHIPS] ?: true,
             showProgressBars = prefs[Keys.SHOW_PROGRESS_BARS] ?: true,
+            refreshRatePreference = parseEnum(
+                prefs[Keys.REFRESH_RATE_PREFERENCE],
+                RefreshRatePreference.AUTO
+            ),
 
             dayFormatStyle = parseEnum(prefs[Keys.DAY_FORMAT_STYLE], DayFormatStyle.FULL_DAY),
             listNamePrefix = prefs[Keys.LIST_NAME_PREFIX] ?: "",
@@ -131,6 +136,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setShowCardBorders(value: Boolean) = update { it[Keys.SHOW_CARD_BORDERS] = value }
     suspend fun setShowPreviewChips(value: Boolean) = update { it[Keys.SHOW_PREVIEW_CHIPS] = value }
     suspend fun setShowProgressBars(value: Boolean) = update { it[Keys.SHOW_PROGRESS_BARS] = value }
+    suspend fun setRefreshRatePreference(value: RefreshRatePreference) = update {
+        it[Keys.REFRESH_RATE_PREFERENCE] = value.name
+    }
 
     suspend fun setDayFormatStyle(value: DayFormatStyle) = update { it[Keys.DAY_FORMAT_STYLE] = value.name }
     suspend fun setListNamePrefix(value: String) = update { it[Keys.LIST_NAME_PREFIX] = value.take(24) }

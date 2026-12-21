@@ -11,6 +11,9 @@ import com.example.data.SettingsRepository
 import com.example.data.ShoppingItemEntity
 import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
+import com.example.data.StapleTemplateItemEntity
+import com.example.data.StapleTemplateWithItems
+import com.example.domain.ItemSuggestion
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingTextParser
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +93,20 @@ class HomeViewModel(
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
     }
+
+    val templates: StateFlow<List<StapleTemplateWithItems>> = repository.allTemplates
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val itemSuggestions: StateFlow<List<ItemSuggestion>> = repository.itemSuggestions
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     val backupStatus: StateFlow<BackupStatus> = repository.backupStatus
 
@@ -181,6 +198,87 @@ class HomeViewModel(
             if (created != null) {
                 onCreated(created.code)
             }
+        }
+    }
+
+    fun createListFromTemplate(templateId: Long, onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val newId = repository.createListFromTemplate(templateId)
+            if (newId != null) {
+                onCreated(newId)
+            } else {
+                _statusMessage.value = "Template is no longer available"
+            }
+        }
+    }
+
+    fun saveListAsTemplate(listId: Long, customTitle: String?) {
+        viewModelScope.launch {
+            val savedId = repository.saveListAsTemplate(listId, customTitle)
+            _statusMessage.value = if (savedId != null) {
+                "Saved as staple template"
+            } else {
+                "Add at least one item before saving a template"
+            }
+        }
+    }
+
+    fun createEmptyTemplate(title: String, onCreated: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            val id = repository.createEmptyTemplate(title)
+            onCreated(id)
+        }
+    }
+
+    fun renameTemplate(templateId: Long, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameTemplate(templateId, newTitle)
+        }
+    }
+
+    fun deleteTemplate(templateId: Long) {
+        viewModelScope.launch {
+            repository.deleteTemplate(templateId)
+            _statusMessage.value = "Deleted staple template"
+        }
+    }
+
+    fun addTemplateItem(
+        templateId: Long,
+        rawInput: String,
+        overrideQuantity: Double? = null,
+        overrideUnit: String? = null,
+        overrideCategory: String? = null,
+        overrideNote: String = ""
+    ) {
+        viewModelScope.launch {
+            repository.addTemplateItem(
+                templateId = templateId,
+                rawNameInput = rawInput,
+                overrideQuantity = overrideQuantity,
+                overrideUnit = overrideUnit,
+                overrideCategory = overrideCategory,
+                overrideNote = overrideNote
+            )
+        }
+    }
+
+    fun updateTemplateItemDetails(
+        item: StapleTemplateItemEntity,
+        name: String,
+        quantity: Double,
+        unit: String,
+        category: String,
+        note: String
+    ) {
+        viewModelScope.launch {
+            repository.updateTemplateItemDetails(item, name, quantity, unit, category, note)
+        }
+    }
+
+    fun deleteTemplateItem(itemId: Long, templateId: Long) {
+        viewModelScope.launch {
+            repository.deleteTemplateItem(itemId, templateId)
         }
     }
 

@@ -12,9 +12,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ShoppingListEntity::class,
         ShoppingItemEntity::class,
         AuditRecordEntity::class,
-        NoteEntity::class
+        NoteEntity::class,
+        StapleTemplateEntity::class,
+        StapleTemplateItemEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -111,6 +113,42 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS staple_templates (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_staple_templates_updatedAt ON staple_templates (updatedAt)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS staple_template_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        templateId INTEGER NOT NULL,
+                        name TEXT NOT NULL,
+                        note TEXT NOT NULL DEFAULT '',
+                        quantity REAL NOT NULL,
+                        unit TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        FOREIGN KEY(templateId) REFERENCES staple_templates(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_staple_template_items_templateId ON staple_template_items (templateId)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -118,7 +156,13 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "daycart_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

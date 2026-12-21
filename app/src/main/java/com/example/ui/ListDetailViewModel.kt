@@ -10,7 +10,9 @@ import com.example.data.SettingsRepository
 import com.example.data.ShoppingItemEntity
 import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
+import com.example.data.StapleTemplateWithItems
 import com.example.domain.CategoryInfo
+import com.example.domain.ItemSuggestion
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingTextParser
@@ -117,6 +119,20 @@ class ListDetailViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = ListDetailUiState(isLoading = true)
+        )
+
+    val itemSuggestions: StateFlow<List<ItemSuggestion>> = repository.itemSuggestions
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val templates: StateFlow<List<StapleTemplateWithItems>> = repository.allTemplates
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
         )
 
     fun selectCategoryFilter(categoryCode: String?) {
@@ -244,6 +260,20 @@ class ListDetailViewModel(
     fun deleteAllChecked() {
         viewModelScope.launch {
             repository.deleteCheckedItems(listId)
+        }
+    }
+
+    fun saveCurrentListAsTemplate(customTitle: String?, onComplete: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val savedId = repository.saveListAsTemplate(listId, customTitle)
+            onComplete(savedId != null)
+        }
+    }
+
+    fun appendTemplateToList(templateId: Long, onComplete: (Int) -> Unit) {
+        viewModelScope.launch {
+            val addedCount = repository.appendTemplateToList(templateId, listId)
+            onComplete(addedCount)
         }
     }
 

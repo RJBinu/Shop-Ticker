@@ -2,10 +2,7 @@ package com.example
 
 import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.hardware.display.DisplayManager
-import android.os.Build
 import android.os.Bundle
-import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +36,7 @@ import com.example.data.ThemeMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.example.ui.AuditViewModel
+import com.example.ui.HighRefreshRateController
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
 import com.example.ui.NotesViewModel
@@ -63,6 +61,10 @@ class MainActivity : ComponentActivity() {
 
     private var sharedTextState by mutableStateOf<String?>(null)
 
+    private val refreshRateController: HighRefreshRateController by lazy {
+        HighRefreshRateController(this)
+    }
+
     private val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(applicationContext)
     }
@@ -74,7 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        applyHighestRefreshRate()
+        refreshRateController.apply()
         extractSharedText(intent)
 
         setContent {
@@ -97,8 +99,9 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK, ThemeMode.BLACK -> true
+                ThemeMode.LIQUID_GLASS -> systemDark
             }
-            LaunchedEffect(isDarkTheme) {
+            LaunchedEffect(isDarkTheme, settings.refreshRatePreference) {
                 enableEdgeToEdge(
                     statusBarStyle = if (isDarkTheme) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -117,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 )
+                refreshRateController.apply(settings.refreshRatePreference)
             }
             DayCartTheme(
                 themeMode = settings.themeMode,
@@ -133,62 +137,43 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        window.decorView.post {
+            refreshRateController.apply()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        refreshRateController.startListening()
+        refreshRateController.apply()
+    }
+
+    override fun onStop() {
+        refreshRateController.stopListening()
+        super.onStop()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        applyHighestRefreshRate()
+        refreshRateController.apply()
     }
 
     override fun onResume() {
         super.onResume()
-        applyHighestRefreshRate()
+        refreshRateController.apply()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            refreshRateController.apply()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         extractSharedText(intent)
-    }
-
-    private fun applyHighestRefreshRate() {
-        runCatching {
-            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                display ?: getSystemService(DisplayManager::class.java)
-                    ?.getDisplay(Display.DEFAULT_DISPLAY)
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay
-            } ?: return
-
-            val currentMode = activeDisplay.mode
-            val highestMode = activeDisplay.supportedModes
-                .filter { mode ->
-                    mode.physicalWidth == currentMode.physicalWidth &&
-                        mode.physicalHeight == currentMode.physicalHeight
-                }
-                .maxByOrNull { it.refreshRate }
-                ?: activeDisplay.supportedModes.maxByOrNull { it.refreshRate }
-                ?: currentMode
-
-            val params = window.attributes
-            var changed = false
-            if (params.preferredDisplayModeId != highestMode.modeId) {
-                params.preferredDisplayModeId = highestMode.modeId
-                changed = true
-            }
-            if (params.preferredRefreshRate != highestMode.refreshRate) {
-                params.preferredRefreshRate = highestMode.refreshRate
-                changed = true
-            }
-            if (changed) {
-                window.attributes = params
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                window.isFrameRatePowerSavingsBalanced = false
-            }
-        }
     }
 
     private fun extractSharedText(intent: Intent?) {
@@ -290,6 +275,8 @@ private fun DayCartApp(
             val backupStatus by homeViewModel.backupStatus.collectAsStateWithLifecycle()
             val suggestedTitle by homeViewModel.suggestedDayTitle.collectAsStateWithLifecycle()
             val statusMessage by homeViewModel.statusMessage.collectAsStateWithLifecycle()
+            val templates by homeViewModel.templates.collectAsStateWithLifecycle()
+            val itemSuggestions by homeViewModel.itemSuggestions.collectAsStateWithLifecycle()
             val auditUiState by auditViewModel.uiState.collectAsStateWithLifecycle()
             val notes by notesViewModel.notes.collectAsStateWithLifecycle()
             val totalNotesCount by notesViewModel.totalNoteCount.collectAsStateWithLifecycle()
@@ -308,6 +295,8 @@ private fun DayCartApp(
                 notes = notes,
                 totalNotesCount = totalNotesCount,
                 notesSearchQuery = notesSearchQuery,
+                templates = templates,
+                itemSuggestions = itemSuggestions,
                 onClearPendingSharedText = onClearPendingSharedText,
                 onRefreshSuggestedTitle = { homeViewModel.refreshSuggestedDayTitle() },
                 onSearchQueryChange = homeViewModel::setSearchQuery,
@@ -321,6 +310,18 @@ private fun DayCartApp(
                         navController.navigate("detail/$newId")
                     }
                 },
+                onCreateListFromTemplate = { templateId ->
+                    homeViewModel.createListFromTemplate(templateId) { newId ->
+                        navController.navigate("detail/$newId")
+                    }
+                },
+                onSaveListAsTemplate = homeViewModel::saveListAsTemplate,
+                onCreateEmptyTemplate = homeViewModel::createEmptyTemplate,
+                onRenameTemplate = homeViewModel::renameTemplate,
+                onDeleteTemplate = homeViewModel::deleteTemplate,
+                onAddTemplateItem = homeViewModel::addTemplateItem,
+                onUpdateTemplateItemDetails = homeViewModel::updateTemplateItemDetails,
+                onDeleteTemplateItem = homeViewModel::deleteTemplateItem,
                 onOpenList = { listId ->
                     navController.navigate("detail/$listId")
                 },
@@ -390,9 +391,13 @@ private fun DayCartApp(
                 factory = ListDetailViewModel.Factory(listId, repository, settingsRepository)
             )
             val uiState by detailViewModel.uiState.collectAsStateWithLifecycle()
+            val itemSuggestions by detailViewModel.itemSuggestions.collectAsStateWithLifecycle()
+            val templates by detailViewModel.templates.collectAsStateWithLifecycle()
 
             ListDetailScreen(
                 uiState = uiState,
+                itemSuggestions = itemSuggestions,
+                templates = templates,
                 onBack = { navController.popBackStack() },
                 onToggleItem = detailViewModel::toggleItem,
                 onAddQuickItem = detailViewModel::addQuickItem,
@@ -408,6 +413,8 @@ private fun DayCartApp(
                 onDeleteAllChecked = detailViewModel::deleteAllChecked,
                 onSelectCategoryFilter = detailViewModel::selectCategoryFilter,
                 onToggleGroupByCategory = detailViewModel::toggleGroupByCategory,
+                onSaveAsTemplate = detailViewModel::saveCurrentListAsTemplate,
+                onAppendTemplateToList = detailViewModel::appendTemplateToList,
                 onBuildCopyText = { detailViewModel.buildVerticalCopyText() },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
             )

@@ -35,7 +35,8 @@ data class BackupBundle(
     val lists: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>,
     val auditRecords: List<AuditRecordEntity>? = null,
     val notes: List<NoteEntity>? = null,
-    val customCategories: List<CustomCategory> = emptyList()
+    val customCategories: List<CustomCategory> = emptyList(),
+    val templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null
 )
 
 class LocalBackupManager(private val context: Context) {
@@ -74,9 +75,10 @@ class LocalBackupManager(private val context: Context) {
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
+        templates: List<StapleTemplateWithItems> = emptyList(),
         customFolderUri: String = ""
     ) = withContext(Dispatchers.IO) {
-        val json = serializeToJson(lists, auditRecords, notes, customCategories)
+        val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
 
         // 1. Always update app-private snapshot as a fast fallback.
         if (!backupDir.exists()) {
@@ -138,11 +140,12 @@ class LocalBackupManager(private val context: Context) {
         lists: List<ShoppingListWithItems>,
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
-        customCategories: List<CustomCategory> = emptyList()
+        customCategories: List<CustomCategory> = emptyList(),
+        templates: List<StapleTemplateWithItems> = emptyList()
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val json = serializeToJson(lists, auditRecords, notes, customCategories)
+                val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                     out.flush()
@@ -353,10 +356,11 @@ class LocalBackupManager(private val context: Context) {
         lists: List<ShoppingListWithItems>,
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
-        customCategories: List<CustomCategory> = emptyList()
+        customCategories: List<CustomCategory> = emptyList(),
+        templates: List<StapleTemplateWithItems> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("version", 4)
+        root.put("version", 5)
         root.put("exportedAt", System.currentTimeMillis())
 
         val listsArray = JSONArray()
@@ -426,6 +430,32 @@ class LocalBackupManager(private val context: Context) {
             customCatsArray.put(catObj)
         }
         root.put("customCategories", customCatsArray)
+
+        val templatesArray = JSONArray()
+        for (entry in templates) {
+            val templateObj = JSONObject()
+            templateObj.put("title", entry.template.title)
+            templateObj.put("createdAt", entry.template.createdAt)
+            templateObj.put("updatedAt", entry.template.updatedAt)
+
+            val tItemsArray = JSONArray()
+            val sortedTItems = entry.items.sortedWith(compareBy({ it.sortOrder }, { it.id }))
+            for (tItem in sortedTItems) {
+                val itemObj = JSONObject()
+                itemObj.put("name", tItem.name)
+                if (tItem.note.isNotBlank()) {
+                    itemObj.put("note", tItem.note)
+                }
+                itemObj.put("quantity", tItem.quantity)
+                itemObj.put("unit", tItem.unit)
+                itemObj.put("category", tItem.category)
+                itemObj.put("sortOrder", tItem.sortOrder)
+                tItemsArray.put(itemObj)
+            }
+            templateObj.put("items", tItemsArray)
+            templatesArray.put(templateObj)
+        }
+        root.put("templates", templatesArray)
 
         return root.toString(2)
     }
@@ -553,11 +583,57 @@ class LocalBackupManager(private val context: Context) {
             null
         }
 
+        val templatesArray = root.optJSONArray("templates")
+        val templates = if (templatesArray != null) {
+            buildList<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>> {
+                for (t in 0 until templatesArray.length()) {
+                    val obj = templatesArray.optJSONObject(t) ?: continue
+                    val title = obj.optString("title", "").trim()
+                    if (title.isEmpty()) continue
+                    val created = obj.optLong("createdAt", System.currentTimeMillis())
+                    val updated = obj.optLong("updatedAt", created)
+                    val templateEntity = StapleTemplateEntity(
+                        title = title,
+                        createdAt = created,
+                        updatedAt = updated
+                    )
+                    val tItemsArray = obj.optJSONArray("items") ?: JSONArray()
+                    val tItems = mutableListOf<StapleTemplateItemEntity>()
+                    for (j in 0 until tItemsArray.length()) {
+                        val itemObj = tItemsArray.optJSONObject(j) ?: continue
+                        val itemName = itemObj.optString("name", "").trim()
+                        if (itemName.isEmpty()) continue
+                        val rawCategory = itemObj.optString("category", "")
+                        val resolvedCategory = if (rawCategory.isNotBlank()) {
+                            rawCategory.trim()
+                        } else {
+                            ShoppingCategory.inferFromName(itemName).code
+                        }
+                        tItems.add(
+                            StapleTemplateItemEntity(
+                                templateId = 0L,
+                                name = itemName,
+                                note = itemObj.optString("note", ""),
+                                quantity = itemObj.optDouble("quantity", 1.0),
+                                unit = itemObj.optString("unit", "pcs"),
+                                category = resolvedCategory,
+                                sortOrder = itemObj.optInt("sortOrder", j)
+                            )
+                        )
+                    }
+                    add(templateEntity to tItems)
+                }
+            }
+        } else {
+            null
+        }
+
         return BackupBundle(
             lists = result,
             auditRecords = auditRecords,
             notes = notes,
-            customCategories = customCategories
+            customCategories = customCategories,
+            templates = templates
         )
     }
 

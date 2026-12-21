@@ -46,7 +46,10 @@ import com.example.data.AppSettings
 import com.example.data.CardDensity
 import com.example.data.NoteEntity
 import com.example.domain.DayNameFormatter
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
+import com.example.ui.theme.liquidGlassSheen
 
 @Composable
 fun NotesTabContent(
@@ -67,6 +70,7 @@ fun NotesTabContent(
         CardDensity.COMFORTABLE -> 14.dp
     }
 
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -95,8 +99,16 @@ fun NotesTabContent(
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = if (isDark) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest,
-                        unfocusedContainerColor = if (isDark) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest
+                        focusedContainerColor = when {
+                            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
+                            isDark -> Color.Transparent
+                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                        },
+                        unfocusedContainerColor = when {
+                            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
+                            isDark -> Color.Transparent
+                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                        }
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -184,6 +196,7 @@ private fun NoteCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val tone = remember(note.id, note.createdAt) {
         SubtlePalette.toneForList(note.id, note.createdAt)
     }
@@ -192,20 +205,35 @@ private fun NoteCard(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val cardColor = if (settings.subtleListColors) {
-        SubtlePalette.blendedSurface(
+    val cardColor = when {
+        isLiquidGlass -> LiquidGlassStyle.tintedSurfaceColor(
+            tone = tone,
+            isDark = isDark,
+            subtleEnabled = settings.subtleListColors,
+            tintRatio = settings.tintIntensity.ratio
+        )
+        settings.subtleListColors -> SubtlePalette.blendedSurface(
             baseSurface = baseCardSurface,
             tone = tone,
             isDark = isDark,
             ratio = settings.tintIntensity.ratio
         )
-    } else {
-        baseCardSurface
+        else -> baseCardSurface
     }
-    val borderColor = if (settings.subtleListColors) {
-        tone.accent.copy(alpha = if (isDark) 0.28f else 0.44f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
+    val cardBorder = when {
+        isLiquidGlass -> LiquidGlassStyle.borderStroke(
+            isDark = isDark,
+            accent = if (settings.subtleListColors) tone.accent else null
+        )
+        settings.showCardBorders -> BorderStroke(
+            1.dp,
+            if (settings.subtleListColors) {
+                tone.accent.copy(alpha = if (isDark) 0.28f else 0.44f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        )
+        else -> null
     }
 
     val formattedCreatedAt = remember(note.createdAt) {
@@ -215,11 +243,12 @@ private fun NoteCard(
     Surface(
         shape = RoundedCornerShape(cornerRadius),
         color = cardColor,
-        border = if (settings.showCardBorders) BorderStroke(1.dp, borderColor) else null,
+        border = cardBorder,
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(cornerRadius))
+            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = cornerRadius)
             .clickable(onClick = onClick)
             .testTag("note_card_${note.id}")
     ) {

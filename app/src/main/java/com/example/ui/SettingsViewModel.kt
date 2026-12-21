@@ -16,6 +16,7 @@ import com.example.data.FontScaleOption
 import com.example.data.HomeLayoutMode
 import com.example.data.ItemSortOrder
 import com.example.data.ListSortOrder
+import com.example.data.RefreshRatePreference
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingRepository
 import com.example.data.ThemeMode
@@ -60,6 +61,9 @@ class SettingsViewModel(
     fun setShowCardBorders(enabled: Boolean) = launch { settingsRepository.setShowCardBorders(enabled) }
     fun setShowPreviewChips(enabled: Boolean) = launch { settingsRepository.setShowPreviewChips(enabled) }
     fun setShowProgressBars(enabled: Boolean) = launch { settingsRepository.setShowProgressBars(enabled) }
+    fun setRefreshRatePreference(preference: RefreshRatePreference) = launch {
+        settingsRepository.setRefreshRatePreference(preference)
+    }
 
     fun setDayFormatStyle(style: DayFormatStyle) = launch { settingsRepository.setDayFormatStyle(style) }
     fun setListNamePrefix(prefix: String) = launch { settingsRepository.setListNamePrefix(prefix) }
