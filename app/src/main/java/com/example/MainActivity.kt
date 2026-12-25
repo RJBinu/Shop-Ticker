@@ -19,29 +19,46 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.AppDatabase
 import com.example.data.AppSettings
 import com.example.data.DailyBackupScheduler
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingRepository
 import com.example.data.ThemeMode
+import com.example.data.cloud.CloudSyncRepository
+import com.example.data.cloud.attemptAutoSignIn
+import com.example.data.cloud.authStateFlow
+import com.example.data.cloud.signOutGoogle
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import com.example.ui.AuditViewModel
+import com.example.ui.CloudSyncUiState
+import com.example.ui.CloudSyncViewModel
 import com.example.ui.HighRefreshRateController
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
 import com.example.ui.NotesViewModel
 import com.example.ui.SettingsViewModel
 import com.example.ui.screens.AuditScreen
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListDetailScreen
 import com.example.ui.screens.NoteEditorScreen
@@ -122,19 +139,70 @@ class MainActivity : ComponentActivity() {
                 )
                 refreshRateController.apply(settings.refreshRatePreference)
             }
+            val authUser by Firebase.auth.authStateFlow()
+                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+            var isAutoSigningIn by remember { mutableStateOf(Firebase.auth.currentUser == null) }
+            val appScope = rememberCoroutineScope()
+
+            LaunchedEffect(Unit) {
+                if (Firebase.auth.currentUser == null) {
+                    attemptAutoSignIn(this@MainActivity)
+                }
+                isAutoSigningIn = false
+            }
+
             DayCartTheme(
                 themeMode = settings.themeMode,
                 dynamicColor = settings.dynamicColor,
                 accentPalette = settings.accentPalette,
                 fontScale = settings.fontScale.scale
             ) {
-                DayCartApp(
-                    repository = repository,
-                    settingsRepository = settingsRepository,
-                    settings = settings,
-                    pendingSharedText = sharedTextState,
-                    onClearPendingSharedText = { sharedTextState = null }
-                )
+                val signedInUser = authUser
+                if (signedInUser == null) {
+                    AuthScreen(
+                        themeMode = settings.themeMode,
+                        isAutoSigningIn = isAutoSigningIn
+                    )
+                } else {
+                    key(signedInUser.uid) {
+                        val dbId = remember { getString(R.string.firestore_database_id) }
+                        val cloudSyncViewModel: CloudSyncViewModel = viewModel(
+                            key = signedInUser.uid,
+                            factory = viewModelFactory {
+                                initializer {
+                                    val cloudRepo = CloudSyncRepository(
+                                        db = FirebaseFirestore.getInstance(dbId),
+                                        shoppingDao = AppDatabase.getInstance(applicationContext).shoppingDao(),
+                                        settingsRepository = settingsRepository,
+                                        context = applicationContext
+                                    )
+                                    CloudSyncViewModel(
+                                        repository = cloudRepo,
+                                        currentUserId = signedInUser.uid
+                                    )
+                                }
+                            }
+                        )
+                        val cloudSyncState by cloudSyncViewModel.uiState.collectAsStateWithLifecycle()
+
+                        DayCartApp(
+                            repository = repository,
+                            settingsRepository = settingsRepository,
+                            settings = settings,
+                            pendingSharedText = sharedTextState,
+                            onClearPendingSharedText = { sharedTextState = null },
+                            cloudSyncState = cloudSyncState,
+                            userEmail = signedInUser.email,
+                            userDisplayName = signedInUser.displayName,
+                            onSyncNow = { cloudSyncViewModel.syncNow() },
+                            onSignOut = {
+                                appScope.launch {
+                                    signOutGoogle(applicationContext)
+                                }
+                            }
+                        )
+                    }
+                }
             }
         }
         window.decorView.post {
@@ -192,7 +260,12 @@ private fun DayCartApp(
     settingsRepository: SettingsRepository,
     settings: AppSettings,
     pendingSharedText: String?,
-    onClearPendingSharedText: () -> Unit
+    onClearPendingSharedText: () -> Unit,
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
+    userEmail: String? = null,
+    userDisplayName: String? = null,
+    onSyncNow: () -> Unit = {},
+    onSignOut: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val homeViewModel: HomeViewModel = viewModel(
@@ -279,6 +352,7 @@ private fun DayCartApp(
             val templates by homeViewModel.templates.collectAsStateWithLifecycle()
             val itemSuggestions by homeViewModel.itemSuggestions.collectAsStateWithLifecycle()
             val auditUiState by auditViewModel.uiState.collectAsStateWithLifecycle()
+            val auditTargetLists by auditViewModel.targetLists.collectAsStateWithLifecycle()
             val notes by notesViewModel.notes.collectAsStateWithLifecycle()
             val trashedNotes by notesViewModel.trashedNotes.collectAsStateWithLifecycle()
             val totalNotesCount by notesViewModel.totalNoteCount.collectAsStateWithLifecycle()
@@ -380,6 +454,16 @@ private fun DayCartApp(
                 onClearAuditFilters = auditViewModel::clearAllFilters,
                 onDeleteAuditRecord = auditViewModel::deleteAuditRecord,
                 onClearAuditHistory = auditViewModel::clearAuditHistory,
+                auditTargetLists = auditTargetLists,
+                onAddAuditItemToList = { targetListId, name, quantity, unit, category ->
+                    auditViewModel.addAuditItemToList(
+                        targetListId = targetListId,
+                        name = name,
+                        quantity = quantity,
+                        unit = unit,
+                        category = category
+                    )
+                },
                 onNotesSearchQueryChange = notesViewModel::setSearchQuery,
                 onOpenNote = { noteId ->
                     navController.navigate("note/$noteId")
@@ -462,6 +546,22 @@ private fun DayCartApp(
                         }
                     }
                 },
+                onBulkDeleteItems = { ids ->
+                    detailViewModel.bulkDeleteItems(ids)
+                },
+                onBulkRecategorizeItems = { ids, categoryCode ->
+                    detailViewModel.bulkRecategorizeItems(ids, categoryCode)
+                },
+                onBulkMoveItemsToList = { ids, targetListId ->
+                    detailViewModel.bulkMoveItemsToExistingList(ids, targetListId) {}
+                },
+                onBulkMoveItemsToNewList = { ids ->
+                    detailViewModel.bulkMoveItemsToNewList(ids) { newId ->
+                        if (newId != null) {
+                            navController.navigate("detail/$newId")
+                        }
+                    }
+                },
                 onBuildCopyText = { detailViewModel.buildVerticalCopyText() },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
             )
@@ -490,7 +590,12 @@ private fun DayCartApp(
                 onImportBackup = {
                     importLauncher.launch(arrayOf("application/json", "*/*"))
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                cloudSyncState = cloudSyncState,
+                userEmail = userEmail,
+                userDisplayName = userDisplayName,
+                onSyncNow = onSyncNow,
+                onSignOut = onSignOut
             )
         }
 
@@ -499,6 +604,7 @@ private fun DayCartApp(
                 factory = AuditViewModel.Factory(repository, settingsRepository.settings)
             )
             val uiState by auditViewModel.uiState.collectAsStateWithLifecycle()
+            val targetLists by auditViewModel.targetLists.collectAsStateWithLifecycle()
 
             AuditScreen(
                 uiState = uiState,
@@ -514,7 +620,17 @@ private fun DayCartApp(
                 onSelectListFilter = auditViewModel::setListTitleFilter,
                 onClearAllFilters = auditViewModel::clearAllFilters,
                 onDeleteAuditRecord = auditViewModel::deleteAuditRecord,
-                onClearAuditHistory = auditViewModel::clearAuditHistory
+                onClearAuditHistory = auditViewModel::clearAuditHistory,
+                targetLists = targetLists,
+                onAddAuditItemToList = { targetListId, name, quantity, unit, category ->
+                    auditViewModel.addAuditItemToList(
+                        targetListId = targetListId,
+                        name = name,
+                        quantity = quantity,
+                        unit = unit,
+                        category = category
+                    )
+                }
             )
         }
 

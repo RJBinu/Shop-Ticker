@@ -74,6 +74,8 @@ import com.example.data.ThemeMode
 import com.example.data.UpdateCheckState
 import com.example.domain.DayNameFormatter
 import com.example.domain.formatQuantity
+import com.example.ui.CloudSyncStatus
+import com.example.ui.CloudSyncUiState
 import com.example.ui.SettingsViewModel
 import com.example.ui.components.CustomCategoriesDialog
 import com.example.ui.components.MathConfirmWarningDialog
@@ -102,7 +104,12 @@ fun SettingsScreen(
     onChooseBackupFolder: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
+    userEmail: String? = null,
+    userDisplayName: String? = null,
+    onSyncNow: () -> Unit = {},
+    onSignOut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -165,8 +172,8 @@ fun SettingsScreen(
         "swipe", "delete", "confirm"
     )
     val backupVisible = matches(
-        "backup", "auto", "daily", "everyday", "export", "import", "restore", "json", "storage",
-        "reset", "clear", "delete"
+        "backup", "cloud", "sync", "account", "google", "sign out", "logout", "auto", "daily",
+        "everyday", "export", "import", "restore", "json", "storage", "reset", "clear", "delete"
     )
     val updatesVisible = matches(
         "update", "updates", "version", "github", "release", "releases", "apk", "download", "check"
@@ -400,7 +407,23 @@ fun SettingsScreen(
 
                             if (backupVisible) {
                                 item(key = "nav_backup") {
-                                    val backupSummary = if (settings.autoBackupEnabled) {
+                                    val cloudSummary = when (cloudSyncState.status) {
+                                        is CloudSyncStatus.Syncing -> "Syncing..."
+                                        is CloudSyncStatus.Error -> "Sync issue"
+                                        is CloudSyncStatus.Synced -> if (cloudSyncState.lastSyncedAtMs != null) {
+                                            "Cloud synced · ${DayNameFormatter.formatBackupTime(cloudSyncState.lastSyncedAtMs)}"
+                                        } else {
+                                            "Cloud synced"
+                                        }
+                                        is CloudSyncStatus.Idle -> if (cloudSyncState.lastSyncedAtMs != null) {
+                                            "Cloud sync · ${DayNameFormatter.formatBackupTime(cloudSyncState.lastSyncedAtMs)}"
+                                        } else {
+                                            "Cloud sync ready"
+                                        }
+                                    }
+                                    val backupSummary = if (!userEmail.isNullOrBlank()) {
+                                        cloudSummary
+                                    } else if (settings.autoBackupEnabled) {
                                         if (backupStatus.lastBackupTimestamp != null) {
                                             "Daily auto-backup · ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)}"
                                         } else {
@@ -490,7 +513,12 @@ fun SettingsScreen(
                                             onExportBackup = onExportBackup,
                                             onImportBackup = onImportBackup,
                                             onRequestResetSettings = { showResetDialog = true },
-                                            onRequestClearLists = { showClearListsDialog = true }
+                                            onRequestClearLists = { showClearListsDialog = true },
+                                            cloudSyncState = cloudSyncState,
+                                            userEmail = userEmail,
+                                            userDisplayName = userDisplayName,
+                                            onSyncNow = onSyncNow,
+                                            onSignOut = onSignOut
                                         )
 
                                         SettingsCategoryPage.UPDATES -> UpdatesSettingsPageContent(
@@ -515,8 +543,17 @@ fun SettingsScreen(
     }
 
     if (showResetDialog) {
+        val isLiquidGlassDialog = com.example.ui.theme.LocalLiquidGlassEnabled.current
+        val bg = MaterialTheme.colorScheme.background
+        val isDarkDialog = (0.2126f * bg.red + 0.7152f * bg.green + 0.0722f * bg.blue) < 0.5f
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
+            containerColor = if (isLiquidGlassDialog) {
+                com.example.ui.theme.LiquidGlassStyle.dialogColor(isDarkDialog)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            tonalElevation = if (isLiquidGlassDialog) 0.dp else 6.dp,
             title = { Text("Reset all settings?") },
             text = { Text("This restores theme, parser, layout, and behavior settings to their defaults without deleting your shopping lists.") },
             confirmButton = {

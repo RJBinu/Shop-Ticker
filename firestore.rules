@@ -1,0 +1,294 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny catch-all (MUST remain first)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasValidTimestamps(data) {
+      return data.createdAt is timestamp
+        && data.createdAt <= request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    function isImmutableCreatedAt() {
+      return incoming().createdAt == existing().createdAt;
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNonNegInt(data, field) {
+      return !(field in data)
+        || (data[field] is int && data[field] >= 0);
+    }
+
+    function isValidNumber(value, maxVal) {
+      return (value is int || value is float) && value >= 0 && value <= maxVal;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['schemaVersion', 'lastSyncRevision', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'displayName', 'email', 'schemaVersion', 'lastSyncRevision', 'createdAt', 'updatedAt'
+        ])
+        && isOptionalBoundedString(data, 'displayName', 100)
+        && isOptionalBoundedString(data, 'email', 160)
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100
+        && data.lastSyncRevision is int && data.lastSyncRevision >= 0 && data.lastSyncRevision <= 1000000000
+        && hasValidTimestamps(data);
+    }
+
+    function isValidShoppingList(data) {
+      return data.keys().hasAll(['title', 'pinned', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'pinned', 'deletedAtMs', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.pinned is bool
+        && isOptionalNonNegInt(data, 'deletedAtMs')
+        && data.clientCreatedAt is int && data.clientCreatedAt >= 0
+        && data.clientUpdatedAt is int && data.clientUpdatedAt >= 0
+        && hasValidTimestamps(data);
+    }
+
+    function isValidShoppingItem(data) {
+      return data.keys().hasAll([
+          'listSyncId', 'name', 'note', 'quantity', 'unit', 'category',
+          'checked', 'sortOrder', 'clientCreatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'listSyncId', 'name', 'note', 'quantity', 'unit', 'category',
+          'checked', 'sortOrder', 'clientCreatedAt', 'checkedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.listSyncId is string && data.listSyncId.size() >= 1 && data.listSyncId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.note is string && data.note.size() <= 500
+        && isValidNumber(data.quantity, 1000000)
+        && data.unit is string && data.unit.size() <= 40
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.checked is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.clientCreatedAt is int && data.clientCreatedAt >= 0
+        && isOptionalNonNegInt(data, 'checkedAtMs')
+        && hasValidTimestamps(data);
+    }
+
+    function isValidNote(data) {
+      return data.keys().hasAll(['header', 'body', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'header', 'body', 'clientCreatedAt', 'clientUpdatedAt', 'deletedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.header is string && data.header.size() <= 200
+        && data.body is string && data.body.size() <= 10000
+        && data.clientCreatedAt is int && data.clientCreatedAt >= 0
+        && data.clientUpdatedAt is int && data.clientUpdatedAt >= 0
+        && isOptionalNonNegInt(data, 'deletedAtMs')
+        && hasValidTimestamps(data);
+    }
+
+    function isValidAuditRecord(data) {
+      return data.keys().hasAll([
+          'listSyncId', 'listTitle', 'itemName', 'quantity', 'unit',
+          'category', 'shoppedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sourceItemSyncId', 'listSyncId', 'listTitle', 'itemName', 'quantity', 'unit',
+          'category', 'shoppedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isOptionalBoundedString(data, 'sourceItemSyncId', 128)
+        && data.listSyncId is string && data.listSyncId.size() <= 128
+        && data.listTitle is string && data.listTitle.size() <= 160
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 200
+        && isValidNumber(data.quantity, 1000000)
+        && data.unit is string && data.unit.size() <= 40
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.shoppedAtMs is int && data.shoppedAtMs >= 0
+        && hasValidTimestamps(data);
+    }
+
+    function isValidTemplate(data) {
+      return data.keys().hasAll(['title', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.clientCreatedAt is int && data.clientCreatedAt >= 0
+        && data.clientUpdatedAt is int && data.clientUpdatedAt >= 0
+        && hasValidTimestamps(data);
+    }
+
+    function isValidTemplateItem(data) {
+      return data.keys().hasAll([
+          'templateSyncId', 'name', 'note', 'quantity', 'unit',
+          'category', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'templateSyncId', 'name', 'note', 'quantity', 'unit',
+          'category', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.templateSyncId is string && data.templateSyncId.size() >= 1 && data.templateSyncId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.note is string && data.note.size() <= 500
+        && isValidNumber(data.quantity, 1000000)
+        && data.unit is string && data.unit.size() <= 40
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && hasValidTimestamps(data);
+    }
+
+    function isValidCustomCategory(data) {
+      return data.keys().hasAll(['code', 'label', 'colorIndex', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'label', 'colorIndex', 'createdAt', 'updatedAt'])
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 60
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 40
+        && data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 100
+        && hasValidTimestamps(data);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming());
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && isImmutableCreatedAt()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'schemaVersion', 'lastSyncRevision', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /shoppingLists/{listId} {
+        allow get: if isValidId(userId) && isValidId(listId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(listId) && isOwner(userId)
+          && isValidShoppingList(incoming());
+        allow update: if isValidId(userId) && isValidId(listId) && isOwner(userId)
+          && isValidShoppingList(incoming())
+          && isImmutableCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'pinned', 'deletedAtMs', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(listId) && isOwner(userId);
+      }
+
+      match /shoppingItems/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(itemId) && isOwner(userId)
+          && isValidShoppingItem(incoming());
+        allow update: if isValidId(userId) && isValidId(itemId) && isOwner(userId)
+          && isValidShoppingItem(incoming())
+          && isImmutableCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'listSyncId', 'name', 'note', 'quantity', 'unit', 'category',
+            'checked', 'sortOrder', 'clientCreatedAt', 'checkedAtMs', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidNote(incoming());
+        allow update: if isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidNote(incoming())
+          && isImmutableCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'header', 'body', 'clientCreatedAt', 'clientUpdatedAt', 'deletedAtMs', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      }
+
+      match /auditRecords/{recordId} {
+        allow get: if isValidId(userId) && isValidId(recordId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(recordId) && isOwner(userId)
+          && isValidAuditRecord(incoming());
+        allow update: if isValidId(userId) && isValidId(recordId) && isOwner(userId)
+          && isValidAuditRecord(incoming())
+          && isImmutableCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'sourceItemSyncId', 'listSyncId', 'listTitle', 'itemName', 'quantity', 'unit',
+            'category', 'shoppedAtMs', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(recordId) && isOwner(userId);
+      }
+
+      match /templates/{templateId} {
+        allow get: if isValidId(userId) && isValidId(templateId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(templateId) && isOwner(userId)
+          && isValidTemplate(incoming());
+        allow update: if isValidId(userId) && isValidId(templateId) && isOwner(userId)
+          && isValidTemplate(incoming())
+          && isImmutableCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(templateId) && isOwner(userId);
+      }
+
+      match /templateItems/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(itemId) && isOwner(userId)
+          && isValidTemplateItem(incoming());
+        allow update: if isValidId(userId) && isValidId(itemId) && isOwner(userId)
+          && isValidTemplateItem(incoming())
+          && isImmutableCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'templateSyncId', 'name', 'note', 'quantity', 'unit',
+            'category', 'sortOrder', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      match /customCategories/{categoryId} {
+        allow get: if isValidId(userId) && isValidId(categoryId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(categoryId) && isOwner(userId)
+          && isValidCustomCategory(incoming());
+        allow update: if isValidId(userId) && isValidId(categoryId) && isOwner(userId)
+          && isValidCustomCategory(incoming())
+          && isImmutableCreatedAt()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'label', 'colorIndex', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(categoryId) && isOwner(userId);
+      }
+    }
+  }
+}

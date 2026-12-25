@@ -1,0 +1,163 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's private cloud sync profile metadata.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "User display name (optional, max 100 chars)." },
+        "email": { "type": "string", "description": "User email address (optional, max 160 chars)." },
+        "schemaVersion": { "type": "integer", "description": "Cloud sync schema version." },
+        "lastSyncRevision": { "type": "integer", "description": "Monotonic sync revision counter bumped on each cloud push." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server last-updated timestamp." }
+      },
+      "required": ["schemaVersion", "lastSyncRevision", "createdAt", "updatedAt"]
+    },
+    "CloudShoppingList": {
+      "title": "CloudShoppingList",
+      "description": "A user shopping list synced across devices.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "List title (1-160 chars)." },
+        "pinned": { "type": "boolean", "description": "Whether the list is pinned to top." },
+        "deletedAtMs": { "type": "integer", "description": "Optional trash timestamp in epoch millis." },
+        "clientCreatedAt": { "type": "integer", "description": "Client creation timestamp in epoch millis." },
+        "clientUpdatedAt": { "type": "integer", "description": "Client last-modified timestamp in epoch millis." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "pinned", "clientCreatedAt", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "CloudShoppingItem": {
+      "title": "CloudShoppingItem",
+      "description": "An item belonging to a synced shopping list.",
+      "type": "object",
+      "properties": {
+        "listSyncId": { "type": "string", "description": "Parent shopping list sync document ID." },
+        "name": { "type": "string", "description": "Item name (1-200 chars)." },
+        "note": { "type": "string", "description": "Optional item note (0-500 chars)." },
+        "quantity": { "type": "number", "description": "Item quantity." },
+        "unit": { "type": "string", "description": "Measurement unit (0-40 chars)." },
+        "category": { "type": "string", "description": "Category code (1-60 chars)." },
+        "checked": { "type": "boolean", "description": "Whether the item is ticked." },
+        "sortOrder": { "type": "integer", "description": "Sort position within list." },
+        "clientCreatedAt": { "type": "integer", "description": "Client creation timestamp in epoch millis." },
+        "checkedAtMs": { "type": "integer", "description": "Optional checked timestamp in epoch millis." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listSyncId", "name", "note", "quantity", "unit", "category", "checked", "sortOrder", "clientCreatedAt", "createdAt", "updatedAt"]
+    },
+    "CloudNote": {
+      "title": "CloudNote",
+      "description": "A user note synced across devices.",
+      "type": "object",
+      "properties": {
+        "header": { "type": "string", "description": "Note title (0-200 chars)." },
+        "body": { "type": "string", "description": "Note body (0-10000 chars)." },
+        "clientCreatedAt": { "type": "integer" },
+        "clientUpdatedAt": { "type": "integer" },
+        "deletedAtMs": { "type": "integer", "description": "Optional trash timestamp in epoch millis." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["header", "body", "clientCreatedAt", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "CloudAuditRecord": {
+      "title": "CloudAuditRecord",
+      "description": "A shopped audit history record.",
+      "type": "object",
+      "properties": {
+        "sourceItemSyncId": { "type": "string", "description": "Optional source item sync ID." },
+        "listSyncId": { "type": "string", "description": "Originating list sync ID." },
+        "listTitle": { "type": "string", "description": "Originating list title snapshot." },
+        "itemName": { "type": "string", "description": "Shopped item name." },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string" },
+        "category": { "type": "string" },
+        "shoppedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listSyncId", "listTitle", "itemName", "quantity", "unit", "category", "shoppedAtMs", "createdAt", "updatedAt"]
+    },
+    "CloudTemplate": {
+      "title": "CloudTemplate",
+      "description": "A reusable staple shopping template.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "clientCreatedAt": { "type": "integer" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "clientCreatedAt", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "CloudTemplateItem": {
+      "title": "CloudTemplateItem",
+      "description": "An item belonging to a staple template.",
+      "type": "object",
+      "properties": {
+        "templateSyncId": { "type": "string" },
+        "name": { "type": "string" },
+        "note": { "type": "string" },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string" },
+        "category": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["templateSyncId", "name", "note", "quantity", "unit", "category", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "CloudCustomCategory": {
+      "title": "CloudCustomCategory",
+      "description": "A user-defined custom shopping category.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "label": { "type": "string" },
+        "colorIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "label", "colorIndex", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user sync profile and revision marker."
+    },
+    "/users/{userId}/shoppingLists/{listId}": {
+      "schema": "CloudShoppingList",
+      "description": "Owner-only synced shopping lists."
+    },
+    "/users/{userId}/shoppingItems/{itemId}": {
+      "schema": "CloudShoppingItem",
+      "description": "Owner-only synced shopping items."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": "CloudNote",
+      "description": "Owner-only synced notes."
+    },
+    "/users/{userId}/auditRecords/{recordId}": {
+      "schema": "CloudAuditRecord",
+      "description": "Owner-only synced shopping audit records."
+    },
+    "/users/{userId}/templates/{templateId}": {
+      "schema": "CloudTemplate",
+      "description": "Owner-only synced staple templates."
+    },
+    "/users/{userId}/templateItems/{itemId}": {
+      "schema": "CloudTemplateItem",
+      "description": "Owner-only synced staple template items."
+    },
+    "/users/{userId}/customCategories/{categoryId}": {
+      "schema": "CloudCustomCategory",
+      "description": "Owner-only synced custom categories."
+    }
+  }
+}

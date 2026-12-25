@@ -31,6 +31,10 @@ interface ShoppingDao {
     @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NULL ORDER BY isPinned DESC, createdAt DESC, id DESC")
     suspend fun getAllListsWithItemsOnce(): List<ShoppingListWithItems>
 
+    @Transaction
+    @Query("SELECT * FROM shopping_lists ORDER BY isPinned DESC, createdAt DESC, id DESC")
+    suspend fun getAllListsIncludingTrashOnce(): List<ShoppingListWithItems>
+
     @Query("SELECT title FROM shopping_lists WHERE deletedAt IS NULL AND title LIKE :prefix || '%'")
     suspend fun getTitlesStartingWith(prefix: String): List<String>
 
@@ -39,6 +43,9 @@ interface ShoppingDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertList(list: ShoppingListEntity): Long
+
+    @Update
+    suspend fun updateList(list: ShoppingListEntity)
 
     @Query("UPDATE shopping_lists SET title = :title, updatedAt = :updatedAt WHERE id = :listId")
     suspend fun updateListTitle(listId: Long, title: String, updatedAt: Long)
@@ -85,6 +92,9 @@ interface ShoppingDao {
 
     @Query("DELETE FROM shopping_items WHERE id IN (:itemIds)")
     suspend fun deleteItemsByIds(itemIds: List<Long>)
+
+    @Query("UPDATE shopping_items SET category = :category WHERE id IN (:itemIds)")
+    suspend fun updateCategoryForItems(itemIds: List<Long>, category: String)
 
     @Query("SELECT title FROM shopping_lists WHERE id = :listId LIMIT 1")
     suspend fun getListTitleById(listId: Long): String?
@@ -153,6 +163,9 @@ interface ShoppingDao {
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY createdAt DESC, id DESC")
     suspend fun getAllNotesOnce(): List<NoteEntity>
 
+    @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC")
+    suspend fun getAllNotesIncludingTrashOnce(): List<NoteEntity>
+
     @Query("SELECT * FROM notes WHERE id = :noteId LIMIT 1")
     suspend fun getNoteById(noteId: Long): NoteEntity?
 
@@ -210,6 +223,9 @@ interface ShoppingDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTemplate(template: StapleTemplateEntity): Long
+
+    @Update
+    suspend fun updateTemplate(template: StapleTemplateEntity)
 
     @Query("UPDATE staple_templates SET title = :title, updatedAt = :updatedAt WHERE id = :templateId")
     suspend fun updateTemplateTitle(templateId: Long, title: String, updatedAt: Long)
@@ -320,4 +336,133 @@ interface ShoppingDao {
             }
         }
     }
+
+    @Transaction
+    suspend fun upsertFromCloudSnapshot(
+        listsToInsert: List<Triple<String, ShoppingListEntity, List<Pair<String, ShoppingItemEntity>>>>,
+        listUpdates: List<Pair<Long, ShoppingListEntity>>,
+        listIdsToDelete: List<Long>,
+        itemUpsertsForExistingLists: List<Pair<String, ShoppingItemEntity>>,
+        itemIdsToDelete: List<Long>,
+        notesToInsert: List<Pair<String, NoteEntity>>,
+        notesToUpdate: List<NoteEntity>,
+        noteIdsToDelete: List<Long>,
+        auditsToInsert: List<Triple<String, AuditRecordEntity, Pair<String?, String>>>,
+        auditIdsToDelete: List<Long>,
+        templatesToInsert: List<Triple<String, StapleTemplateEntity, List<Pair<String, StapleTemplateItemEntity>>>>,
+        templatesToUpdate: List<Pair<Long, StapleTemplateEntity>>,
+        templateIdsToDelete: List<Long>,
+        templateItemUpsertsForExisting: List<Pair<String, StapleTemplateItemEntity>>,
+        templateItemIdsToDelete: List<Long>,
+        existingListSyncToLocal: Map<String, Long>,
+        existingItemSyncToLocal: Map<String, Long>,
+        existingTemplateSyncToLocal: Map<String, Long>
+    ): CloudUpsertResult {
+        val listSyncMap = existingListSyncToLocal.toMutableMap()
+        val itemSyncMap = existingItemSyncToLocal.toMutableMap()
+        val noteSyncMap = mutableMapOf<String, Long>()
+        val auditSyncMap = mutableMapOf<String, Long>()
+        val templateSyncMap = existingTemplateSyncToLocal.toMutableMap()
+        val templateItemSyncMap = mutableMapOf<String, Long>()
+
+        if (itemIdsToDelete.isNotEmpty()) {
+            deleteItemsByIds(itemIdsToDelete)
+        }
+        for (listId in listIdsToDelete) {
+            deleteListById(listId)
+        }
+        for ((_, listEntity) in listUpdates) {
+            updateList(listEntity)
+        }
+        for ((listSyncId, listEntity, items) in listsToInsert) {
+            val newListId = insertList(listEntity.copy(id = 0L))
+            listSyncMap[listSyncId] = newListId
+            for ((itemSyncId, itemEntity) in items) {
+                val newItemId = insertItem(itemEntity.copy(id = 0L, listId = newListId))
+                itemSyncMap[itemSyncId] = newItemId
+            }
+        }
+        for ((itemSyncId, itemEntity) in itemUpsertsForExistingLists) {
+            val savedId = if (itemEntity.id > 0L) {
+                updateItem(itemEntity)
+                itemEntity.id
+            } else {
+                insertItem(itemEntity)
+            }
+            itemSyncMap[itemSyncId] = savedId
+        }
+
+        for (noteId in noteIdsToDelete) {
+            deleteNoteById(noteId)
+        }
+        for (note in notesToUpdate) {
+            updateNote(note)
+        }
+        for ((noteSyncId, noteEntity) in notesToInsert) {
+            val newNoteId = insertNote(noteEntity.copy(id = 0L))
+            noteSyncMap[noteSyncId] = newNoteId
+        }
+
+        for (auditId in auditIdsToDelete) {
+            deleteAuditRecordById(auditId)
+        }
+        for ((auditSyncId, auditEntity, refs) in auditsToInsert) {
+            val (srcItemSyncId, listSyncId) = refs
+            val resolvedItemId = srcItemSyncId?.let { itemSyncMap[it] }
+            val resolvedListId = listSyncMap[listSyncId] ?: auditEntity.listId
+            val newAuditId = insertAuditRecord(
+                auditEntity.copy(
+                    id = 0L,
+                    sourceItemId = resolvedItemId,
+                    listId = resolvedListId
+                )
+            )
+            auditSyncMap[auditSyncId] = newAuditId
+        }
+
+        for (tiId in templateItemIdsToDelete) {
+            deleteTemplateItemById(tiId)
+        }
+        for (tId in templateIdsToDelete) {
+            deleteTemplateById(tId)
+        }
+        for ((_, templateEntity) in templatesToUpdate) {
+            updateTemplate(templateEntity)
+        }
+        for ((tplSyncId, tplEntity, items) in templatesToInsert) {
+            val newTplId = insertTemplate(tplEntity.copy(id = 0L))
+            templateSyncMap[tplSyncId] = newTplId
+            for ((tiSyncId, tiEntity) in items) {
+                val newTiId = insertTemplateItem(tiEntity.copy(id = 0L, templateId = newTplId))
+                templateItemSyncMap[tiSyncId] = newTiId
+            }
+        }
+        for ((tiSyncId, tiEntity) in templateItemUpsertsForExisting) {
+            val savedId = if (tiEntity.id > 0L) {
+                updateTemplateItem(tiEntity)
+                tiEntity.id
+            } else {
+                insertTemplateItem(tiEntity)
+            }
+            templateItemSyncMap[tiSyncId] = savedId
+        }
+
+        return CloudUpsertResult(
+            newListIds = listSyncMap,
+            newItemIds = itemSyncMap,
+            newNoteIds = noteSyncMap,
+            newAuditIds = auditSyncMap,
+            newTemplateIds = templateSyncMap,
+            newTemplateItemIds = templateItemSyncMap
+        )
+    }
 }
+
+data class CloudUpsertResult(
+    val newListIds: Map<String, Long>,
+    val newItemIds: Map<String, Long>,
+    val newNoteIds: Map<String, Long>,
+    val newAuditIds: Map<String, Long>,
+    val newTemplateIds: Map<String, Long>,
+    val newTemplateItemIds: Map<String, Long>
+)

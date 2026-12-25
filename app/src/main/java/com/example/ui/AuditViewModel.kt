@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppSettings
+import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
 import com.example.domain.AuditAnalytics
 import com.example.domain.AuditComputationResult
@@ -105,6 +106,13 @@ class AuditViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = AuditUiState()
     )
+
+    val targetLists: StateFlow<List<ShoppingListWithItems>> = repository.allLists
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     fun setPeriod(period: AuditPeriod) {
         controls.value = controls.value.copy(
@@ -207,6 +215,26 @@ class AuditViewModel(
     fun clearAuditHistory() {
         viewModelScope.launch {
             repository.clearAllAuditRecords()
+        }
+    }
+
+    fun addAuditItemToList(
+        targetListId: Long?,
+        name: String,
+        quantity: Double,
+        unit: String,
+        category: String,
+        onComplete: (listId: Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val resolvedId = repository.addAuditItemToList(
+                targetListId = targetListId,
+                name = name,
+                quantity = quantity,
+                unit = unit,
+                category = category
+            )
+            onComplete(resolvedId)
         }
     }
 

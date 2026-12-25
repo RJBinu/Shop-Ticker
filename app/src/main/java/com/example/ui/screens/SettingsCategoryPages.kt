@@ -16,11 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -63,6 +67,8 @@ import com.example.data.UpdateCheckState
 import com.example.domain.DayNameFormatter
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
+import com.example.ui.CloudSyncStatus
+import com.example.ui.CloudSyncUiState
 import com.example.ui.SettingsViewModel
 import com.example.ui.components.SettingsActionRow
 import com.example.ui.components.SettingsChoiceRow
@@ -477,7 +483,12 @@ internal fun BackupSettingsPageContent(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRequestResetSettings: () -> Unit,
-    onRequestClearLists: () -> Unit
+    onRequestClearLists: () -> Unit,
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
+    userEmail: String? = null,
+    userDisplayName: String? = null,
+    onSyncNow: () -> Unit = {},
+    onSignOut: () -> Unit = {}
 ) {
     val backupSubtitle = if (backupStatus.lastBackupTimestamp != null) {
         "Once everyday • Last: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
@@ -485,7 +496,54 @@ internal fun BackupSettingsPageContent(
         "Automatically save a JSON snapshot once everyday"
     }
 
+    val syncStatusText = when (val status = cloudSyncState.status) {
+        is CloudSyncStatus.Syncing -> "Syncing with cloud..."
+        is CloudSyncStatus.Error -> "Sync error: ${status.message}"
+        is CloudSyncStatus.Synced -> {
+            val timeLabel = cloudSyncState.lastSyncedAtMs?.let {
+                " • Last: ${DayNameFormatter.formatBackupTime(it)}"
+            }.orEmpty()
+            "Up to date$timeLabel"
+        }
+        is CloudSyncStatus.Idle -> {
+            val timeLabel = cloudSyncState.lastSyncedAtMs?.let {
+                "Last synced: ${DayNameFormatter.formatBackupTime(it)}"
+            } ?: "Ready to sync across devices"
+            timeLabel
+        }
+    }
+
     SettingsPageCard(modifier = Modifier.testTag("settings_page_backup")) {
+        if (!userEmail.isNullOrBlank() || !userDisplayName.isNullOrBlank()) {
+            val accountLabel = when {
+                !userDisplayName.isNullOrBlank() && !userEmail.isNullOrBlank() ->
+                    "$userDisplayName ($userEmail)"
+                !userEmail.isNullOrBlank() -> userEmail
+                else -> userDisplayName.orEmpty()
+            }
+            val syncIcon = when (cloudSyncState.status) {
+                is CloudSyncStatus.Syncing -> Icons.Rounded.CloudSync
+                is CloudSyncStatus.Error -> Icons.Rounded.ErrorOutline
+                else -> Icons.Rounded.CloudDone
+            }
+            SettingsActionRow(
+                title = "Cloud Sync",
+                subtitle = "$accountLabel\n$syncStatusText",
+                icon = syncIcon,
+                onClick = onSyncNow,
+                testTag = "setting_cloud_sync_now"
+            )
+            SettingsDivider()
+            SettingsActionRow(
+                title = "Sign Out",
+                subtitle = "Disconnect this Google account from Cloud Sync",
+                icon = Icons.AutoMirrored.Rounded.Logout,
+                onClick = onSignOut,
+                testTag = "setting_cloud_sign_out",
+                isDestructive = true
+            )
+            SettingsDivider()
+        }
         SettingsSwitchRow(
             title = "Daily Automatic Backup",
             subtitle = backupSubtitle,

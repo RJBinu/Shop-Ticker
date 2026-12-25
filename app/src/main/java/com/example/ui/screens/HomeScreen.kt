@@ -231,6 +231,8 @@ fun HomeScreen(
     onClearAuditFilters: () -> Unit,
     onDeleteAuditRecord: (Long) -> Unit,
     onClearAuditHistory: () -> Unit,
+    auditTargetLists: List<ShoppingListWithItems> = emptyList(),
+    onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> },
     onNotesSearchQueryChange: (String) -> Unit,
     onOpenNote: (Long) -> Unit,
     onCreateListFromNote: (NoteEntity) -> Unit = {},
@@ -1057,6 +1059,13 @@ fun HomeScreen(
                     onSelectListFilter = onSelectAuditListFilter,
                     onClearAllFilters = onClearAuditFilters,
                     onDeleteAuditRecord = onDeleteAuditRecord,
+                    targetLists = auditTargetLists,
+                    onAddAuditItemToList = onAddAuditItemToList,
+                    onAuditItemAdded = { message ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(message)
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
@@ -1249,7 +1258,7 @@ private fun SpeedDialFabOption(
     onClick: () -> Unit
 ) {
     val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1540,7 +1549,13 @@ private fun ShoppingListCard(
                         }
                         DropdownMenu(
                             expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
+                            onDismissRequest = { menuExpanded = false },
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = if (isLiquidGlass) {
+                                LiquidGlassStyle.dialogColor(isDark)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
                         ) {
                             DropdownMenuItem(
                                 text = { Text(if (item.list.isPinned) "Unpin list" else "Pin to top") },

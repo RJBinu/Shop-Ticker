@@ -99,7 +99,7 @@ fun StapleTemplatesSheet(
     onAddCustomCategory: ((String, Int, (String) -> Unit) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     var editingTemplateId by remember { mutableStateOf<Long?>(null) }
@@ -692,7 +692,13 @@ private fun TemplateCard(
                             }
                             DropdownMenu(
                                 expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false }
+                                onDismissRequest = { menuOpen = false },
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = if (isLiquidGlass) {
+                                    LiquidGlassStyle.dialogColor(isDark)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
                             ) {
                                 if (canEdit) {
                                     DropdownMenuItem(

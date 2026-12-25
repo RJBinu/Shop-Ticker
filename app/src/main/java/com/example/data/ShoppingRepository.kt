@@ -458,6 +458,182 @@ class ShoppingRepository(
         triggerAutoBackupIfEnabled()
     }
 
+    suspend fun bulkDeleteItems(itemIds: List<Long>, listId: Long) {
+        if (itemIds.isEmpty()) return
+        dao.deleteItemsByIds(itemIds)
+        dao.touchListUpdatedAt(listId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun bulkRecategorizeItems(
+        itemIds: List<Long>,
+        listId: Long,
+        categoryCode: String
+    ) {
+        if (itemIds.isEmpty()) return
+        val idSet = itemIds.toSet()
+        val customCategories = settingsRepository.settings.first().customCategories
+        val cleanCategory = ShoppingCategory.sanitizeCode(categoryCode, customCategories)
+        dao.updateCategoryForItems(itemIds, cleanCategory)
+        val checkedItems = dao.getItemsForList(listId).filter { it.id in idSet && it.isChecked }
+        for (item in checkedItems) {
+            dao.updateAuditForSourceItem(
+                sourceItemId = item.id,
+                name = item.name,
+                quantity = item.quantity,
+                unit = item.unit,
+                category = cleanCategory
+            )
+        }
+        dao.touchListUpdatedAt(listId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun bulkMoveItemsToList(
+        sourceListId: Long,
+        targetListId: Long,
+        itemIds: List<Long>
+    ): Int {
+        if (itemIds.isEmpty() || sourceListId == targetListId) return 0
+        val idSet = itemIds.toSet()
+        val sourceItems = dao.getItemsForList(sourceListId)
+            .filter { it.id in idSet }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        if (sourceItems.isEmpty()) return 0
+        val targetItems = dao.getItemsForList(targetListId)
+        val now = System.currentTimeMillis()
+        val startOrder = dao.getMaxSortOrder(targetListId) + 1
+        val plan = planListMerge(
+            targetItems = targetItems,
+            sourceItems = sourceItems,
+            targetListId = targetListId,
+            startSortOrder = startOrder,
+            nowMillis = now
+        )
+        for (updated in plan.itemsToUpdate) {
+            dao.updateItem(updated)
+        }
+        if (plan.itemsToInsert.isNotEmpty()) {
+            dao.insertItems(plan.itemsToInsert)
+        }
+        dao.deleteItemsByIds(sourceItems.map { it.id })
+        dao.touchListUpdatedAt(sourceListId, now)
+        dao.touchListUpdatedAt(targetListId, now)
+        triggerAutoBackupIfEnabled()
+        return sourceItems.size
+    }
+
+    suspend fun bulkMoveItemsToNewList(
+        sourceListId: Long,
+        itemIds: List<Long>,
+        customTitle: String? = null
+    ): Long? {
+        if (itemIds.isEmpty()) return null
+        val idSet = itemIds.toSet()
+        val sourceTitle = dao.getListTitleById(sourceListId)?.trim().orEmpty()
+            .ifEmpty { "Shopping List" }
+        val sourceItems = dao.getItemsForList(sourceListId)
+            .filter { it.id in idSet }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        if (sourceItems.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val resolvedTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
+            ?: resolveUniqueSuffixTitle("$sourceTitle (Moved)")
+        val movedEntities = sourceItems.mapIndexed { index, item ->
+            ShoppingItemEntity(
+                listId = 0L,
+                name = item.name,
+                note = item.note,
+                quantity = item.quantity,
+                unit = item.unit,
+                category = item.category,
+                isChecked = false,
+                checkedAt = null,
+                sortOrder = index,
+                createdAt = now
+            )
+        }
+        val newListId = dao.insertListWithItems(
+            list = ShoppingListEntity(
+                title = resolvedTitle,
+                createdAt = now,
+                updatedAt = now
+            ),
+            items = movedEntities
+        )
+        dao.deleteItemsByIds(sourceItems.map { it.id })
+        dao.touchListUpdatedAt(sourceListId, now)
+        triggerAutoBackupIfEnabled()
+        return newListId
+    }
+
+    suspend fun addAuditItemToList(
+        targetListId: Long?,
+        name: String,
+        quantity: Double,
+        unit: String,
+        category: String
+    ): Long {
+        val customCategories = settingsRepository.settings.first().customCategories
+        val cleanName = name.trim().ifEmpty { "Item" }
+        val safeQty = if (quantity > 0.0) quantity else 1.0
+        val cleanUnit = unit.trim().ifEmpty { "pcs" }
+        val cleanCategory = ShoppingCategory.sanitizeCode(category, customCategories)
+        val now = System.currentTimeMillis()
+
+        if (targetListId != null) {
+            val existingItems = dao.getItemsForList(targetListId)
+            val match = existingItems.firstOrNull {
+                !it.isChecked &&
+                    it.name.trim().equals(cleanName, ignoreCase = true) &&
+                    it.unit.trim().equals(cleanUnit, ignoreCase = true)
+            }
+            if (match != null) {
+                dao.updateItem(match.copy(quantity = match.quantity + safeQty))
+            } else {
+                val nextOrder = dao.getMaxSortOrder(targetListId) + 1
+                dao.insertItem(
+                    ShoppingItemEntity(
+                        listId = targetListId,
+                        name = cleanName,
+                        quantity = safeQty,
+                        unit = cleanUnit,
+                        category = cleanCategory,
+                        isChecked = false,
+                        sortOrder = nextOrder,
+                        createdAt = now
+                    )
+                )
+            }
+            dao.touchListUpdatedAt(targetListId, now)
+            triggerAutoBackupIfEnabled()
+            return targetListId
+        } else {
+            val title = suggestUniqueDayTitle(now)
+            val newId = dao.insertListWithItems(
+                list = ShoppingListEntity(
+                    title = title,
+                    createdAt = now,
+                    updatedAt = now
+                ),
+                items = listOf(
+                    ShoppingItemEntity(
+                        listId = 0L,
+                        name = cleanName,
+                        quantity = safeQty,
+                        unit = cleanUnit,
+                        category = cleanCategory,
+                        isChecked = false,
+                        sortOrder = 0,
+                        createdAt = now
+                    )
+                )
+            )
+            triggerAutoBackupIfEnabled()
+            return newId
+        }
+    }
+
     suspend fun setAllChecked(listId: Long, checked: Boolean) {
         val now = System.currentTimeMillis()
         val currentItems = dao.getItemsForList(listId)

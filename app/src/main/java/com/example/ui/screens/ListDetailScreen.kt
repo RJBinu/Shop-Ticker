@@ -58,13 +58,18 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -157,12 +162,14 @@ import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.ListDetailUiState
+import com.example.ui.components.BulkCategoryPickerDialog
 import com.example.ui.components.CategoryTag
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.MergeListsDialog
 import com.example.ui.components.PasteListSheet
 import com.example.ui.components.SaveTemplateNameDialog
 import com.example.ui.components.StapleTemplatesSheet
+import com.example.ui.components.TargetListPickerDialog
 import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
@@ -204,6 +211,10 @@ fun ListDetailScreen(
     onDuplicateList: () -> Unit = {},
     onMoveUncheckedToNewList: () -> Unit = {},
     onMergeWithList: (targetListId: Long, moveCurrentToTrash: Boolean) -> Unit = { _, _ -> },
+    onBulkDeleteItems: (Set<Long>) -> Unit = {},
+    onBulkRecategorizeItems: (Set<Long>, String) -> Unit = { _, _ -> },
+    onBulkMoveItemsToList: (Set<Long>, Long) -> Unit = { _, _ -> },
+    onBulkMoveItemsToNewList: (Set<Long>) -> Unit = {},
     onBuildCopyText: () -> String,
     onOpenSettings: () -> Unit
 ) {
@@ -231,8 +242,39 @@ fun ListDetailScreen(
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var showMergeDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedItemIds by remember { mutableStateOf(setOf<Long>()) }
+    var showBulkCategoryDialog by remember { mutableStateOf(false) }
+    var showBulkMoveDialog by remember { mutableStateOf(false) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var showCheckedSection by remember(s.collapseTickedByDefault) {
         mutableStateOf(!s.collapseTickedByDefault)
+    }
+
+    val allVisibleItemIds = remember(uiState.uncheckedItems, uiState.checkedItems) {
+        buildSet {
+            uiState.uncheckedItems.forEach { add(it.id) }
+            uiState.checkedItems.forEach { add(it.id) }
+        }
+    }
+    LaunchedEffect(allVisibleItemIds, selectionMode) {
+        if (selectionMode && selectedItemIds.isNotEmpty()) {
+            val pruned = selectedItemIds.intersect(allVisibleItemIds)
+            if (pruned.size != selectedItemIds.size) {
+                selectedItemIds = pruned
+            }
+        }
+    }
+    fun exitSelectionMode() {
+        selectionMode = false
+        selectedItemIds = emptySet()
+    }
+    fun toggleSelection(itemId: Long) {
+        selectedItemIds = if (itemId in selectedItemIds) {
+            selectedItemIds - itemId
+        } else {
+            selectedItemIds + itemId
+        }
     }
 
     var keepScreenAwake by rememberSaveable { mutableStateOf(false) }
@@ -255,7 +297,10 @@ fun ListDetailScreen(
     // Quick-Add bar state (hidden by default until + FAB is pressed)
     var showQuickAddBar by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = activeStepperItemId != null && !showQuickAddBar) {
+    BackHandler(enabled = selectionMode) {
+        exitSelectionMode()
+    }
+    BackHandler(enabled = !selectionMode && activeStepperItemId != null && !showQuickAddBar) {
         activeStepperItemId = null
     }
     var quickInput by remember { mutableStateOf("") }
@@ -384,267 +429,330 @@ fun ListDetailScreen(
                         }
                     ),
                 navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("detail_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.back_cd)
-                        )
+                    if (selectionMode) {
+                        IconButton(
+                            onClick = { exitSelectionMode() },
+                            modifier = Modifier.testTag("exit_selection_mode")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Exit selection mode"
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("detail_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.back_cd)
+                            )
+                        }
                     }
                 },
                 title = {
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showRenameDialog = true }
-                            .padding(vertical = 2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    if (selectionMode) {
+                        Text(
+                            text = "${selectedItemIds.size} selected",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("selection_count_title")
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showRenameDialog = true }
+                                .padding(vertical = 2.dp)
                         ) {
-                            Text(
-                                text = uiState.listTitle.ifEmpty { "Shopping List" },
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Rename list",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        if (uiState.createdAt > 0L && s.showCreatedTimestamp) {
-                            Text(
-                                text = DayNameFormatter.formatDateTimeSubtitle(uiState.createdAt),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = uiState.listTitle.ifEmpty { "Shopping List" },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Rename list",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            if (uiState.createdAt > 0L && s.showCreatedTimestamp) {
+                                Text(
+                                    text = DayNameFormatter.formatDateTimeSubtitle(uiState.createdAt),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            val next = !keepScreenAwake
-                            keepScreenAwake = next
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = if (next) {
-                                        "Screen will stay awake while shopping"
-                                    } else {
-                                        "Screen auto-sleep restored"
-                                    },
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
-                        },
-                        colors = if (keepScreenAwake) {
-                            IconButtonDefaults.iconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        } else {
-                            IconButtonDefaults.iconButtonColors()
-                        },
-                        modifier = Modifier.testTag("keep_awake_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (keepScreenAwake) {
-                                Icons.Rounded.LightMode
-                            } else {
-                                Icons.Outlined.LightMode
-                            },
-                            contentDescription = if (keepScreenAwake) {
-                                "Keep screen awake enabled"
-                            } else {
-                                "Keep screen awake while shopping"
-                            }
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            val text = onBuildCopyText()
-                            if (text.isNotBlank()) {
-                                clipboardManager.setText(AnnotatedString(text))
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Copied list to clipboard")
-                                }
-                            }
-                        },
-                        modifier = Modifier.testTag("copy_list_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy remaining items"
-                        )
-                    }
-                    Box {
+                    if (selectionMode) {
+                        val allSelected = allVisibleItemIds.isNotEmpty() &&
+                            selectedItemIds.size == allVisibleItemIds.size
                         IconButton(
-                            onClick = { showMenu = true },
-                            modifier = Modifier.testTag("detail_more_button")
+                            onClick = {
+                                selectedItemIds = if (allSelected) emptySet() else allVisibleItemIds
+                            },
+                            modifier = Modifier.testTag("selection_select_all_toggle")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.more_options_cd)
+                                imageVector = if (allSelected) {
+                                    Icons.Rounded.Deselect
+                                } else {
+                                    Icons.Rounded.SelectAll
+                                },
+                                contentDescription = if (allSelected) "Clear selection" else "Select all items"
                             )
                         }
-                        DropdownMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Paste more items") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.ContentPaste, contentDescription = null)
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    showPasteMoreSheet = true
-                                },
-                                modifier = Modifier.testTag("paste_more_button")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Add from template") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Bookmarks, contentDescription = null)
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    showTemplatesSheet = true
-                                },
-                                modifier = Modifier.testTag("detail_add_from_template")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Save as staple template") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null)
-                                },
-                                enabled = uiState.totalCount > 0,
-                                onClick = {
-                                    showMenu = false
-                                    showSaveTemplateDialog = true
-                                },
-                                modifier = Modifier.testTag("detail_save_as_template")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Duplicate list") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null)
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    onDuplicateList()
-                                },
-                                modifier = Modifier.testTag("detail_duplicate_list")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Move unchecked to new list") },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null)
-                                },
-                                enabled = uiState.allUncheckedCount > 0,
-                                onClick = {
-                                    showMenu = false
-                                    onMoveUncheckedToNewList()
-                                },
-                                modifier = Modifier.testTag("detail_move_unchecked")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Merge into another list...") },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null)
-                                },
-                                enabled = otherLists.isNotEmpty() && uiState.totalCount > 0,
-                                onClick = {
-                                    showMenu = false
-                                    showMergeDialog = true
-                                },
-                                modifier = Modifier.testTag("detail_merge_list")
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Keep screen awake") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (keepScreenAwake) {
-                                            Icons.Rounded.LightMode
+                    } else {
+                        IconButton(
+                            onClick = {
+                                val next = !keepScreenAwake
+                                keepScreenAwake = next
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        message = if (next) {
+                                            "Screen will stay awake while shopping"
                                         } else {
-                                            Icons.Outlined.LightMode
+                                            "Screen auto-sleep restored"
                                         },
-                                        contentDescription = null
+                                        duration = SnackbarDuration.Short
                                     )
-                                },
-                                trailingIcon = if (keepScreenAwake) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = "On",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                }
+                            },
+                            colors = if (keepScreenAwake) {
+                                IconButtonDefaults.iconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            } else {
+                                IconButtonDefaults.iconButtonColors()
+                            },
+                            modifier = Modifier.testTag("keep_awake_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (keepScreenAwake) {
+                                    Icons.Rounded.LightMode
                                 } else {
-                                    null
+                                    Icons.Outlined.LightMode
                                 },
-                                onClick = {
-                                    showMenu = false
-                                    keepScreenAwake = !keepScreenAwake
-                                },
-                                modifier = Modifier.testTag("menu_keep_awake")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Rename list") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Edit, contentDescription = null)
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    showRenameDialog = true
+                                contentDescription = if (keepScreenAwake) {
+                                    "Keep screen awake enabled"
+                                } else {
+                                    "Keep screen awake while shopping"
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Untick all items") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.DoneAll, contentDescription = null)
-                                },
-                                enabled = uiState.checkedCount > 0,
-                                onClick = {
-                                    showMenu = false
-                                    onUncheckAll()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Delete ticked items") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
-                                },
-                                enabled = uiState.checkedCount > 0,
-                                onClick = {
-                                    showMenu = false
-                                    if (s.confirmBeforeClearTicked) {
-                                        showClearTickedConfirm = true
-                                    } else {
-                                        onDeleteAllChecked()
+                        }
+                        IconButton(
+                            onClick = {
+                                val text = onBuildCopyText()
+                                if (text.isNotBlank()) {
+                                    clipboardManager.setText(AnnotatedString(text))
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Copied list to clipboard")
                                     }
                                 }
+                            },
+                            modifier = Modifier.testTag("copy_list_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy remaining items"
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_title)) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Settings, contentDescription = null)
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    onOpenSettings()
-                                },
-                                modifier = Modifier.testTag("detail_open_settings")
-                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showMenu = true },
+                                modifier = Modifier.testTag("detail_more_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.more_options_cd)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showMenu,
+                                onDismissRequest = { showMenu = false },
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = if (isLiquidGlass) {
+                                    LiquidGlassStyle.dialogColor(isDark)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Select items") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Checklist, contentDescription = null)
+                                    },
+                                    enabled = uiState.totalCount > 0,
+                                    onClick = {
+                                        showMenu = false
+                                        activeStepperItemId = null
+                                        if (showQuickAddBar) closeQuickAddBar()
+                                        selectionMode = true
+                                        selectedItemIds = emptySet()
+                                    },
+                                    modifier = Modifier.testTag("detail_select_items")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Paste more items") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.ContentPaste, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showPasteMoreSheet = true
+                                    },
+                                    modifier = Modifier.testTag("paste_more_button")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Add from template") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Bookmarks, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showTemplatesSheet = true
+                                    },
+                                    modifier = Modifier.testTag("detail_add_from_template")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Save as staple template") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null)
+                                    },
+                                    enabled = uiState.totalCount > 0,
+                                    onClick = {
+                                        showMenu = false
+                                        showSaveTemplateDialog = true
+                                    },
+                                    modifier = Modifier.testTag("detail_save_as_template")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Duplicate list") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        onDuplicateList()
+                                    },
+                                    modifier = Modifier.testTag("detail_duplicate_list")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Move unchecked to new list") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null)
+                                    },
+                                    enabled = uiState.allUncheckedCount > 0,
+                                    onClick = {
+                                        showMenu = false
+                                        onMoveUncheckedToNewList()
+                                    },
+                                    modifier = Modifier.testTag("detail_move_unchecked")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Merge into another list...") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null)
+                                    },
+                                    enabled = otherLists.isNotEmpty() && uiState.totalCount > 0,
+                                    onClick = {
+                                        showMenu = false
+                                        showMergeDialog = true
+                                    },
+                                    modifier = Modifier.testTag("detail_merge_list")
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Keep screen awake") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (keepScreenAwake) {
+                                                Icons.Rounded.LightMode
+                                            } else {
+                                                Icons.Outlined.LightMode
+                                            },
+                                            contentDescription = null
+                                        )
+                                    },
+                                    trailingIcon = if (keepScreenAwake) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "On",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        keepScreenAwake = !keepScreenAwake
+                                    },
+                                    modifier = Modifier.testTag("menu_keep_awake")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rename list") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showRenameDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Untick all items") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.DoneAll, contentDescription = null)
+                                    },
+                                    enabled = uiState.checkedCount > 0,
+                                    onClick = {
+                                        showMenu = false
+                                        onUncheckAll()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete ticked items") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                                    },
+                                    enabled = uiState.checkedCount > 0,
+                                    onClick = {
+                                        showMenu = false
+                                        if (s.confirmBeforeClearTicked) {
+                                            showClearTickedConfirm = true
+                                        } else {
+                                            onDeleteAllChecked()
+                                        }
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.settings_title)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Settings, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        onOpenSettings()
+                                    },
+                                    modifier = Modifier.testTag("detail_open_settings")
+                                )
+                            }
                         }
                     }
                 }
@@ -652,7 +760,7 @@ fun ListDetailScreen(
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = !showQuickAddBar,
+                visible = !showQuickAddBar && !selectionMode,
                 enter = scaleIn() + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
@@ -672,7 +780,20 @@ fun ListDetailScreen(
         },
         bottomBar = {
             AnimatedVisibility(
-                visible = showQuickAddBar,
+                visible = selectionMode,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            ) {
+                BulkSelectionActionBar(
+                    selectedCount = selectedItemIds.size,
+                    isDark = isDark,
+                    onRecategorize = { showBulkCategoryDialog = true },
+                    onMove = { showBulkMoveDialog = true },
+                    onDelete = { showBulkDeleteConfirm = true }
+                )
+            }
+            AnimatedVisibility(
+                visible = showQuickAddBar && !selectionMode,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
             ) {
@@ -1046,10 +1167,13 @@ fun ListDetailScreen(
                                         isDark = isDark,
                                         showCategoryTag = false,
                                         showDragHandle = false,
+                                        selectionMode = selectionMode,
+                                        isSelected = item.id in selectedItemIds,
+                                        onToggleSelection = { toggleSelection(item.id) },
                                         isDragging = false,
                                         isAnyDragging = false,
                                         dragOffsetY = 0f,
-                                        isStepperExpanded = activeStepperItemId == item.id,
+                                        isStepperExpanded = !selectionMode && activeStepperItemId == item.id,
                                         onOpenStepper = {
                                             activeStepperItemId = item.id
                                             stepperInteractionNonce++
@@ -1100,11 +1224,14 @@ fun ListDetailScreen(
                                     settings = s,
                                     isDark = isDark,
                                     showCategoryTag = true,
-                                    showDragHandle = canReorder,
+                                    showDragHandle = canReorder && !selectionMode,
+                                    selectionMode = selectionMode,
+                                    isSelected = item.id in selectedItemIds,
+                                    onToggleSelection = { toggleSelection(item.id) },
                                     isDragging = isThisDragging,
                                     isAnyDragging = isAnyDragging,
                                     dragOffsetY = if (isThisDragging) draggingOffsetY else 0f,
-                                    isStepperExpanded = activeStepperItemId == item.id,
+                                    isStepperExpanded = !selectionMode && activeStepperItemId == item.id,
                                     onOpenStepper = {
                                         activeStepperItemId = item.id
                                         stepperInteractionNonce++
@@ -1189,10 +1316,13 @@ fun ListDetailScreen(
                                         isDark = isDark,
                                         showCategoryTag = true,
                                         showDragHandle = false,
+                                        selectionMode = selectionMode,
+                                        isSelected = item.id in selectedItemIds,
+                                        onToggleSelection = { toggleSelection(item.id) },
                                         isDragging = false,
                                         isAnyDragging = draggingItemId != null,
                                         dragOffsetY = 0f,
-                                        isStepperExpanded = activeStepperItemId == item.id,
+                                        isStepperExpanded = !selectionMode && activeStepperItemId == item.id,
                                         onOpenStepper = {
                                             activeStepperItemId = item.id
                                             stepperInteractionNonce++
@@ -1248,6 +1378,12 @@ fun ListDetailScreen(
     if (showClearTickedConfirm) {
         AlertDialog(
             onDismissRequest = { showClearTickedConfirm = false },
+            containerColor = if (isLiquidGlass) {
+                LiquidGlassStyle.dialogColor(isDark)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
             title = { Text("Delete ticked items?") },
             text = { Text("Remove all ${uiState.checkedCount} ticked items from this list?") },
             confirmButton = {
@@ -1266,6 +1402,92 @@ fun ListDetailScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showBulkDeleteConfirm && selectedItemIds.isNotEmpty()) {
+        val deleteCount = selectedItemIds.size
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            containerColor = if (isLiquidGlass) {
+                LiquidGlassStyle.dialogColor(isDark)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+            title = { Text("Delete $deleteCount selected item${if (deleteCount == 1) "" else "s"}?") },
+            text = { Text("These items will be permanently removed from \"${uiState.listTitle}\".") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val ids = selectedItemIds
+                        showBulkDeleteConfirm = false
+                        exitSelectionMode()
+                        onBulkDeleteItems(ids)
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Deleted $deleteCount item${if (deleteCount == 1) "" else "s"}"
+                            )
+                        }
+                    },
+                    modifier = Modifier.testTag("confirm_bulk_delete_button")
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showBulkCategoryDialog && selectedItemIds.isNotEmpty()) {
+        val selectedCount = selectedItemIds.size
+        BulkCategoryPickerDialog(
+            selectedCount = selectedCount,
+            categories = ShoppingCategory.allCategories(s.customCategories),
+            onSelectCategory = { category ->
+                val ids = selectedItemIds
+                showBulkCategoryDialog = false
+                exitSelectionMode()
+                onBulkRecategorizeItems(ids, category.code)
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        "Moved $selectedCount item${if (selectedCount == 1) "" else "s"} to ${category.label}"
+                    )
+                }
+            },
+            onDismiss = { showBulkCategoryDialog = false }
+        )
+    }
+
+    if (showBulkMoveDialog && selectedItemIds.isNotEmpty()) {
+        val selectedCount = selectedItemIds.size
+        TargetListPickerDialog(
+            title = "Move $selectedCount item${if (selectedCount == 1) "" else "s"}",
+            subtitle = "Choose a destination list or move them to a brand new list. Matching unchecked items combine automatically.",
+            targetLists = otherLists,
+            newListLabel = "Move to a new list",
+            onSelectList = { target ->
+                val ids = selectedItemIds
+                showBulkMoveDialog = false
+                exitSelectionMode()
+                onBulkMoveItemsToList(ids, target.list.id)
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        "Moved $selectedCount item${if (selectedCount == 1) "" else "s"} to \"${target.list.title}\""
+                    )
+                }
+            },
+            onCreateNewList = {
+                val ids = selectedItemIds
+                showBulkMoveDialog = false
+                exitSelectionMode()
+                onBulkMoveItemsToNewList(ids)
+            },
+            onDismiss = { showBulkMoveDialog = false }
         )
     }
 
@@ -1371,6 +1593,95 @@ fun ListDetailScreen(
     }
 }
 
+@Composable
+private fun BulkSelectionActionBar(
+    selectedCount: Int,
+    isDark: Boolean,
+    onRecategorize: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+    val enabled = selectedCount > 0
+    Surface(
+        color = if (isLiquidGlass) {
+            LiquidGlassStyle.barColor(isDark)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+        tonalElevation = if (isLiquidGlass) 0.dp else 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .testTag("bulk_action_bar")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 720.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = onRecategorize,
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("bulk_action_category")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Category,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Category", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalButton(
+                onClick = onMove,
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("bulk_action_move")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Move", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalButton(
+                onClick = onDelete,
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(
+                        alpha = if (enabled) 0.9f else 0.4f
+                    ),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("bulk_action_delete")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Delete", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ShoppingItemRow(
@@ -1379,6 +1690,9 @@ private fun ShoppingItemRow(
     isDark: Boolean,
     showCategoryTag: Boolean,
     showDragHandle: Boolean,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
     isDragging: Boolean,
     isAnyDragging: Boolean,
     dragOffsetY: Float,
@@ -1508,7 +1822,7 @@ private fun ShoppingItemRow(
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = settings.swipeToDeleteEnabled && !isAnyDragging,
+        enableDismissFromEndToStart = settings.swipeToDeleteEnabled && !isAnyDragging && !selectionMode,
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -1553,6 +1867,8 @@ private fun ShoppingItemRow(
             settings.showCardBorders,
             item.isChecked,
             isDragging,
+            isSelected,
+            selectionMode,
             isDark,
             isLiquidGlass,
             settings.subtleItemColors,
@@ -1561,7 +1877,7 @@ private fun ShoppingItemRow(
             primaryColor
         ) {
             when {
-                isDragging -> BorderStroke(1.5.dp, primaryColor)
+                isDragging || (selectionMode && isSelected) -> BorderStroke(1.8.dp, primaryColor)
                 isLiquidGlass -> LiquidGlassStyle.borderStroke(
                     isDark = isDark,
                     accent = if (settings.subtleItemColors && !item.isChecked) itemTone.accent else null
@@ -1597,17 +1913,23 @@ private fun ShoppingItemRow(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {
-                        if (isStepperExpanded) {
+                        if (selectionMode) {
+                            onToggleSelection()
+                        } else if (isStepperExpanded) {
                             onCloseStepper()
                         }
                     },
                     onLongClick = {
-                        if (settings.hapticFeedback) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (selectionMode) {
+                            onToggleSelection()
+                        } else {
+                            if (settings.hapticFeedback) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            onEditItem()
                         }
-                        onEditItem()
                     },
-                    onLongClickLabel = "Edit ${item.name}"
+                    onLongClickLabel = if (selectionMode) "Toggle ${item.name} selection" else "Edit ${item.name}"
                 )
                 .testTag("shopping_item_row_${item.id}")
         ) {
@@ -1618,24 +1940,34 @@ private fun ShoppingItemRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = onToggle,
+                    onClick = {
+                        if (selectionMode) {
+                            onToggleSelection()
+                        } else {
+                            onToggle()
+                        }
+                    },
                     modifier = Modifier
                         .size(48.dp)
-                        .alpha(contentAlpha)
-                        .testTag("tick_item_${item.id}")
+                        .alpha(if (selectionMode) 1f else contentAlpha)
+                        .testTag(if (selectionMode) "select_item_${item.id}" else "tick_item_${item.id}")
                 ) {
                     Icon(
-                        imageVector = if (item.isChecked) {
-                            Icons.Rounded.CheckCircle
-                        } else {
-                            Icons.Outlined.Circle
+                        imageVector = when {
+                            selectionMode && isSelected -> Icons.Rounded.CheckBox
+                            selectionMode -> Icons.Rounded.CheckBoxOutlineBlank
+                            item.isChecked -> Icons.Rounded.CheckCircle
+                            else -> Icons.Outlined.Circle
                         },
-                        contentDescription = if (item.isChecked) {
-                            "Untick ${item.name}"
-                        } else {
-                            "Tick ${item.name}"
+                        contentDescription = when {
+                            selectionMode && isSelected -> "Deselect ${item.name}"
+                            selectionMode -> "Select ${item.name}"
+                            item.isChecked -> "Untick ${item.name}"
+                            else -> "Tick ${item.name}"
                         },
                         tint = when {
+                            selectionMode && isSelected -> MaterialTheme.colorScheme.primary
+                            selectionMode -> MaterialTheme.colorScheme.onSurfaceVariant
                             item.isChecked -> MaterialTheme.colorScheme.primary
                             isDark -> MaterialTheme.colorScheme.onSurfaceVariant
                             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
@@ -1818,7 +2150,7 @@ private fun ShoppingItemRow(
                     }
                 }
 
-                if (showDragHandle && !item.isChecked && !isStepperExpanded) {
+                if (showDragHandle && !item.isChecked && !isStepperExpanded && !selectionMode) {
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -1850,7 +2182,7 @@ private fun ShoppingItemRow(
                     }
                 }
 
-                if (item.isChecked) {
+                if (item.isChecked && !selectionMode) {
                     Spacer(modifier = Modifier.width(2.dp))
                     IconButton(
                         onClick = {

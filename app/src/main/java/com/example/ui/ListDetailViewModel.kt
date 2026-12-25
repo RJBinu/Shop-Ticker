@@ -254,6 +254,43 @@ class ListDetailViewModel(
         }
     }
 
+    fun bulkDeleteItems(itemIds: Set<Long>) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkDeleteItems(itemIds.toList(), listId)
+        }
+    }
+
+    fun bulkRecategorizeItems(itemIds: Set<Long>, categoryCode: String) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkRecategorizeItems(itemIds.toList(), listId, categoryCode)
+        }
+    }
+
+    fun bulkMoveItemsToExistingList(
+        itemIds: Set<Long>,
+        targetListId: Long,
+        onComplete: (Int) -> Unit
+    ) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            val moved = repository.bulkMoveItemsToList(listId, targetListId, itemIds.toList())
+            onComplete(moved)
+        }
+    }
+
+    fun bulkMoveItemsToNewList(
+        itemIds: Set<Long>,
+        onCreated: (Long?) -> Unit
+    ) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            val newId = repository.bulkMoveItemsToNewList(listId, itemIds.toList())
+            onCreated(newId)
+        }
+    }
+
     fun renameList(newTitle: String) {
         viewModelScope.launch {
             repository.renameList(listId, newTitle)

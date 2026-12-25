@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -61,6 +62,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +75,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +83,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -90,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AuditRecordEntity
+import com.example.data.ShoppingListWithItems
 import com.example.data.ThemeMode
 import com.example.domain.AuditBucket
 import com.example.domain.AuditComputationResult
@@ -106,11 +112,20 @@ import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
 import com.example.ui.components.CategoryTag
 import com.example.ui.components.MathConfirmWarningDialog
+import com.example.ui.components.TargetListPickerDialog
 import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
 import com.example.ui.theme.liquidGlassSheen
+import kotlinx.coroutines.launch
+
+private data class AuditReAddRequest(
+    val name: String,
+    val quantity: Double,
+    val unit: String,
+    val category: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -128,11 +143,15 @@ fun AuditScreen(
     onSelectListFilter: (String?) -> Unit,
     onClearAllFilters: () -> Unit,
     onDeleteAuditRecord: (Long) -> Unit,
-    onClearAuditHistory: () -> Unit
+    onClearAuditHistory: () -> Unit,
+    targetLists: List<ShoppingListWithItems> = emptyList(),
+    onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val controls = uiState.controls
     val analytics = uiState.analytics
     val settings = uiState.settings
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val systemDark = isSystemInDarkTheme()
     val isDark = when (settings.themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -148,6 +167,7 @@ fun AuditScreen(
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -215,6 +235,13 @@ fun AuditScreen(
             onSelectListFilter = onSelectListFilter,
             onClearAllFilters = onClearAllFilters,
             onDeleteAuditRecord = onDeleteAuditRecord,
+            targetLists = targetLists,
+            onAddAuditItemToList = onAddAuditItemToList,
+            onAuditItemAdded = { message ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(message)
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -252,6 +279,9 @@ fun AuditTabContent(
     onSelectListFilter: (String?) -> Unit,
     onClearAllFilters: () -> Unit,
     onDeleteAuditRecord: (Long) -> Unit,
+    targetLists: List<ShoppingListWithItems> = emptyList(),
+    onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> },
+    onAuditItemAdded: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val controls = uiState.controls
@@ -270,6 +300,7 @@ fun AuditTabContent(
     var showCategoryDropdown by remember { mutableStateOf(false) }
     var showUnitDropdown by remember { mutableStateOf(false) }
     var showListDropdown by remember { mutableStateOf(false) }
+    var reAddTarget by remember { mutableStateOf<AuditReAddRequest?>(null) }
     val focusManager = LocalFocusManager.current
 
     var searchFieldValue by remember {
@@ -602,7 +633,13 @@ fun AuditTabContent(
                                             )
                                             DropdownMenu(
                                                 expanded = showCategoryDropdown,
-                                                onDismissRequest = { showCategoryDropdown = false }
+                                                onDismissRequest = { showCategoryDropdown = false },
+                                                shape = RoundedCornerShape(16.dp),
+                                                containerColor = if (isLiquidGlass) {
+                                                    LiquidGlassStyle.dialogColor(isDark)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                }
                                             ) {
                                                 DropdownMenuItem(
                                                     text = { Text("All categories") },
@@ -651,7 +688,13 @@ fun AuditTabContent(
                                             )
                                             DropdownMenu(
                                                 expanded = showUnitDropdown,
-                                                onDismissRequest = { showUnitDropdown = false }
+                                                onDismissRequest = { showUnitDropdown = false },
+                                                shape = RoundedCornerShape(16.dp),
+                                                containerColor = if (isLiquidGlass) {
+                                                    LiquidGlassStyle.dialogColor(isDark)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                }
                                             ) {
                                                 DropdownMenuItem(
                                                     text = { Text("All units") },
@@ -693,7 +736,13 @@ fun AuditTabContent(
                                             )
                                             DropdownMenu(
                                                 expanded = showListDropdown,
-                                                onDismissRequest = { showListDropdown = false }
+                                                onDismissRequest = { showListDropdown = false },
+                                                shape = RoundedCornerShape(16.dp),
+                                                containerColor = if (isLiquidGlass) {
+                                                    LiquidGlassStyle.dialogColor(isDark)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                }
                                             ) {
                                                 DropdownMenuItem(
                                                     text = { Text("All lists") },
@@ -883,6 +932,14 @@ fun AuditTabContent(
                             record = record,
                             customCategories = settings.customCategories,
                             isDark = isDark,
+                            onAddToList = {
+                                reAddTarget = AuditReAddRequest(
+                                    name = record.itemName,
+                                    quantity = record.quantity,
+                                    unit = record.unit,
+                                    category = record.category
+                                )
+                            },
                             onDelete = { onDeleteAuditRecord(record.id) },
                             modifier = Modifier.animateItem()
                         )
@@ -892,15 +949,60 @@ fun AuditTabContent(
                         items = analytics.groupedItems,
                         key = { "audit_group_${it.key}" }
                     ) { grouped ->
+                        val defaultQty = if (grouped.purchaseCount > 0) {
+                            (grouped.totalQuantity / grouped.purchaseCount).coerceAtLeast(1.0)
+                        } else {
+                            grouped.totalQuantity.coerceAtLeast(1.0)
+                        }
                         GroupedAuditRow(
                             grouped = grouped,
                             isDark = isDark,
+                            onAddToList = {
+                                reAddTarget = AuditReAddRequest(
+                                    name = grouped.itemName,
+                                    quantity = defaultQty,
+                                    unit = grouped.unit,
+                                    category = grouped.category.code
+                                )
+                            },
                             modifier = Modifier.animateItem()
                         )
                     }
                 }
             }
         }
+    }
+
+    reAddTarget?.let { req ->
+        TargetListPickerDialog(
+            title = "Add \"${req.name}\" to list",
+            subtitle = "${formatQuantityWithUnit(req.quantity, req.unit)} · Pick an active list or start a new one.",
+            targetLists = targetLists,
+            newListLabel = "Create a new list with this item",
+            onSelectList = { target ->
+                reAddTarget = null
+                onAddAuditItemToList(
+                    target.list.id,
+                    req.name,
+                    req.quantity,
+                    req.unit,
+                    req.category
+                )
+                onAuditItemAdded("Added ${req.name} to \"${target.list.title}\"")
+            },
+            onCreateNewList = {
+                reAddTarget = null
+                onAddAuditItemToList(
+                    null,
+                    req.name,
+                    req.quantity,
+                    req.unit,
+                    req.category
+                )
+                onAuditItemAdded("Created a new list with ${req.name}")
+            },
+            onDismiss = { reAddTarget = null }
+        )
     }
 }
 
@@ -1030,7 +1132,7 @@ private fun AuditStatTile(
     modifier: Modifier = Modifier
 ) {
     val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (isLiquidGlass) {
@@ -1228,6 +1330,7 @@ private fun AuditEntryRow(
     record: AuditRecordEntity,
     customCategories: List<CustomCategory>,
     isDark: Boolean,
+    onAddToList: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1333,6 +1436,18 @@ private fun AuditEntryRow(
             }
 
             IconButton(
+                onClick = onAddToList,
+                modifier = Modifier.testTag("audit_add_entry_${record.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AddShoppingCart,
+                    contentDescription = "Add ${record.itemName} to a shopping list",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
                 onClick = onDelete,
                 modifier = Modifier.testTag("delete_audit_entry_${record.id}")
             ) {
@@ -1342,7 +1457,7 @@ private fun AuditEntryRow(
                     tint = if (isDark) {
                         MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
                     } else {
-                        Color(0xFFE55353)
+                        MaterialTheme.colorScheme.error
                     },
                     modifier = Modifier.size(20.dp)
                 )
@@ -1355,6 +1470,7 @@ private fun AuditEntryRow(
 private fun GroupedAuditRow(
     grouped: GroupedAuditItem,
     isDark: Boolean,
+    onAddToList: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isLiquidGlass = LocalLiquidGlassEnabled.current
@@ -1449,6 +1565,18 @@ private fun GroupedAuditRow(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onAddToList,
+                modifier = Modifier.testTag("audit_add_grouped_${grouped.key}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AddShoppingCart,
+                    contentDescription = "Add ${grouped.itemName} to a shopping list",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
