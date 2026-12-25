@@ -72,6 +72,7 @@ import com.example.data.AppSettings
 import com.example.data.BackupStatus
 import com.example.data.ThemeMode
 import com.example.data.UpdateCheckState
+import com.example.data.UpdateDownloadState
 import com.example.domain.DayNameFormatter
 import com.example.domain.formatQuantity
 import com.example.ui.CloudSyncStatus
@@ -114,6 +115,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
     var selectedCategory by rememberSaveable { mutableStateOf<SettingsCategoryPage?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
@@ -122,7 +124,6 @@ fun SettingsScreen(
     var prefixInput by remember(settings.listNamePrefix) {
         mutableStateOf(settings.listNamePrefix)
     }
-    var hasQueuedApkDownload by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selectedCategory != null) {
         selectedCategory = null
@@ -444,10 +445,17 @@ fun SettingsScreen(
 
                             if (updatesVisible) {
                                 item(key = "nav_updates") {
-                                    val updateSummary = when (val state = updateState) {
-                                        is UpdateCheckState.UpdateAvailable -> "Update available: ${state.release.tagName}"
-                                        is UpdateCheckState.UpToDate -> "Up to date · v${BuildConfig.VERSION_NAME}"
-                                        else -> "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                    val updateSummary = when (val dl = updateDownloadState) {
+                                        is UpdateDownloadState.Downloading -> {
+                                            val pct = dl.progress?.let { "${(it * 100).toInt()}%" }
+                                            if (pct != null) "Downloading update · $pct" else "Downloading update..."
+                                        }
+                                        is UpdateDownloadState.ReadyToInstall -> "Ready to install"
+                                        else -> when (val state = updateState) {
+                                            is UpdateCheckState.UpdateAvailable -> "Update available · ${state.release.tagName}"
+                                            is UpdateCheckState.UpToDate -> "Up to date · v${BuildConfig.VERSION_NAME}"
+                                            else -> "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                        }
                                     }
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.UPDATES.title,
@@ -523,13 +531,13 @@ fun SettingsScreen(
 
                                         SettingsCategoryPage.UPDATES -> UpdatesSettingsPageContent(
                                             updateState = updateState,
-                                            hasQueuedApkDownload = hasQueuedApkDownload,
-                                            onCheckForUpdates = {
-                                                hasQueuedApkDownload = false
-                                                viewModel.checkForUpdates()
+                                            downloadState = updateDownloadState,
+                                            onCheckForUpdates = { viewModel.checkForUpdates(context) },
+                                            onDownloadUpdate = { release ->
+                                                viewModel.startUpdateDownload(context, release)
                                             },
-                                            onMarkApkQueued = { hasQueuedApkDownload = true },
-                                            onNotifyStatus = viewModel::notifyStatus,
+                                            onCancelDownload = viewModel::cancelUpdateDownload,
+                                            onInstallUpdate = { viewModel.installDownloadedUpdate(context) },
                                             onOpenExternalUrl = ::openExternalUrl
                                         )
                                     }

@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.app.DownloadManager
-import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -20,20 +18,24 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,7 +45,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +60,7 @@ import com.example.data.CardCornerStyle
 import com.example.data.CardDensity
 import com.example.data.DayFormatStyle
 import com.example.data.FontScaleOption
+import com.example.data.GitHubReleaseInfo
 import com.example.data.HomeLayoutMode
 import com.example.data.ItemSortOrder
 import com.example.data.ListSortOrder
@@ -64,6 +68,7 @@ import com.example.data.RefreshRatePreference
 import com.example.data.ThemeMode
 import com.example.data.TintIntensity
 import com.example.data.UpdateCheckState
+import com.example.data.UpdateDownloadState
 import com.example.domain.DayNameFormatter
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
@@ -626,56 +631,75 @@ internal fun BackupSettingsPageContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UpdatesSettingsPageContent(
     updateState: UpdateCheckState,
-    hasQueuedApkDownload: Boolean,
+    downloadState: UpdateDownloadState,
     onCheckForUpdates: () -> Unit,
-    onMarkApkQueued: () -> Unit,
-    onNotifyStatus: (String) -> Unit,
+    onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
+    onCancelDownload: () -> Unit,
+    onInstallUpdate: () -> Unit,
     onOpenExternalUrl: (String) -> Unit
 ) {
-    val context = LocalContext.current
+    val isChecking = updateState is UpdateCheckState.Checking
+    val isDownloading = downloadState is UpdateDownloadState.Downloading
 
     SettingsPageCard(modifier = Modifier.testTag("settings_page_updates")) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Header row: current version + Check Update button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(end = 12.dp)
                 ) {
-                    Text(
-                        text = "Installed Version",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(9.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Shop Ticker",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Button(
+                OutlinedButton(
                     onClick = onCheckForUpdates,
-                    enabled = updateState !is UpdateCheckState.Checking,
+                    enabled = !isChecking && !isDownloading,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("check_update_button")
                 ) {
-                    if (updateState is UpdateCheckState.Checking) {
+                    if (isChecking) {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -687,7 +711,7 @@ internal fun UpdatesSettingsPageContent(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Check Update")
+                        Text("Check")
                     }
                 }
             }
@@ -695,28 +719,37 @@ internal fun UpdatesSettingsPageContent(
             when (updateState) {
                 UpdateCheckState.Idle -> {
                     Text(
-                        text = "Tap Check Update to look for newer APK releases on GitHub.",
+                        text = "Check for a newer version of Shop Ticker.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 UpdateCheckState.Checking -> {
-                    Text(
-                        text = "Checking GitHub Releases for a newer version...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LinearProgressIndicator(
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .testTag("update_check_progress")
+                        )
+                        Text(
+                            text = "Checking for updates...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 is UpdateCheckState.UpdateAvailable -> {
                     val release = updateState.release
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         border = BorderStroke(
                             1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -724,104 +757,187 @@ internal fun UpdatesSettingsPageContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "Update available: ${release.tagName}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            val assetSummary = buildString {
-                                append("Current: v${updateState.currentVersion}")
-                                if (!release.apkFileName.isNullOrBlank()) {
-                                    append(" · ${release.apkFileName}")
-                                }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Update ${release.tagName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                                 release.apkSizeBytes?.let { bytes ->
-                                    append(" (${AppUpdateManager.formatByteSize(bytes)})")
+                                    Text(
+                                        text = AppUpdateManager.formatByteSize(bytes),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
                                 }
                             }
-                            Text(
-                                text = assetSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+
                             if (release.releaseNotes.isNotBlank()) {
                                 Text(
                                     text = release.releaseNotes,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 4,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
 
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        val url = release.apkDownloadUrl
-                                        if (url != null) {
-                                            val fileName = release.apkFileName
-                                                ?: "shopticker-${release.tagName}.apk"
-                                            AppUpdateManager.enqueueApkDownload(
-                                                context = context,
-                                                downloadUrl = url,
-                                                fileName = fileName
-                                            ).onSuccess {
-                                                onMarkApkQueued()
-                                                onNotifyStatus("Downloading $fileName to Downloads")
-                                            }.onFailure {
-                                                onOpenExternalUrl(url)
+                            when (downloadState) {
+                                is UpdateDownloadState.Downloading -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (downloadState.progress != null) {
+                                            LinearProgressIndicator(
+                                                progress = { downloadState.progress },
+                                                strokeCap = StrokeCap.Round,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .testTag("update_download_progress")
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(
+                                                strokeCap = StrokeCap.Round,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .testTag("update_download_progress")
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val progressLabel = buildString {
+                                                downloadState.progress?.let { p ->
+                                                    append("${(p * 100).toInt().coerceIn(0, 100)}% · ")
+                                                }
+                                                append(AppUpdateManager.formatByteSize(downloadState.downloadedBytes))
+                                                downloadState.totalBytes?.takeIf { it > 0L }?.let { total ->
+                                                    append(" / ${AppUpdateManager.formatByteSize(total)}")
+                                                }
                                             }
-                                        } else {
-                                            onOpenExternalUrl(release.releasePageUrl)
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("download_update_apk_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        if (release.apkDownloadUrl != null) {
-                                            "Download in App"
-                                        } else {
-                                            "Download Release"
-                                        }
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = { onOpenExternalUrl(release.releasePageUrl) },
-                                    modifier = Modifier.testTag("open_github_release_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("GitHub Releases")
-                                }
-
-                                if (hasQueuedApkDownload) {
-                                    TextButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                                            Text(
+                                                text = progressLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            TextButton(
+                                                onClick = onCancelDownload,
+                                                modifier = Modifier.testTag("cancel_download_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Cancel")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                is UpdateDownloadState.ReadyToInstall -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Downloaded (${AppUpdateManager.formatByteSize(downloadState.sizeBytes)}) · Ready to install",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Button(
+                                            onClick = onInstallUpdate,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("install_update_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.InstallMobile,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Install Update")
+                                        }
+                                    }
+                                }
+
+                                is UpdateDownloadState.Failed -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = downloadState.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        Button(
+                                            onClick = { onDownloadUpdate(release) },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("retry_download_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Retry Download")
+                                        }
+                                    }
+                                }
+
+                                UpdateDownloadState.Idle -> {
+                                    Button(
+                                        onClick = {
+                                            if (release.apkDownloadUrl != null) {
+                                                onDownloadUpdate(release)
+                                            } else {
+                                                onOpenExternalUrl(release.releasePageUrl)
                                             }
                                         },
-                                        modifier = Modifier.testTag("open_downloads_button")
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("download_update_apk_button")
                                     ) {
-                                        Text("Open Downloads")
+                                        Icon(
+                                            imageVector = if (release.apkDownloadUrl != null) {
+                                                Icons.Rounded.Download
+                                            } else {
+                                                Icons.AutoMirrored.Rounded.OpenInNew
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            if (release.apkDownloadUrl != null) {
+                                                "Download Update"
+                                            } else {
+                                                "Open Release"
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -831,54 +947,42 @@ internal fun UpdatesSettingsPageContent(
 
                 is UpdateCheckState.UpToDate -> {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "You are on the latest version already",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                            TextButton(
-                                onClick = { onOpenExternalUrl(updateState.releasePageUrl) },
-                                modifier = Modifier.testTag("open_github_release_button")
-                            ) {
-                                Text("GitHub")
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "You are on the latest version already",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
                         }
                     }
                 }
 
                 is UpdateCheckState.Error -> {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
@@ -897,7 +1001,7 @@ internal fun UpdatesSettingsPageContent(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Open GitHub Releases")
+                                    Text("Open Releases")
                                 }
                             }
                         }

@@ -205,15 +205,91 @@ class SettingsCategoryNavigationTest {
                         latestVersion = "v1.0.18",
                         releasePageUrl = "https://github.com/RJBinu/Shop-Ticker/releases/tag/v1.0.18"
                     ),
-                    hasQueuedApkDownload = false,
+                    downloadState = com.example.data.UpdateDownloadState.Idle,
                     onCheckForUpdates = {},
-                    onMarkApkQueued = {},
-                    onNotifyStatus = {},
+                    onDownloadUpdate = {},
+                    onCancelDownload = {},
+                    onInstallUpdate = {},
                     onOpenExternalUrl = {}
                 )
             }
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("You are on the latest version already").assertIsDisplayed()
+    }
+
+    @Test
+    fun `updates page shows progress bar while downloading update`() {
+        val sampleRelease = com.example.data.GitHubReleaseInfo(
+            tagName = "v2.0.0",
+            releaseName = "Shop Ticker v2.0.0",
+            releaseNotes = "Bug fixes",
+            releasePageUrl = "https://github.com/RJBinu/Shop-Ticker/releases/tag/v2.0.0",
+            apkDownloadUrl = "https://example.com/app.apk",
+            apkFileName = "shopticker-v2.0.0.apk",
+            apkSizeBytes = 10_000_000L
+        )
+        composeTestRule.setContent {
+            DayCartTheme {
+                com.example.ui.screens.UpdatesSettingsPageContent(
+                    updateState = com.example.data.UpdateCheckState.UpdateAvailable(
+                        currentVersion = "1.0.18",
+                        release = sampleRelease
+                    ),
+                    downloadState = com.example.data.UpdateDownloadState.Downloading(
+                        progress = 0.45f,
+                        downloadedBytes = 4_500_000L,
+                        totalBytes = 10_000_000L
+                    ),
+                    onCheckForUpdates = {},
+                    onDownloadUpdate = {},
+                    onCancelDownload = {},
+                    onInstallUpdate = {},
+                    onOpenExternalUrl = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
+        composeTestRule.onNodeWithText("45%", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("cancel_download_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `updates page shows install button after download finishes`() {
+        val sampleRelease = com.example.data.GitHubReleaseInfo(
+            tagName = "v2.0.0",
+            releaseName = "Shop Ticker v2.0.0",
+            releaseNotes = "Bug fixes",
+            releasePageUrl = "https://github.com/RJBinu/Shop-Ticker/releases/tag/v2.0.0",
+            apkDownloadUrl = "https://example.com/app.apk",
+            apkFileName = "shopticker-v2.0.0.apk",
+            apkSizeBytes = 10_000_000L
+        )
+        var installTapped = false
+        composeTestRule.setContent {
+            DayCartTheme {
+                com.example.ui.screens.UpdatesSettingsPageContent(
+                    updateState = com.example.data.UpdateCheckState.UpdateAvailable(
+                        currentVersion = "1.0.18",
+                        release = sampleRelease
+                    ),
+                    downloadState = com.example.data.UpdateDownloadState.ReadyToInstall(
+                        apkFile = java.io.File("/tmp/fake.apk"),
+                        fileName = "shopticker-v2.0.0.apk",
+                        sizeBytes = 10_000_000L
+                    ),
+                    onCheckForUpdates = {},
+                    onDownloadUpdate = {},
+                    onCancelDownload = {},
+                    onInstallUpdate = { installTapped = true },
+                    onOpenExternalUrl = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("install_update_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("install_update_button").performClick()
+        assertEquals(true, installTapped)
     }
 }

@@ -1,12 +1,18 @@
 package com.example.data
 
-import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
-import android.os.Environment
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -38,6 +44,31 @@ sealed interface UpdateCheckState {
         val message: String,
         val releasePageUrl: String? = null
     ) : UpdateCheckState
+}
+
+sealed interface UpdateDownloadState {
+    data object Idle : UpdateDownloadState
+    data class Downloading(
+        val progress: Float?,
+        val downloadedBytes: Long,
+        val totalBytes: Long?
+    ) : UpdateDownloadState
+
+    data class ReadyToInstall(
+        val apkFile: File,
+        val fileName: String,
+        val sizeBytes: Long
+    ) : UpdateDownloadState
+
+    data class Failed(
+        val message: String
+    ) : UpdateDownloadState
+}
+
+sealed interface InstallLaunchResult {
+    data object Launched : InstallLaunchResult
+    data object NeedsPermission : InstallLaunchResult
+    data class Failed(val message: String) : InstallLaunchResult
 }
 
 object AppUpdateManager {
@@ -332,26 +363,210 @@ object AppUpdateManager {
         )
     }
 
-    fun enqueueApkDownload(
-        context: Context,
-        downloadUrl: String,
-        fileName: String
-    ): Result<Long> = runCatching {
-        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-            ?: error("System Download Manager is unavailable")
-        val safeName = fileName.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank {
+    fun sanitizeApkFileName(rawName: String, tagName: String? = null): String {
+        val fallback = if (!tagName.isNullOrBlank()) {
+            "shopticker-$tagName.apk"
+        } else {
             "shopticker-update.apk"
         }
-        val request = DownloadManager.Request(Uri.parse(downloadUrl)).apply {
-            setTitle("Shop Ticker Update")
-            setDescription("Downloading $safeName")
-            setMimeType("application/vnd.android.package-archive")
-            setNotificationVisibility(
-                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-            )
-            setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+        val cleaned = rawName.trim()
+            .ifBlank { fallback }
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return if (cleaned.endsWith(".apk", ignoreCase = true)) cleaned else "$cleaned.apk"
+    }
+
+    fun getCachedApkIfExists(
+        context: Context,
+        fileName: String,
+        expectedSizeBytes: Long?
+    ): File? {
+        val safeName = sanitizeApkFileName(fileName)
+        val file = File(File(context.cacheDir, "updates"), safeName)
+        if (!file.exists() || file.length() <= 0L) return null
+        if (expectedSizeBytes != null && expectedSizeBytes > 0L && file.length() != expectedSizeBytes) {
+            return null
         }
-        dm.enqueue(request)
+        return file
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        downloadUrl: String,
+        fileName: String,
+        expectedSizeBytes: Long? = null,
+        onProgress: (UpdateDownloadState.Downloading) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val safeName = sanitizeApkFileName(fileName)
+        val targetFile = File(updatesDir, safeName)
+        val tempFile = File(updatesDir, "$safeName.part")
+
+        runCatching {
+            // Remove stale APKs/temp files from previous updates
+            updatesDir.listFiles()?.forEach { existing ->
+                if (existing.name != safeName && existing.name != tempFile.name) {
+                    existing.delete()
+                }
+            }
+            if (tempFile.exists()) tempFile.delete()
+
+            val conn = openConnectionFollowingRedirects(downloadUrl)
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    error("Download failed (HTTP $code).")
+                }
+                val contentLength = conn.contentLengthLong.takeIf { it > 0L }
+                    ?: expectedSizeBytes?.takeIf { it > 0L }
+                var downloaded = 0L
+                var lastReportTime = 0L
+                var lastReportedPercent = -1
+
+                onProgress(
+                    UpdateDownloadState.Downloading(
+                        progress = if (contentLength != null) 0f else null,
+                        downloadedBytes = 0L,
+                        totalBytes = contentLength
+                    )
+                )
+
+                conn.inputStream.buffered().use { input ->
+                    FileOutputStream(tempFile).buffered().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+
+                            val now = System.currentTimeMillis()
+                            val percent = if (contentLength != null && contentLength > 0L) {
+                                ((downloaded * 100L) / contentLength).toInt().coerceIn(0, 100)
+                            } else {
+                                -1
+                            }
+                            if (now - lastReportTime >= 100L || (percent >= 0 && percent != lastReportedPercent)) {
+                                lastReportTime = now
+                                lastReportedPercent = percent
+                                onProgress(
+                                    UpdateDownloadState.Downloading(
+                                        progress = contentLength?.let {
+                                            (downloaded.toFloat() / it.toFloat()).coerceIn(0f, 1f)
+                                        },
+                                        downloadedBytes = downloaded,
+                                        totalBytes = contentLength
+                                    )
+                                )
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (downloaded <= 0L) {
+                    error("Downloaded file was empty.")
+                }
+
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+
+                onProgress(
+                    UpdateDownloadState.Downloading(
+                        progress = 1f,
+                        downloadedBytes = downloaded,
+                        totalBytes = contentLength ?: downloaded
+                    )
+                )
+
+                targetFile
+            } finally {
+                conn.disconnect()
+            }
+        }.onFailure {
+            if (tempFile.exists()) tempFile.delete()
+        }
+    }
+
+    private fun openConnectionFollowingRedirects(
+        startUrl: String,
+        maxRedirects: Int = 6
+    ): HttpURLConnection {
+        var currentUrl = startUrl
+        repeat(maxRedirects) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty("User-Agent", "ShopTicker-Android")
+                setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location").orEmpty().trim()
+                conn.disconnect()
+                if (location.isEmpty()) error("Download redirect was missing a location header.")
+                currentUrl = if (location.startsWith("http://") || location.startsWith("https://")) {
+                    location
+                } else {
+                    URL(URL(currentUrl), location).toString()
+                }
+            } else {
+                return conn
+            }
+        }
+        error("Too many redirects while downloading update.")
+    }
+
+    fun canInstallPackages(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun installApk(context: Context, apkFile: File): InstallLaunchResult {
+        if (!apkFile.exists() || apkFile.length() <= 0L) {
+            return InstallLaunchResult.Failed("Update file not found. Please download it again.")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            return runCatching {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(permIntent)
+                InstallLaunchResult.NeedsPermission
+            }.getOrElse {
+                InstallLaunchResult.Failed("Allow installing unknown apps for Shop Ticker in Settings.")
+            }
+        }
+
+        return runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            InstallLaunchResult.Launched
+        }.getOrElse { err ->
+            InstallLaunchResult.Failed(err.message ?: "Unable to launch package installer.")
+        }
     }
 
     fun formatByteSize(bytes: Long): String {

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,12 +9,13 @@ import com.example.data.AccentPalette
 import com.example.data.AppSettings
 import com.example.data.AppUpdateManager
 import com.example.data.BackupStatus
-import com.example.data.UpdateCheckState
 import com.example.data.CardCornerStyle
 import com.example.data.CardDensity
 import com.example.data.DayFormatStyle
 import com.example.data.FontScaleOption
+import com.example.data.GitHubReleaseInfo
 import com.example.data.HomeLayoutMode
+import com.example.data.InstallLaunchResult
 import com.example.data.ItemSortOrder
 import com.example.data.ListSortOrder
 import com.example.data.RefreshRatePreference
@@ -21,6 +23,10 @@ import com.example.data.SettingsRepository
 import com.example.data.ShoppingRepository
 import com.example.data.ThemeMode
 import com.example.data.TintIntensity
+import com.example.data.UpdateCheckState
+import com.example.data.UpdateDownloadState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +53,11 @@ class SettingsViewModel(
 
     private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
+
+    private val _updateDownloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+    val updateDownloadState: StateFlow<UpdateDownloadState> = _updateDownloadState.asStateFlow()
+
+    private var downloadJob: Job? = null
 
     fun setThemeMode(mode: ThemeMode) = launch { settingsRepository.setThemeMode(mode) }
     fun setDynamicColor(enabled: Boolean) = launch { settingsRepository.setDynamicColor(enabled) }
@@ -173,7 +184,12 @@ class SettingsViewModel(
         _statusMessage.value = "All shopping lists cleared"
     }
 
-    fun checkForUpdates() = launch {
+    fun checkForUpdates(context: Context? = null) = launch {
+        val appContext = context?.applicationContext
+        downloadJob?.cancel()
+        downloadJob = null
+        _updateDownloadState.value = UpdateDownloadState.Idle
+
         val slug = AppUpdateManager.DEFAULT_REPO_SLUG
         _updateState.value = UpdateCheckState.Checking
         AppUpdateManager.fetchLatestRelease(slug)
@@ -184,6 +200,9 @@ class SettingsViewModel(
                         currentVersion = currentVersion,
                         release = release
                     )
+                    if (appContext != null && release.apkDownloadUrl != null) {
+                        startUpdateDownload(appContext, release)
+                    }
                 } else {
                     _updateState.value = UpdateCheckState.UpToDate(
                         currentVersion = currentVersion,
@@ -198,6 +217,85 @@ class SettingsViewModel(
                     releasePageUrl = AppUpdateManager.DEFAULT_RELEASES_URL
                 )
             }
+    }
+
+    fun startUpdateDownload(context: Context, release: GitHubReleaseInfo) {
+        val url = release.apkDownloadUrl ?: return
+        val appContext = context.applicationContext
+        val fileName = AppUpdateManager.sanitizeApkFileName(
+            rawName = release.apkFileName.orEmpty(),
+            tagName = release.tagName
+        )
+
+        // If this exact APK is already cached, go straight to ReadyToInstall
+        val cached = AppUpdateManager.getCachedApkIfExists(
+            context = appContext,
+            fileName = fileName,
+            expectedSizeBytes = release.apkSizeBytes
+        )
+        if (cached != null) {
+            _updateDownloadState.value = UpdateDownloadState.ReadyToInstall(
+                apkFile = cached,
+                fileName = fileName,
+                sizeBytes = cached.length()
+            )
+            return
+        }
+
+        downloadJob?.cancel()
+        _updateDownloadState.value = UpdateDownloadState.Downloading(
+            progress = release.apkSizeBytes?.takeIf { it > 0L }?.let { 0f },
+            downloadedBytes = 0L,
+            totalBytes = release.apkSizeBytes
+        )
+
+        downloadJob = viewModelScope.launch {
+            AppUpdateManager.downloadApk(
+                context = appContext,
+                downloadUrl = url,
+                fileName = fileName,
+                expectedSizeBytes = release.apkSizeBytes,
+                onProgress = { progressState ->
+                    _updateDownloadState.value = progressState
+                }
+            ).onSuccess { apkFile ->
+                _updateDownloadState.value = UpdateDownloadState.ReadyToInstall(
+                    apkFile = apkFile,
+                    fileName = fileName,
+                    sizeBytes = apkFile.length()
+                )
+                _statusMessage.value = "Update downloaded and ready to install"
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _updateDownloadState.value = UpdateDownloadState.Failed(
+                    err.message ?: "Failed to download update."
+                )
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        _updateDownloadState.value = UpdateDownloadState.Idle
+    }
+
+    fun installDownloadedUpdate(context: Context) {
+        val ready = _updateDownloadState.value as? UpdateDownloadState.ReadyToInstall ?: return
+        when (val result = AppUpdateManager.installApk(context.applicationContext, ready.apkFile)) {
+            InstallLaunchResult.Launched -> Unit
+            InstallLaunchResult.NeedsPermission -> {
+                _statusMessage.value = "Allow installing unknown apps, then tap Install Update again"
+            }
+            is InstallLaunchResult.Failed -> {
+                _statusMessage.value = result.message
+            }
+        }
+    }
+
+    override fun onCleared() {
+        downloadJob?.cancel()
+        super.onCleared()
     }
 
     fun notifyStatus(message: String) {
