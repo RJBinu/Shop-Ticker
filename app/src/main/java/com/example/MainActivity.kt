@@ -42,9 +42,9 @@ import com.example.data.ThemeMode
 import com.example.data.cloud.CloudSyncRepository
 import com.example.data.cloud.attemptAutoSignIn
 import com.example.data.cloud.authStateFlow
+import com.example.data.cloud.resolveFirebaseAuthOrNull
 import com.example.data.cloud.signOutGoogle
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -139,17 +139,8 @@ class MainActivity : ComponentActivity() {
                 )
                 refreshRateController.apply(settings.refreshRatePreference)
             }
-            val authUser by Firebase.auth.authStateFlow()
-                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-            var isAutoSigningIn by remember { mutableStateOf(Firebase.auth.currentUser == null) }
+            val firebaseAuth = remember { resolveFirebaseAuthOrNull(this@MainActivity) }
             val appScope = rememberCoroutineScope()
-
-            LaunchedEffect(Unit) {
-                if (Firebase.auth.currentUser == null) {
-                    attemptAutoSignIn(this@MainActivity)
-                }
-                isAutoSigningIn = false
-            }
 
             DayCartTheme(
                 themeMode = settings.themeMode,
@@ -157,50 +148,94 @@ class MainActivity : ComponentActivity() {
                 accentPalette = settings.accentPalette,
                 fontScale = settings.fontScale.scale
             ) {
-                val signedInUser = authUser
-                if (signedInUser == null) {
-                    AuthScreen(
-                        themeMode = settings.themeMode,
-                        isAutoSigningIn = isAutoSigningIn
+                if (firebaseAuth == null) {
+                    DayCartApp(
+                        repository = repository,
+                        settingsRepository = settingsRepository,
+                        settings = settings,
+                        pendingSharedText = sharedTextState,
+                        onClearPendingSharedText = { sharedTextState = null }
                     )
                 } else {
-                    key(signedInUser.uid) {
-                        val dbId = remember { getString(R.string.firestore_database_id) }
-                        val cloudSyncViewModel: CloudSyncViewModel = viewModel(
-                            key = signedInUser.uid,
-                            factory = viewModelFactory {
-                                initializer {
-                                    val cloudRepo = CloudSyncRepository(
-                                        db = FirebaseFirestore.getInstance(dbId),
-                                        shoppingDao = AppDatabase.getInstance(applicationContext).shoppingDao(),
-                                        settingsRepository = settingsRepository,
-                                        context = applicationContext
-                                    )
-                                    CloudSyncViewModel(
-                                        repository = cloudRepo,
-                                        currentUserId = signedInUser.uid
-                                    )
-                                }
-                            }
-                        )
-                        val cloudSyncState by cloudSyncViewModel.uiState.collectAsStateWithLifecycle()
+                    val authUser: FirebaseUser? by firebaseAuth.authStateFlow()
+                        .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
+                    var isAutoSigningIn by remember(firebaseAuth) {
+                        mutableStateOf(firebaseAuth.currentUser == null)
+                    }
 
-                        DayCartApp(
-                            repository = repository,
-                            settingsRepository = settingsRepository,
-                            settings = settings,
-                            pendingSharedText = sharedTextState,
-                            onClearPendingSharedText = { sharedTextState = null },
-                            cloudSyncState = cloudSyncState,
-                            userEmail = signedInUser.email,
-                            userDisplayName = signedInUser.displayName,
-                            onSyncNow = { cloudSyncViewModel.syncNow() },
-                            onSignOut = {
-                                appScope.launch {
-                                    signOutGoogle(applicationContext)
-                                }
-                            }
+                    LaunchedEffect(firebaseAuth) {
+                        if (firebaseAuth.currentUser == null) {
+                            attemptAutoSignIn(this@MainActivity, firebaseAuth)
+                        }
+                        isAutoSigningIn = false
+                    }
+
+                    val signedInUser = authUser
+                    if (signedInUser == null) {
+                        AuthScreen(
+                            themeMode = settings.themeMode,
+                            isAutoSigningIn = isAutoSigningIn
                         )
+                    } else {
+                        key(signedInUser.uid) {
+                            val dbId = remember { getString(R.string.firestore_database_id) }
+                            val firestoreDb = remember(dbId) {
+                                runCatching { FirebaseFirestore.getInstance(dbId) }.getOrNull()
+                            }
+                            if (firestoreDb == null) {
+                                DayCartApp(
+                                    repository = repository,
+                                    settingsRepository = settingsRepository,
+                                    settings = settings,
+                                    pendingSharedText = sharedTextState,
+                                    onClearPendingSharedText = { sharedTextState = null },
+                                    userEmail = signedInUser.email,
+                                    userDisplayName = signedInUser.displayName,
+                                    onSignOut = {
+                                        appScope.launch {
+                                            signOutGoogle(applicationContext, firebaseAuth)
+                                        }
+                                    }
+                                )
+                            } else {
+                                val cloudSyncViewModel: CloudSyncViewModel = viewModel(
+                                    key = signedInUser.uid,
+                                    factory = viewModelFactory {
+                                        initializer {
+                                            val cloudRepo = CloudSyncRepository(
+                                                db = firestoreDb,
+                                                shoppingDao = AppDatabase.getInstance(applicationContext).shoppingDao(),
+                                                settingsRepository = settingsRepository,
+                                                context = applicationContext,
+                                                auth = firebaseAuth
+                                            )
+                                            CloudSyncViewModel(
+                                                repository = cloudRepo,
+                                                currentUserId = signedInUser.uid
+                                            )
+                                        }
+                                    }
+                                )
+                                val cloudSyncState by cloudSyncViewModel.uiState.collectAsStateWithLifecycle()
+
+                                DayCartApp(
+                                    repository = repository,
+                                    settingsRepository = settingsRepository,
+                                    settings = settings,
+                                    pendingSharedText = sharedTextState,
+                                    onClearPendingSharedText = { sharedTextState = null },
+                                    cloudSyncState = cloudSyncState,
+                                    userEmail = signedInUser.email,
+                                    userDisplayName = signedInUser.displayName,
+                                    onSyncNow = { cloudSyncViewModel.syncNow() },
+                                    onSignOut = {
+                                        appScope.launch {
+                                            signOutGoogle(applicationContext, firebaseAuth)
+                                        }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
