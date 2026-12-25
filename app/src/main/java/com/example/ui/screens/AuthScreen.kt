@@ -203,6 +203,9 @@ fun AuthScreen(
                                     }
                                     is GoogleSignInResult.Cancelled -> {
                                         isSigningIn = false
+                                        if (!result.diagnosticNote.isNullOrBlank()) {
+                                            errorMessage = result.diagnosticNote
+                                        }
                                     }
                                     is GoogleSignInResult.Error -> {
                                         isSigningIn = false

@@ -31,6 +31,12 @@ jobs:
           mkdir -p ~/.android
           printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > ~/.android/debug.keystore
           cp ~/.android/debug.keystore debug.keystore
+          ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | awk '{print $2}')
+          echo "APK signing SHA-1: $ACTUAL_SHA1"
+          EXPECTED_SHA1="28:6D:F4:E2:B7:E4:E8:06:94:6C:82:49:DF:FE:D9:A3:BD:8D:C9:25"
+          if [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
+            echo "::warning::Signing SHA-1 ($ACTUAL_SHA1) does not match com.rj.shopticker in google-services.json ($EXPECTED_SHA1). Google Sign-In will fail until DEBUG_KEYSTORE_BASE64 uses Shop Ticker's debug.keystore or this SHA-1 is added in Firebase."
+          fi
 
       - name: Ensure Firebase config for Cloud Sync
         env:

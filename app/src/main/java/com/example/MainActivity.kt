@@ -163,10 +163,17 @@ class MainActivity : ComponentActivity() {
                     var isAutoSigningIn by remember(firebaseAuth) {
                         mutableStateOf(firebaseAuth.currentUser == null)
                     }
+                    var initialAuthError by remember(firebaseAuth) {
+                        mutableStateOf<String?>(null)
+                    }
 
                     LaunchedEffect(firebaseAuth) {
                         if (firebaseAuth.currentUser == null) {
-                            attemptAutoSignIn(this@MainActivity, firebaseAuth)
+                            attemptAutoSignIn(
+                                context = this@MainActivity,
+                                auth = firebaseAuth,
+                                onDiagnosticError = { initialAuthError = it }
+                            )
                         }
                         isAutoSigningIn = false
                     }
@@ -175,7 +182,8 @@ class MainActivity : ComponentActivity() {
                     if (signedInUser == null) {
                         AuthScreen(
                             themeMode = settings.themeMode,
-                            isAutoSigningIn = isAutoSigningIn
+                            isAutoSigningIn = isAutoSigningIn,
+                            initialError = initialAuthError
                         )
                     } else {
                         key(signedInUser.uid) {
