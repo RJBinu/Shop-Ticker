@@ -31,12 +31,17 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BackupStatus
 import com.example.domain.DayNameFormatter
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
+import com.example.ui.theme.liquidGlassSheen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,11 +56,17 @@ fun BackupSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = if (isLiquidGlass) {
+            LiquidGlassStyle.sheetColor(isDark)
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
     ) {
         Column(
             modifier = Modifier
@@ -73,8 +84,16 @@ fun BackupSheet(
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth()
+                color = if (isLiquidGlass) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.44f else 0.58f)
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                },
+                border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 16.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -124,8 +143,16 @@ fun BackupSheet(
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
+                color = if (isLiquidGlass) {
+                    LiquidGlassStyle.innerCardColor(isDark)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 16.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),

@@ -270,6 +270,7 @@ private fun DayCartApp(
                 factory = NotesViewModel.Factory(repository)
             )
             val lists by homeViewModel.lists.collectAsStateWithLifecycle()
+            val trashedLists by homeViewModel.trashedLists.collectAsStateWithLifecycle()
             val totalListCount by homeViewModel.totalListCount.collectAsStateWithLifecycle()
             val searchQuery by homeViewModel.searchQuery.collectAsStateWithLifecycle()
             val backupStatus by homeViewModel.backupStatus.collectAsStateWithLifecycle()
@@ -279,6 +280,7 @@ private fun DayCartApp(
             val itemSuggestions by homeViewModel.itemSuggestions.collectAsStateWithLifecycle()
             val auditUiState by auditViewModel.uiState.collectAsStateWithLifecycle()
             val notes by notesViewModel.notes.collectAsStateWithLifecycle()
+            val trashedNotes by notesViewModel.trashedNotes.collectAsStateWithLifecycle()
             val totalNotesCount by notesViewModel.totalNoteCount.collectAsStateWithLifecycle()
             val notesSearchQuery by notesViewModel.searchQuery.collectAsStateWithLifecycle()
 
@@ -297,6 +299,8 @@ private fun DayCartApp(
                 notesSearchQuery = notesSearchQuery,
                 templates = templates,
                 itemSuggestions = itemSuggestions,
+                trashedLists = trashedLists,
+                trashedNotes = trashedNotes,
                 onClearPendingSharedText = onClearPendingSharedText,
                 onRefreshSuggestedTitle = { homeViewModel.refreshSuggestedDayTitle() },
                 onSearchQueryChange = homeViewModel::setSearchQuery,
@@ -337,6 +341,20 @@ private fun DayCartApp(
                 onRestoreDeletedList = { list ->
                     homeViewModel.restoreDeletedList(list)
                 },
+                onRestoreListFromTrash = homeViewModel::restoreListFromTrash,
+                onPermanentlyDeleteList = homeViewModel::permanentlyDeleteList,
+                onEmptyTrash = homeViewModel::emptyTrash,
+                onDuplicateList = { list ->
+                    homeViewModel.duplicateList(list) { newId ->
+                        navController.navigate("detail/$newId")
+                    }
+                },
+                onMoveUncheckedToNewList = { list ->
+                    homeViewModel.moveUncheckedItemsToNewList(list) { newId ->
+                        navController.navigate("detail/$newId")
+                    }
+                },
+                onMergeLists = homeViewModel::mergeLists,
                 onChooseBackupFolder = {
                     folderPickerLauncher.launch(null)
                 },
@@ -366,12 +384,20 @@ private fun DayCartApp(
                 onOpenNote = { noteId ->
                     navController.navigate("note/$noteId")
                 },
+                onCreateListFromNote = { note ->
+                    homeViewModel.createListFromNote(note.header, note.body) { newId ->
+                        navController.navigate("detail/$newId")
+                    }
+                },
                 onDeleteNote = { note ->
                     notesViewModel.deleteNote(note.id)
                 },
                 onRestoreNote = { note ->
                     notesViewModel.restoreNote(note)
                 },
+                onRestoreNoteFromTrash = notesViewModel::restoreNoteFromTrash,
+                onPermanentlyDeleteNote = notesViewModel::permanentlyDeleteNote,
+                onEmptyNotesTrash = notesViewModel::emptyNotesTrash,
                 onOpenSettings = {
                     navController.navigate(ROUTE_SETTINGS)
                 },
@@ -393,11 +419,13 @@ private fun DayCartApp(
             val uiState by detailViewModel.uiState.collectAsStateWithLifecycle()
             val itemSuggestions by detailViewModel.itemSuggestions.collectAsStateWithLifecycle()
             val templates by detailViewModel.templates.collectAsStateWithLifecycle()
+            val otherLists by detailViewModel.otherLists.collectAsStateWithLifecycle()
 
             ListDetailScreen(
                 uiState = uiState,
                 itemSuggestions = itemSuggestions,
                 templates = templates,
+                otherLists = otherLists,
                 onBack = { navController.popBackStack() },
                 onToggleItem = detailViewModel::toggleItem,
                 onAddQuickItem = detailViewModel::addQuickItem,
@@ -415,6 +443,25 @@ private fun DayCartApp(
                 onToggleGroupByCategory = detailViewModel::toggleGroupByCategory,
                 onSaveAsTemplate = detailViewModel::saveCurrentListAsTemplate,
                 onAppendTemplateToList = detailViewModel::appendTemplateToList,
+                onDuplicateList = {
+                    detailViewModel.duplicateCurrentList { newId ->
+                        navController.navigate("detail/$newId")
+                    }
+                },
+                onMoveUncheckedToNewList = {
+                    detailViewModel.moveUncheckedToNewList { newId ->
+                        if (newId != null) {
+                            navController.navigate("detail/$newId")
+                        }
+                    }
+                },
+                onMergeWithList = { targetListId, moveCurrentToTrash ->
+                    detailViewModel.mergeWithList(targetListId, moveCurrentToTrash) { _, moved ->
+                        if (moved) {
+                            navController.popBackStack()
+                        }
+                    }
+                },
                 onBuildCopyText = { detailViewModel.buildVerticalCopyText() },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
             )
@@ -479,7 +526,12 @@ private fun DayCartApp(
             NoteEditorScreen(
                 noteId = noteId,
                 repository = repository,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onListCreated = { newListId ->
+                    navController.navigate("detail/$newListId") {
+                        popUpTo(ROUTE_HOME)
+                    }
+                }
             )
         }
     }

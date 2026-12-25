@@ -52,6 +52,13 @@ class NotesViewModel(
             initialValue = 0
         )
 
+    val trashedNotes: StateFlow<List<NoteEntity>> = repository.trashedNotes
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
     }
@@ -64,7 +71,25 @@ class NotesViewModel(
 
     fun restoreNote(note: NoteEntity) {
         viewModelScope.launch {
-            repository.restoreNote(note)
+            repository.restoreNoteFromTrash(note.id)
+        }
+    }
+
+    fun restoreNoteFromTrash(note: NoteEntity) {
+        viewModelScope.launch {
+            repository.restoreNoteFromTrash(note.id)
+        }
+    }
+
+    fun permanentlyDeleteNote(note: NoteEntity) {
+        viewModelScope.launch {
+            repository.permanentlyDeleteNote(note.id)
+        }
+    }
+
+    fun emptyNotesTrash() {
+        viewModelScope.launch {
+            repository.emptyNotesTrash()
         }
     }
 

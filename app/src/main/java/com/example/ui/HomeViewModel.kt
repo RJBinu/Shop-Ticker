@@ -94,6 +94,13 @@ class HomeViewModel(
         _searchQuery.value = query
     }
 
+    val trashedLists: StateFlow<List<ShoppingListWithItems>> = repository.trashedLists
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     val templates: StateFlow<List<StapleTemplateWithItems>> = repository.allTemplates
         .stateIn(
             scope = viewModelScope,
@@ -175,7 +182,80 @@ class HomeViewModel(
 
     fun restoreDeletedList(list: ShoppingListWithItems) {
         viewModelScope.launch {
-            repository.restoreList(list)
+            repository.restoreListFromTrash(list.list.id)
+        }
+    }
+
+    fun restoreListFromTrash(list: ShoppingListWithItems) {
+        viewModelScope.launch {
+            repository.restoreListFromTrash(list.list.id)
+            _statusMessage.value = "Restored \"${list.list.title}\""
+        }
+    }
+
+    fun permanentlyDeleteList(list: ShoppingListWithItems) {
+        viewModelScope.launch {
+            repository.permanentlyDeleteList(list.list.id)
+            _statusMessage.value = "Permanently deleted \"${list.list.title}\""
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            repository.emptyTrash()
+            _statusMessage.value = "Trash emptied"
+        }
+    }
+
+    fun duplicateList(list: ShoppingListWithItems, onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val newId = repository.duplicateList(list.list.id)
+            if (newId != null) {
+                _statusMessage.value = "Duplicated \"${list.list.title}\""
+                onCreated(newId)
+            }
+        }
+    }
+
+    fun moveUncheckedItemsToNewList(list: ShoppingListWithItems, onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val newId = repository.moveUncheckedItemsToNewList(list.list.id)
+            if (newId != null) {
+                _statusMessage.value = "Moved remaining items to a new list"
+                onCreated(newId)
+            } else {
+                _statusMessage.value = "No unchecked items left to move"
+            }
+        }
+    }
+
+    fun mergeLists(
+        sourceList: ShoppingListWithItems,
+        targetList: ShoppingListWithItems,
+        moveSourceToTrash: Boolean
+    ) {
+        viewModelScope.launch {
+            val count = repository.mergeLists(
+                sourceListId = sourceList.list.id,
+                targetListId = targetList.list.id,
+                deleteSourceAfterMerge = moveSourceToTrash
+            )
+            _statusMessage.value = if (count > 0) {
+                "Merged $count item${if (count == 1) "" else "s"} into \"${targetList.list.title}\""
+            } else {
+                "No items to merge from \"${sourceList.list.title}\""
+            }
+        }
+    }
+
+    fun createListFromNote(title: String, body: String, onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val newId = repository.createListFromNote(title, body)
+            if (newId != null) {
+                onCreated(newId)
+            } else {
+                _statusMessage.value = "Add at least one item line in the note to create a list"
+            }
         }
     }
 

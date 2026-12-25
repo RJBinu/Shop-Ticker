@@ -46,6 +46,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.rounded.Add
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -62,10 +65,13 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -112,6 +118,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -144,9 +151,12 @@ import com.example.ui.AuditUiState
 import com.example.ui.components.BackupSheet
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.MathConfirmWarningDialog
+import com.example.ui.components.MergeListsDialog
 import com.example.ui.components.PasteListSheet
 import com.example.ui.components.SaveTemplateNameDialog
 import com.example.ui.components.StapleTemplatesSheet
+import com.example.ui.components.TrashBinSheet
+import com.example.ui.components.TrashTab
 import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
@@ -177,6 +187,8 @@ fun HomeScreen(
     notesSearchQuery: String,
     templates: List<StapleTemplateWithItems> = emptyList(),
     itemSuggestions: List<ItemSuggestion> = emptyList(),
+    trashedLists: List<ShoppingListWithItems> = emptyList(),
+    trashedNotes: List<NoteEntity> = emptyList(),
     onClearPendingSharedText: () -> Unit,
     onRefreshSuggestedTitle: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -197,6 +209,12 @@ fun HomeScreen(
     onAddCustomCategory: (String, Int, (String) -> Unit) -> Unit,
     onDeleteList: (ShoppingListWithItems) -> Unit,
     onRestoreDeletedList: (ShoppingListWithItems) -> Unit,
+    onRestoreListFromTrash: (ShoppingListWithItems) -> Unit = {},
+    onPermanentlyDeleteList: (ShoppingListWithItems) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
+    onDuplicateList: (ShoppingListWithItems) -> Unit = {},
+    onMoveUncheckedToNewList: (ShoppingListWithItems) -> Unit = {},
+    onMergeLists: (ShoppingListWithItems, ShoppingListWithItems, Boolean) -> Unit = { _, _, _ -> },
     onChooseBackupFolder: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -215,8 +233,12 @@ fun HomeScreen(
     onClearAuditHistory: () -> Unit,
     onNotesSearchQueryChange: (String) -> Unit,
     onOpenNote: (Long) -> Unit,
+    onCreateListFromNote: (NoteEntity) -> Unit = {},
     onDeleteNote: (NoteEntity) -> Unit,
     onRestoreNote: (NoteEntity) -> Unit,
+    onRestoreNoteFromTrash: (NoteEntity) -> Unit = {},
+    onPermanentlyDeleteNote: (NoteEntity) -> Unit = {},
+    onEmptyNotesTrash: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onClearStatusMessage: () -> Unit
 ) {
@@ -229,9 +251,12 @@ fun HomeScreen(
     var pasteInitialText by remember { mutableStateOf("") }
     var showBackupSheet by remember { mutableStateOf(false) }
     var showTemplatesSheet by remember { mutableStateOf(false) }
+    var showTrashSheet by remember { mutableStateOf(false) }
+    var trashInitialTab by remember { mutableStateOf(TrashTab.LISTS) }
     var showClearAuditDialog by remember { mutableStateOf(false) }
     var renamingTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
     var savingTemplateTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
+    var mergingSourceTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
 
     BackHandler(enabled = fabMenuExpanded && activeTab == HomeTab.LISTS) {
@@ -439,6 +464,54 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
+                            }
+                        }
+                        if (activeTab == HomeTab.LISTS || activeTab == HomeTab.NOTES) {
+                            val badgeCount = if (activeTab == HomeTab.NOTES) {
+                                trashedNotes.size
+                            } else {
+                                trashedLists.size
+                            }
+                            IconButton(
+                                onClick = {
+                                    trashInitialTab = if (activeTab == HomeTab.NOTES) {
+                                        TrashTab.NOTES
+                                    } else {
+                                        TrashTab.LISTS
+                                    }
+                                    showTrashSheet = true
+                                },
+                                modifier = Modifier.testTag("open_trash_button")
+                            ) {
+                                if (badgeCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge {
+                                                Text(badgeCount.coerceAtMost(99).toString())
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RestoreFromTrash,
+                                            contentDescription = "Trash bin ($badgeCount)",
+                                            tint = if (isDark) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RestoreFromTrash,
+                                        contentDescription = "Trash bin",
+                                        tint = if (isDark) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -921,9 +994,13 @@ fun HomeScreen(
                                             searchQuery = searchQuery,
                                             settings = settings,
                                             isDark = isDark,
+                                            canMerge = lists.size >= 2 && listWithItems.totalCount > 0,
                                             onClick = { onOpenList(listWithItems.list.id) },
                                             onRename = { renamingTarget = listWithItems },
                                             onSaveAsTemplate = { savingTemplateTarget = listWithItems },
+                                            onDuplicate = { onDuplicateList(listWithItems) },
+                                            onMoveUnchecked = { onMoveUncheckedToNewList(listWithItems) },
+                                            onMerge = { mergingSourceTarget = listWithItems },
                                             onTogglePinned = {
                                                 onToggleListPinned(
                                                     listWithItems.list.id,
@@ -935,7 +1012,7 @@ fun HomeScreen(
                                                 onDeleteList(listWithItems)
                                                 scope.launch {
                                                     val res = snackbarHostState.showSnackbar(
-                                                        message = "Deleted \"${listWithItems.list.title}\"",
+                                                        message = "Moved \"${listWithItems.list.title}\" to Trash",
                                                         actionLabel = "Undo",
                                                         duration = SnackbarDuration.Short
                                                     )
@@ -995,11 +1072,12 @@ fun HomeScreen(
                     isDark = isDark,
                     onSearchQueryChange = onNotesSearchQueryChange,
                     onOpenNote = onOpenNote,
+                    onCreateListFromNote = onCreateListFromNote,
                     onDeleteNote = { note ->
                         onDeleteNote(note)
                         scope.launch {
                             val res = snackbarHostState.showSnackbar(
-                                message = "Deleted note",
+                                message = "Moved note to Trash",
                                 actionLabel = "Undo",
                                 duration = SnackbarDuration.Short
                             )
@@ -1106,6 +1184,37 @@ fun HomeScreen(
         )
     }
 
+    if (showTrashSheet) {
+        TrashBinSheet(
+            trashedLists = trashedLists,
+            trashedNotes = trashedNotes,
+            initialTab = trashInitialTab,
+            onRestoreList = onRestoreListFromTrash,
+            onPermanentlyDeleteList = onPermanentlyDeleteList,
+            onEmptyTrash = onEmptyTrash,
+            onRestoreNote = onRestoreNoteFromTrash,
+            onPermanentlyDeleteNote = onPermanentlyDeleteNote,
+            onEmptyNotesTrash = onEmptyNotesTrash,
+            onDismiss = { showTrashSheet = false }
+        )
+    }
+
+    mergingSourceTarget?.let { source ->
+        val candidates = lists.filter { it.list.id != source.list.id }
+        if (candidates.isNotEmpty()) {
+            MergeListsDialog(
+                sourceListTitle = source.list.title,
+                sourceItemCount = source.totalCount,
+                targetCandidates = candidates,
+                onDismiss = { mergingSourceTarget = null },
+                onConfirm = { target, moveSourceToTrash ->
+                    mergingSourceTarget = null
+                    onMergeLists(source, target, moveSourceToTrash)
+                }
+            )
+        }
+    }
+
     savingTemplateTarget?.let { target ->
         SaveTemplateNameDialog(
             initialName = target.list.title.takeIf { it.isNotBlank() }?.let { "$it Staples" } ?: "Weekly Staples",
@@ -1184,9 +1293,13 @@ private fun ShoppingListCard(
     searchQuery: String,
     settings: AppSettings,
     isDark: Boolean,
+    canMerge: Boolean,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onSaveAsTemplate: () -> Unit,
+    onDuplicate: () -> Unit,
+    onMoveUnchecked: () -> Unit,
+    onMerge: () -> Unit,
     onTogglePinned: () -> Unit,
     onEditItem: (ShoppingItemEntity) -> Unit,
     onDelete: () -> Unit
@@ -1469,6 +1582,41 @@ private fun ShoppingListCard(
                                 },
                                 modifier = Modifier.testTag("save_template_menu_${item.list.id}")
                             )
+                            DropdownMenuItem(
+                                text = { Text("Duplicate list") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDuplicate()
+                                },
+                                modifier = Modifier.testTag("duplicate_list_menu_${item.list.id}")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Move unchecked to new list") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null)
+                                },
+                                enabled = item.items.any { !it.isChecked },
+                                onClick = {
+                                    menuExpanded = false
+                                    onMoveUnchecked()
+                                },
+                                modifier = Modifier.testTag("move_unchecked_menu_${item.list.id}")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Merge into another list...") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null)
+                                },
+                                enabled = canMerge,
+                                onClick = {
+                                    menuExpanded = false
+                                    onMerge()
+                                },
+                                modifier = Modifier.testTag("merge_list_menu_${item.list.id}")
+                            )
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Delete list") },
@@ -1705,9 +1853,17 @@ fun RenameListDialog(
     onSave: (String) -> Unit
 ) {
     var title by remember(currentTitle) { mutableStateOf(currentTitle) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = if (isLiquidGlass) {
+            LiquidGlassStyle.dialogColor(isDark)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         title = { Text("Rename List") },
         text = {
             OutlinedTextField(

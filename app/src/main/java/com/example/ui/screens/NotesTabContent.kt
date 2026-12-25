@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Schedule
@@ -60,6 +61,7 @@ fun NotesTabContent(
     isDark: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onOpenNote: (Long) -> Unit,
+    onCreateListFromNote: (NoteEntity) -> Unit = {},
     onDeleteNote: (NoteEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -176,6 +178,7 @@ fun NotesTabContent(
                             isDark = isDark,
                             cornerRadius = cornerRadius,
                             onClick = { onOpenNote(note.id) },
+                            onCreateList = { onCreateListFromNote(note) },
                             onDelete = { onDeleteNote(note) },
                             modifier = Modifier.animateItem()
                         )
@@ -193,6 +196,7 @@ private fun NoteCard(
     isDark: Boolean,
     cornerRadius: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
+    onCreateList: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -283,20 +287,36 @@ private fun NoteCard(
                     )
                 }
 
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag("delete_note_${note.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete note",
-                        tint = if (isDark) {
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
-                        } else {
-                            Color(0xFFE55353)
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (note.body.isNotBlank()) {
+                        IconButton(
+                            onClick = onCreateList,
+                            modifier = Modifier.testTag("note_to_list_${note.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddShoppingCart,
+                                contentDescription = "Create shopping list from note",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("delete_note_${note.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete note",
+                            tint = if (isDark) {
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+                            } else {
+                                Color(0xFFE55353)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 

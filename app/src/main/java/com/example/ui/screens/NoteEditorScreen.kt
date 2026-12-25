@@ -21,17 +21,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,9 +72,11 @@ import kotlinx.coroutines.launch
 fun NoteEditorScreen(
     noteId: Long,
     repository: ShoppingRepository,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onListCreated: (Long) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val headerFocusRequester = remember { FocusRequester() }
 
     var loaded by remember(noteId) { mutableStateOf(noteId == 0L) }
@@ -105,6 +111,23 @@ fun NoteEditorScreen(
         }
     }
 
+    fun createListFromCurrentNote() {
+        scope.launch {
+            val newListId = repository.createListFromNote(title = header, body = body)
+            if (newListId != null) {
+                repository.saveNote(
+                    noteId = noteId,
+                    header = header,
+                    body = body,
+                    createdAt = createdAt
+                )
+                onListCreated(newListId)
+            } else {
+                snackbarHostState.showSnackbar("Add at least one item line to create a list")
+            }
+        }
+    }
+
     BackHandler(enabled = loaded) {
         saveAndExit()
     }
@@ -116,6 +139,7 @@ fun NoteEditorScreen(
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -143,6 +167,18 @@ fun NoteEditorScreen(
                     )
                 },
                 actions = {
+                    if (body.isNotBlank()) {
+                        IconButton(
+                            onClick = { createListFromCurrentNote() },
+                            modifier = Modifier.testTag("note_editor_to_list_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddShoppingCart,
+                                contentDescription = "Create shopping list from note",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     if (noteId > 0L) {
                         IconButton(
                             onClick = { showDeleteConfirm = true },
@@ -274,6 +310,25 @@ fun NoteEditorScreen(
                             .testTag("note_body_input")
                     )
                 }
+
+                if (body.isNotBlank()) {
+                    FilledTonalButton(
+                        onClick = { createListFromCurrentNote() },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("note_create_list_cta")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddShoppingCart,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Create Shopping List from Note")
+                    }
+                }
             }
         }
     }
@@ -282,6 +337,12 @@ fun NoteEditorScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
+            containerColor = if (isLiquidGlass) {
+                LiquidGlassStyle.dialogColor(isDark)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
             title = { Text("Delete note?") },
             text = { Text("This note will be removed.") },
             confirmButton = {

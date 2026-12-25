@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -66,6 +68,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,9 +79,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -263,10 +270,90 @@ fun AuditTabContent(
     var showCategoryDropdown by remember { mutableStateOf(false) }
     var showUnitDropdown by remember { mutableStateOf(false) }
     var showListDropdown by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
-        Box(
-            modifier = modifier.fillMaxSize()
+    var searchFieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = controls.searchQuery,
+                selection = TextRange(controls.searchQuery.length)
+            )
+        )
+    }
+    LaunchedEffect(controls.searchQuery) {
+        if (controls.searchQuery != searchFieldValue.text) {
+            searchFieldValue = TextFieldValue(
+                text = controls.searchQuery,
+                selection = TextRange(controls.searchQuery.length)
+            )
+        }
+    }
+
+    val isSearching = searchFieldValue.text.isNotBlank()
+    val handleClearSearch: () -> Unit = {
+        searchFieldValue = TextFieldValue("")
+        onSearchQueryChange("")
+    }
+    val handleClearAllFilters: () -> Unit = {
+        searchFieldValue = TextFieldValue("")
+        onClearAllFilters()
+    }
+
+    Box(
+        modifier = modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp)
+                .align(Alignment.TopCenter)
         ) {
+            // Pinned search input stays stationary while typing so keyboard insets and list updates never shift focus/cursor.
+            OutlinedTextField(
+                value = searchFieldValue,
+                onValueChange = { next ->
+                    searchFieldValue = next
+                    onSearchQueryChange(next.text)
+                },
+                placeholder = { Text("Search items, lists, units, or categories") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null)
+                },
+                trailingIcon = {
+                    if (searchFieldValue.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = handleClearSearch,
+                            modifier = Modifier.testTag("audit_clear_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search"
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = when {
+                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
+                        isDark -> Color.Transparent
+                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+                    unfocusedContainerColor = when {
+                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
+                        isDark -> Color.Transparent
+                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("audit_search_input")
+            )
+
             LazyColumn(
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -276,9 +363,8 @@ fun AuditTabContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 720.dp)
-                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
                 // 1. Timeframe switcher: Week | Month | Year | All
                 item(key = "period_selector") {
@@ -308,7 +394,7 @@ fun AuditTabContent(
                 }
 
                 // 2. Period Window Navigator (< Dec 14 – Dec 20, 2026 >)
-                if (controls.period != AuditPeriod.ALL) {
+                if (!isSearching && controls.period != AuditPeriod.ALL) {
                     item(key = "period_navigator") {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -380,16 +466,18 @@ fun AuditTabContent(
                 }
 
                 // 3. Analytics Overview Card + Bar Chart
-                item(key = "summary_card") {
-                    AuditOverviewCard(
-                        analytics = analytics,
-                        period = controls.period,
-                        isDark = isDark
-                    )
+                if (!isSearching) {
+                    item(key = "summary_card") {
+                        AuditOverviewCard(
+                            analytics = analytics,
+                            period = controls.period,
+                            isDark = isDark
+                        )
+                    }
                 }
 
                 // 4. Category Breakdown (clickable to filter)
-                if (analytics.categoryBreakdown.isNotEmpty()) {
+                if (!isSearching && analytics.categoryBreakdown.isNotEmpty()) {
                     item(key = "category_breakdown") {
                         CategoryBreakdownCard(
                             stats = analytics.categoryBreakdown,
@@ -400,45 +488,9 @@ fun AuditTabContent(
                     }
                 }
 
-                // 5. Search, View Mode, Sort-by-Everything Controls, and Input Filters
+                // 5. View Mode, Sort-by-Everything Controls, and Input Filters
                 item(key = "controls_panel") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = controls.searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = { Text("Search items, lists, units, or categories") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Search, contentDescription = null)
-                            },
-                            trailingIcon = {
-                                if (controls.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onSearchQueryChange("") }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Clear search"
-                                        )
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = when {
-                                    isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
-                                    isDark -> Color.Transparent
-                                    else -> MaterialTheme.colorScheme.surfaceContainerLowest
-                                },
-                                unfocusedContainerColor = when {
-                                    isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-                                    isDark -> Color.Transparent
-                                    else -> MaterialTheme.colorScheme.surfaceContainerLowest
-                                }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("audit_search_input")
-                        )
-
                         // Log vs Grouped View + Filter Drawer Toggle
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -492,7 +544,7 @@ fun AuditTabContent(
                         }
 
                         // Expandable Input Filters (Category, Unit, List)
-                        AnimatedVisibility(visible = showFiltersPanel || controls.hasActiveFilters) {
+                        AnimatedVisibility(visible = showFiltersPanel || controls.hasActiveDropdownFilters) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = when {
@@ -667,7 +719,7 @@ fun AuditTabContent(
                                         if (controls.hasActiveFilters) {
                                             FilterChip(
                                                 selected = false,
-                                                onClick = onClearAllFilters,
+                                                onClick = handleClearAllFilters,
                                                 label = { Text("Reset filters") },
                                                 leadingIcon = {
                                                     Icon(
@@ -815,7 +867,7 @@ fun AuditTabContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (controls.hasActiveFilters) {
-                                    TextButton(onClick = onClearAllFilters) {
+                                    TextButton(onClick = handleClearAllFilters) {
                                         Text("Reset filters")
                                     }
                                 }
@@ -849,6 +901,7 @@ fun AuditTabContent(
                 }
             }
         }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -12,18 +12,26 @@ import kotlinx.coroutines.flow.Flow
 interface ShoppingDao {
 
     @Transaction
-    @Query("SELECT * FROM shopping_lists ORDER BY isPinned DESC, createdAt DESC, id DESC")
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NULL ORDER BY isPinned DESC, createdAt DESC, id DESC")
     fun observeAllListsWithItems(): Flow<List<ShoppingListWithItems>>
+
+    @Transaction
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC, id DESC")
+    fun observeTrashedListsWithItems(): Flow<List<ShoppingListWithItems>>
 
     @Transaction
     @Query("SELECT * FROM shopping_lists WHERE id = :listId")
     fun observeListWithItems(listId: Long): Flow<ShoppingListWithItems?>
 
     @Transaction
-    @Query("SELECT * FROM shopping_lists ORDER BY isPinned DESC, createdAt DESC, id DESC")
+    @Query("SELECT * FROM shopping_lists WHERE id = :listId LIMIT 1")
+    suspend fun getListWithItemsOnce(listId: Long): ShoppingListWithItems?
+
+    @Transaction
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NULL ORDER BY isPinned DESC, createdAt DESC, id DESC")
     suspend fun getAllListsWithItemsOnce(): List<ShoppingListWithItems>
 
-    @Query("SELECT title FROM shopping_lists WHERE title LIKE :prefix || '%'")
+    @Query("SELECT title FROM shopping_lists WHERE deletedAt IS NULL AND title LIKE :prefix || '%'")
     suspend fun getTitlesStartingWith(prefix: String): List<String>
 
     @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM shopping_items WHERE listId = :listId")
@@ -37,6 +45,15 @@ interface ShoppingDao {
 
     @Query("UPDATE shopping_lists SET isPinned = :pinned WHERE id = :listId")
     suspend fun updateListPinned(listId: Long, pinned: Boolean)
+
+    @Query("UPDATE shopping_lists SET deletedAt = :deletedAt, isPinned = 0 WHERE id = :listId")
+    suspend fun moveListToTrash(listId: Long, deletedAt: Long)
+
+    @Query("UPDATE shopping_lists SET deletedAt = NULL, updatedAt = :updatedAt WHERE id = :listId")
+    suspend fun restoreListFromTrash(listId: Long, updatedAt: Long)
+
+    @Query("DELETE FROM shopping_lists WHERE deletedAt IS NOT NULL")
+    suspend fun deleteAllTrashedLists()
 
     @Query("UPDATE shopping_lists SET updatedAt = :updatedAt WHERE id = :listId")
     suspend fun touchListUpdatedAt(listId: Long, updatedAt: Long)
@@ -65,6 +82,9 @@ interface ShoppingDao {
 
     @Query("DELETE FROM shopping_items WHERE id = :itemId")
     suspend fun deleteItemById(itemId: Long)
+
+    @Query("DELETE FROM shopping_items WHERE id IN (:itemIds)")
+    suspend fun deleteItemsByIds(itemIds: List<Long>)
 
     @Query("SELECT title FROM shopping_lists WHERE id = :listId LIMIT 1")
     suspend fun getListTitleById(listId: Long): String?
@@ -124,10 +144,13 @@ interface ShoppingDao {
     suspend fun clearAllAuditRecords()
 
     // Notes
-    @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY createdAt DESC, id DESC")
     fun observeAllNotes(): Flow<List<NoteEntity>>
 
-    @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC, id DESC")
+    fun observeTrashedNotes(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY createdAt DESC, id DESC")
     suspend fun getAllNotesOnce(): List<NoteEntity>
 
     @Query("SELECT * FROM notes WHERE id = :noteId LIMIT 1")
@@ -142,6 +165,15 @@ interface ShoppingDao {
     @Update
     suspend fun updateNote(note: NoteEntity)
 
+    @Query("UPDATE notes SET deletedAt = :deletedAt WHERE id = :noteId")
+    suspend fun moveNoteToTrash(noteId: Long, deletedAt: Long)
+
+    @Query("UPDATE notes SET deletedAt = NULL, updatedAt = :updatedAt WHERE id = :noteId")
+    suspend fun restoreNoteFromTrash(noteId: Long, updatedAt: Long)
+
+    @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL")
+    suspend fun deleteAllTrashedNotes()
+
     @Query("DELETE FROM notes WHERE id = :noteId")
     suspend fun deleteNoteById(noteId: Long)
 
@@ -149,7 +181,11 @@ interface ShoppingDao {
     suspend fun clearAllNotes()
 
     // Autocomplete history
-    @Query("SELECT * FROM shopping_items ORDER BY createdAt DESC, id DESC")
+    @Query(
+        "SELECT * FROM shopping_items " +
+            "WHERE listId IN (SELECT id FROM shopping_lists WHERE deletedAt IS NULL) " +
+            "ORDER BY createdAt DESC, id DESC"
+    )
     fun observeAllShoppingItems(): Flow<List<ShoppingItemEntity>>
 
     @Query("SELECT * FROM staple_template_items ORDER BY sortOrder ASC, id ASC")

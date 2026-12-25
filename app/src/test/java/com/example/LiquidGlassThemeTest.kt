@@ -70,10 +70,16 @@ class LiquidGlassThemeTest {
             val surface = LiquidGlassStyle.surfaceColor(isDark = isDark)
             val bar = LiquidGlassStyle.barColor(isDark = isDark)
             val dock = LiquidGlassStyle.dockColor(isDark = isDark)
+            val sheet = LiquidGlassStyle.sheetColor(isDark = isDark)
+            val dialog = LiquidGlassStyle.dialogColor(isDark = isDark)
+            val innerCard = LiquidGlassStyle.innerCardColor(isDark = isDark)
 
             assertTrue(surface.alpha in 0.45f..0.85f)
             assertTrue(bar.alpha in 0.45f..0.85f)
             assertTrue(dock.alpha in 0.50f..0.90f)
+            assertEquals(dock, sheet)
+            assertTrue(dialog.alpha in 0.85f..0.95f)
+            assertTrue(innerCard.alpha in 0.50f..0.80f)
 
             val tone = SubtleTone(
                 lightTint = Color(0xFFE6F4FF),

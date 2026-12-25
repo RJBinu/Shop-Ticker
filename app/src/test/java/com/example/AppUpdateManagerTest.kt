@@ -84,4 +84,68 @@ class AppUpdateManagerTest {
         )
         assertEquals(14500000L, parsed.apkSizeBytes)
     }
+
+    @Test
+    fun parseTagFromReleaseUrl_extractsTagOrReturnsNull() {
+        assertEquals(
+            "v1.0.19",
+            AppUpdateManager.parseTagFromReleaseUrl(
+                "https://github.com/RJBinu/Shop-Ticker/releases/tag/v1.0.19"
+            )
+        )
+        assertEquals(
+            "v1.0.19+build",
+            AppUpdateManager.parseTagFromReleaseUrl(
+                "https://github.com/RJBinu/Shop-Ticker/releases/tag/v1.0.19%2Bbuild?foo=bar"
+            )
+        )
+        assertNull(
+            AppUpdateManager.parseTagFromReleaseUrl(
+                "https://github.com/RJBinu/Shop-Ticker/releases"
+            )
+        )
+    }
+
+    @Test
+    fun parseApkAssetFromExpandedAssetsHtml_findsApkAssetLink() {
+        val sampleHtml = """
+            <ul>
+              <li>
+                <a href="/RJBinu/Shop-Ticker/releases/download/v1.0.19/checksums.txt">checksums</a>
+              </li>
+              <li>
+                <a href="/RJBinu/Shop-Ticker/releases/download/v1.0.19/Shop%20Ticker-1.0.19.apk">apk</a>
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val asset = AppUpdateManager.parseApkAssetFromExpandedAssetsHtml(
+            sampleHtml,
+            AppUpdateManager.DEFAULT_REPO_SLUG
+        )
+        assertEquals("Shop Ticker-1.0.19.apk", asset?.fileName)
+        assertEquals(
+            "https://github.com/RJBinu/Shop-Ticker/releases/download/v1.0.19/Shop%20Ticker-1.0.19.apk",
+            asset?.downloadUrl
+        )
+
+        val externalOnlyHtml = """
+            <a href="https://evil.example.com/RJBinu/Shop-Ticker/releases/download/v1.0.19/app.apk">bad</a>
+        """.trimIndent()
+        assertNull(
+            AppUpdateManager.parseApkAssetFromExpandedAssetsHtml(
+                externalOnlyHtml,
+                AppUpdateManager.DEFAULT_REPO_SLUG
+            )
+        )
+    }
+
+    @Test
+    fun formatRateLimitOrForbiddenMessage_usesFriendlyMessageFor403And429() {
+        val msg403 = AppUpdateManager.formatRateLimitOrForbiddenMessage(403)
+        val msg429 = AppUpdateManager.formatRateLimitOrForbiddenMessage(429)
+        assertTrue(msg403.contains("rate limit", ignoreCase = true))
+        assertTrue(msg429.contains("rate limit", ignoreCase = true))
+        assertFalse(msg403.contains("HTTP 403"))
+    }
 }

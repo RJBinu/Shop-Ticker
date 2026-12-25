@@ -103,31 +103,197 @@ object AppUpdateManager {
     suspend fun fetchLatestRelease(repoSlug: String): Result<GitHubReleaseInfo> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val apiUrl = URL("https://api.github.com/repos/$repoSlug/releases/latest")
-                val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10_000
-                    readTimeout = 10_000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ShopTicker-Android")
-                }
-
-                try {
-                    val code = conn.responseCode
-                    if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                        error("No published releases found for $repoSlug.")
+                val apiResult = fetchLatestReleaseFromApi(repoSlug)
+                when (apiResult) {
+                    is ApiFetchOutcome.Success -> apiResult.release
+                    is ApiFetchOutcome.NotFound -> error("No published releases found for $repoSlug.")
+                    is ApiFetchOutcome.RetryWithWebFallback -> {
+                        val fallbackResult = fetchLatestReleaseFromWeb(repoSlug)
+                        fallbackResult.getOrElse { fallbackErr ->
+                            val detail = fallbackErr.message
+                            if (!detail.isNullOrBlank() && !detail.startsWith("GitHub returned")) {
+                                error(detail)
+                            } else {
+                                error(apiResult.fallbackMessage)
+                            }
+                        }
                     }
-                    if (code !in 200..299) {
-                        error("GitHub returned HTTP $code while checking updates.")
-                    }
-
-                    val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
-                    parseReleaseJson(bodyText, repoSlug)
-                } finally {
-                    conn.disconnect()
+                    is ApiFetchOutcome.HttpFailure -> error(apiResult.message)
                 }
             }
         }
+
+    private sealed interface ApiFetchOutcome {
+        data class Success(val release: GitHubReleaseInfo) : ApiFetchOutcome
+        data object NotFound : ApiFetchOutcome
+        data class RetryWithWebFallback(val fallbackMessage: String) : ApiFetchOutcome
+        data class HttpFailure(val message: String) : ApiFetchOutcome
+    }
+
+    private fun fetchLatestReleaseFromApi(repoSlug: String): ApiFetchOutcome {
+        val apiUrl = URL("https://api.github.com/repos/$repoSlug/releases/latest")
+        val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "ShopTicker-Android")
+        }
+
+        return try {
+            val code = conn.responseCode
+            when {
+                code in 200..299 -> {
+                    val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
+                    ApiFetchOutcome.Success(parseReleaseJson(bodyText, repoSlug))
+                }
+                code == HttpURLConnection.HTTP_NOT_FOUND -> ApiFetchOutcome.NotFound
+                code == HttpURLConnection.HTTP_FORBIDDEN || code == 429 -> {
+                    ApiFetchOutcome.RetryWithWebFallback(
+                        formatRateLimitOrForbiddenMessage(code)
+                    )
+                }
+                else -> ApiFetchOutcome.HttpFailure(
+                    "GitHub returned HTTP $code while checking updates."
+                )
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchLatestReleaseFromWeb(repoSlug: String): Result<GitHubReleaseInfo> = runCatching {
+        val latestUrl = URL("https://github.com/$repoSlug/releases/latest")
+        val conn = (latestUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("User-Agent", "ShopTicker-Android")
+            setRequestProperty("Accept", "text/html")
+        }
+
+        val resolvedUrl = try {
+            val code = conn.responseCode
+            when {
+                code in 300..399 -> {
+                    val location = conn.getHeaderField("Location").orEmpty().trim()
+                    if (location.isEmpty()) {
+                        error("Unable to resolve latest release from GitHub.")
+                    }
+                    if (location.startsWith("http://") || location.startsWith("https://")) {
+                        location
+                    } else {
+                        URL(latestUrl, location).toString()
+                    }
+                }
+                code in 200..299 -> conn.url.toString()
+                code == HttpURLConnection.HTTP_NOT_FOUND -> {
+                    error("No published releases found for $repoSlug.")
+                }
+                code == HttpURLConnection.HTTP_FORBIDDEN || code == 429 -> {
+                    error(formatRateLimitOrForbiddenMessage(code))
+                }
+                else -> error("GitHub returned HTTP $code while checking updates.")
+            }
+        } finally {
+            conn.disconnect()
+        }
+
+        if (resolvedUrl.contains("/login", ignoreCase = true)) {
+            error("This GitHub repository requires sign-in to check updates.")
+        }
+
+        val tagName = parseTagFromReleaseUrl(resolvedUrl)
+            ?: error("No published releases found for $repoSlug.")
+        val releasePageUrl = "https://github.com/$repoSlug/releases/tag/$tagName"
+
+        val apkAsset = runCatching {
+            fetchApkAssetFromExpandedAssets(repoSlug, tagName)
+        }.getOrNull()
+
+        GitHubReleaseInfo(
+            tagName = tagName,
+            releaseName = tagName,
+            releaseNotes = "",
+            releasePageUrl = releasePageUrl,
+            apkDownloadUrl = apkAsset?.downloadUrl,
+            apkFileName = apkAsset?.fileName,
+            apkSizeBytes = null
+        )
+    }
+
+    private fun fetchApkAssetFromExpandedAssets(repoSlug: String, tagName: String): ApkAssetLink? {
+        val encodedTag = java.net.URLEncoder.encode(tagName, "UTF-8").replace("+", "%20")
+        val assetsUrl = URL("https://github.com/$repoSlug/releases/expanded_assets/$encodedTag")
+        val conn = (assetsUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            setRequestProperty("User-Agent", "ShopTicker-Android")
+            setRequestProperty("Accept", "text/html")
+        }
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val html = conn.inputStream.bufferedReader().use { it.readText() }
+            parseApkAssetFromExpandedAssetsHtml(html, repoSlug)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal data class ApkAssetLink(
+        val fileName: String,
+        val downloadUrl: String
+    )
+
+    internal fun parseTagFromReleaseUrl(url: String): String? {
+        val marker = "/releases/tag/"
+        val idx = url.indexOf(marker, ignoreCase = true)
+        if (idx < 0) return null
+        val rawTag = url.substring(idx + marker.length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim('/')
+            .trim()
+        if (rawTag.isEmpty()) return null
+        return runCatching {
+            java.net.URLDecoder.decode(rawTag, "UTF-8")
+        }.getOrDefault(rawTag).takeIf { it.isNotBlank() }
+    }
+
+    internal fun parseApkAssetFromExpandedAssetsHtml(
+        html: String,
+        repoSlug: String
+    ): ApkAssetLink? {
+        val escapedSlug = Regex.escape(repoSlug)
+        val hrefRegex = Regex(
+            """href=["'](/$escapedSlug/releases/download/[^"']+\.apk)["']""",
+            RegexOption.IGNORE_CASE
+        )
+        val match = hrefRegex.find(html) ?: return null
+        val relativePath = match.groupValues[1]
+        val fullUrl = "https://github.com$relativePath"
+        val rawFileName = relativePath.substringAfterLast('/')
+        val decodedName = runCatching {
+            java.net.URLDecoder.decode(rawFileName, "UTF-8")
+        }.getOrDefault(rawFileName)
+        if (decodedName.isBlank()) return null
+        return ApkAssetLink(
+            fileName = decodedName,
+            downloadUrl = fullUrl
+        )
+    }
+
+    internal fun formatRateLimitOrForbiddenMessage(httpCode: Int): String {
+        return when (httpCode) {
+            HttpURLConnection.HTTP_FORBIDDEN, 429 -> {
+                "GitHub rate limit reached while checking updates. Please try again shortly or open GitHub Releases."
+            }
+            else -> "GitHub returned HTTP $httpCode while checking updates."
+        }
+    }
 
     internal fun parseReleaseJson(jsonString: String, repoSlug: String): GitHubReleaseInfo {
         val json = JSONObject(jsonString)

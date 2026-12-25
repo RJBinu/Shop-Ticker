@@ -796,7 +796,7 @@ internal fun UpdatesSettingsPageContent(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Up to date (latest: ${updateState.latestVersion})",
+                                    text = "You are on the latest version already",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )

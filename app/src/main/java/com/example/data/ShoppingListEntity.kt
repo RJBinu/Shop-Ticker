@@ -10,6 +10,7 @@ data class ShoppingListEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val title: String,
     val isPinned: Boolean = false,
+    val deletedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

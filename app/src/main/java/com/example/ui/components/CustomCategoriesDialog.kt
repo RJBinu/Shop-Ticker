@@ -50,8 +50,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
 import com.example.domain.CustomCategory
 import com.example.domain.ShoppingCategory
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,10 +68,17 @@ fun CustomCategoriesDialog(
     var editingCode by remember { mutableStateOf<String?>(null) }
     var nameInput by remember { mutableStateOf("") }
     var selectedColorIndex by remember { mutableIntStateOf(0) }
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = if (isLiquidGlass) {
+            LiquidGlassStyle.dialogColor(isDark)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         title = {
             Text(
                 text = "Custom Categories",
@@ -286,9 +296,17 @@ fun QuickCreateCategoryDialog(
 ) {
     var label by remember { mutableStateOf("") }
     var colorIndex by remember { mutableIntStateOf(0) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = if (isLiquidGlass) {
+            LiquidGlassStyle.dialogColor(isDark)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         title = { Text("New Custom Category") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

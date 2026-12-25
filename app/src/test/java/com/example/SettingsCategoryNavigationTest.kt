@@ -194,4 +194,26 @@ class SettingsCategoryNavigationTest {
         repo.setRefreshRatePreference(RefreshRatePreference.HZ_60)
         assertEquals(RefreshRatePreference.HZ_60, repo.settings.first().refreshRatePreference)
     }
+
+    @Test
+    fun `updates page shows requested message when already on latest version`() {
+        composeTestRule.setContent {
+            DayCartTheme {
+                com.example.ui.screens.UpdatesSettingsPageContent(
+                    updateState = com.example.data.UpdateCheckState.UpToDate(
+                        currentVersion = "1.0.18",
+                        latestVersion = "v1.0.18",
+                        releasePageUrl = "https://github.com/RJBinu/Shop-Ticker/releases/tag/v1.0.18"
+                    ),
+                    hasQueuedApkDownload = false,
+                    onCheckForUpdates = {},
+                    onMarkApkQueued = {},
+                    onNotifyStatus = {},
+                    onOpenExternalUrl = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("You are on the latest version already").assertIsDisplayed()
+    }
 }

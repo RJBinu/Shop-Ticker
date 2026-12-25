@@ -36,8 +36,10 @@ class ShoppingRepository(
     private var pendingBackupJob: Job? = null
 
     val allLists: Flow<List<ShoppingListWithItems>> = dao.observeAllListsWithItems()
+    val trashedLists: Flow<List<ShoppingListWithItems>> = dao.observeTrashedListsWithItems()
     val allAuditRecords: Flow<List<AuditRecordEntity>> = dao.observeAllAuditRecords()
     val allNotes: Flow<List<NoteEntity>> = dao.observeAllNotes()
+    val trashedNotes: Flow<List<NoteEntity>> = dao.observeTrashedNotes()
     val allTemplates: Flow<List<StapleTemplateWithItems>> = dao.observeAllTemplatesWithItems()
     val itemSuggestions: Flow<List<ItemSuggestion>> = combine(
         dao.observeAllShoppingItems(),
@@ -112,6 +114,20 @@ class ShoppingRepository(
         return createListFromParsedItems(emptyList(), null)
     }
 
+    suspend fun createListFromNote(title: String, body: String): Long? {
+        val currentSettings = settingsRepository.settings.first()
+        val options = ParserOptions(
+            defaultUnit = currentSettings.defaultUnit,
+            defaultQuantity = currentSettings.defaultQuantity,
+            trailingNumberAsQuantity = currentSettings.trailingNumberAsQuantity,
+            stripBulletsAndNumbers = currentSettings.stripBulletsAndNumbers
+        )
+        val parsed = ShoppingTextParser.parseList(body, options)
+        if (parsed.isEmpty()) return null
+        val customTitle = title.trim().takeIf { it.isNotEmpty() }
+        return createListFromParsedItems(parsed, customTitle)
+    }
+
     suspend fun restoreList(snapshot: ShoppingListWithItems): Long {
         val id = dao.insertListWithItems(
             snapshot.list.copy(id = 0L),
@@ -134,8 +150,131 @@ class ShoppingRepository(
     }
 
     suspend fun deleteList(listId: Long) {
-        dao.deleteListById(listId)
+        dao.moveListToTrash(listId, System.currentTimeMillis())
         triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun restoreListFromTrash(listId: Long) {
+        dao.restoreListFromTrash(listId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun permanentlyDeleteList(listId: Long) {
+        dao.deleteListById(listId)
+    }
+
+    suspend fun emptyTrash() {
+        dao.deleteAllTrashedLists()
+    }
+
+    suspend fun duplicateList(sourceListId: Long): Long? {
+        val source = dao.getListWithItemsOnce(sourceListId) ?: return null
+        val now = System.currentTimeMillis()
+        val baseTitle = "${source.list.title.trim().ifEmpty { "Shopping List" }} (Copy)"
+        val uniqueTitle = resolveUniqueSuffixTitle(baseTitle)
+        val sortedItems = source.items.sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        val copiedItems = sortedItems.mapIndexed { index, item ->
+            ShoppingItemEntity(
+                listId = 0L,
+                name = item.name,
+                note = item.note,
+                quantity = item.quantity,
+                unit = item.unit,
+                category = item.category,
+                isChecked = false,
+                checkedAt = null,
+                sortOrder = index,
+                createdAt = now
+            )
+        }
+        val newId = dao.insertListWithItems(
+            list = ShoppingListEntity(
+                title = uniqueTitle,
+                createdAt = now,
+                updatedAt = now
+            ),
+            items = copiedItems
+        )
+        triggerAutoBackupIfEnabled()
+        return newId
+    }
+
+    suspend fun moveUncheckedItemsToNewList(sourceListId: Long): Long? {
+        val source = dao.getListWithItemsOnce(sourceListId) ?: return null
+        val unchecked = source.items
+            .filter { !it.isChecked }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        if (unchecked.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val baseTitle = "${source.list.title.trim().ifEmpty { "Shopping List" }} (Remaining)"
+        val uniqueTitle = resolveUniqueSuffixTitle(baseTitle)
+        val movedItems = unchecked.mapIndexed { index, item ->
+            ShoppingItemEntity(
+                listId = 0L,
+                name = item.name,
+                note = item.note,
+                quantity = item.quantity,
+                unit = item.unit,
+                category = item.category,
+                isChecked = false,
+                checkedAt = null,
+                sortOrder = index,
+                createdAt = now
+            )
+        }
+        val newId = dao.insertListWithItems(
+            list = ShoppingListEntity(
+                title = uniqueTitle,
+                createdAt = now,
+                updatedAt = now
+            ),
+            items = movedItems
+        )
+        dao.deleteItemsByIds(unchecked.map { it.id })
+        dao.touchListUpdatedAt(sourceListId, now)
+        triggerAutoBackupIfEnabled()
+        return newId
+    }
+
+    suspend fun mergeLists(
+        sourceListId: Long,
+        targetListId: Long,
+        deleteSourceAfterMerge: Boolean = false
+    ): Int {
+        if (sourceListId == targetListId) return 0
+        val source = dao.getListWithItemsOnce(sourceListId) ?: return 0
+        val target = dao.getListWithItemsOnce(targetListId) ?: return 0
+        val now = System.currentTimeMillis()
+        val startOrder = dao.getMaxSortOrder(targetListId) + 1
+        val plan = planListMerge(
+            targetItems = target.items,
+            sourceItems = source.items,
+            targetListId = targetListId,
+            startSortOrder = startOrder,
+            nowMillis = now
+        )
+        for (updated in plan.itemsToUpdate) {
+            dao.updateItem(updated)
+        }
+        if (plan.itemsToInsert.isNotEmpty()) {
+            dao.insertItems(plan.itemsToInsert)
+        }
+        dao.touchListUpdatedAt(targetListId, now)
+        if (deleteSourceAfterMerge) {
+            dao.moveListToTrash(sourceListId, now)
+        }
+        triggerAutoBackupIfEnabled()
+        return plan.mergedItemCount
+    }
+
+    private suspend fun resolveUniqueSuffixTitle(baseTitle: String): String {
+        val existing = dao.getTitlesStartingWith(baseTitle)
+        if (existing.none { it.equals(baseTitle, ignoreCase = true) }) return baseTitle
+        var counter = 2
+        while (existing.any { it.equals("$baseTitle $counter", ignoreCase = true) }) {
+            counter++
+        }
+        return "$baseTitle $counter"
     }
 
     suspend fun deleteAllLists() {
@@ -412,14 +551,27 @@ class ShoppingRepository(
     }
 
     suspend fun restoreNote(note: NoteEntity): Long {
-        val id = dao.insertNote(note.copy(id = 0L))
+        val id = dao.insertNote(note.copy(id = 0L, deletedAt = null))
         triggerAutoBackupIfEnabled()
         return id
     }
 
     suspend fun deleteNote(noteId: Long) {
-        dao.deleteNoteById(noteId)
+        dao.moveNoteToTrash(noteId, System.currentTimeMillis())
         triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun restoreNoteFromTrash(noteId: Long) {
+        dao.restoreNoteFromTrash(noteId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun permanentlyDeleteNote(noteId: Long) {
+        dao.deleteNoteById(noteId)
+    }
+
+    suspend fun emptyNotesTrash() {
+        dao.deleteAllTrashedNotes()
     }
 
     suspend fun createEmptyTemplate(title: String): Long {
@@ -726,4 +878,78 @@ class ShoppingRepository(
             }
         }
     }
+}
+
+internal data class ListMergePlan(
+    val itemsToUpdate: List<ShoppingItemEntity>,
+    val itemsToInsert: List<ShoppingItemEntity>
+) {
+    val mergedItemCount: Int get() = itemsToUpdate.size + itemsToInsert.size
+}
+
+internal fun planListMerge(
+    targetItems: List<ShoppingItemEntity>,
+    sourceItems: List<ShoppingItemEntity>,
+    targetListId: Long,
+    startSortOrder: Int,
+    nowMillis: Long
+): ListMergePlan {
+    val uncheckedTargetByKey = mutableMapOf<String, ShoppingItemEntity>()
+    for (item in targetItems) {
+        if (!item.isChecked) {
+            val key = mergeItemKey(item.name, item.unit)
+            if (!uncheckedTargetByKey.containsKey(key)) {
+                uncheckedTargetByKey[key] = item
+            }
+        }
+    }
+
+    val updatedById = linkedMapOf<Long, ShoppingItemEntity>()
+    val toInsert = mutableListOf<ShoppingItemEntity>()
+    var nextOrder = startSortOrder
+
+    val orderedSource = sourceItems.sortedWith(compareBy({ it.sortOrder }, { it.id }))
+    for (src in orderedSource) {
+        val key = mergeItemKey(src.name, src.unit)
+        val matchingTarget = if (!src.isChecked) uncheckedTargetByKey[key] else null
+        if (matchingTarget != null) {
+            val currentTarget = updatedById[matchingTarget.id] ?: matchingTarget
+            val combinedNote = when {
+                src.note.isBlank() -> currentTarget.note
+                currentTarget.note.isBlank() -> src.note
+                currentTarget.note.contains(src.note, ignoreCase = true) -> currentTarget.note
+                else -> "${currentTarget.note}; ${src.note}"
+            }
+            val combined = currentTarget.copy(
+                quantity = currentTarget.quantity + src.quantity,
+                note = combinedNote
+            )
+            updatedById[matchingTarget.id] = combined
+            uncheckedTargetByKey[key] = combined
+        } else {
+            toInsert.add(
+                ShoppingItemEntity(
+                    listId = targetListId,
+                    name = src.name,
+                    note = src.note,
+                    quantity = src.quantity,
+                    unit = src.unit,
+                    category = src.category,
+                    isChecked = src.isChecked,
+                    checkedAt = src.checkedAt,
+                    sortOrder = nextOrder++,
+                    createdAt = nowMillis
+                )
+            )
+        }
+    }
+
+    return ListMergePlan(
+        itemsToUpdate = updatedById.values.toList(),
+        itemsToInsert = toInsert
+    )
+}
+
+private fun mergeItemKey(name: String, unit: String): String {
+    return "${name.trim().lowercase()}|${unit.trim().lowercase()}"
 }

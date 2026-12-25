@@ -51,6 +51,24 @@ object LiquidGlassStyle {
         }
     }
 
+    fun sheetColor(isDark: Boolean): Color = dockColor(isDark)
+
+    fun dialogColor(isDark: Boolean): Color {
+        return if (isDark) {
+            Color(0xFF132236).copy(alpha = 0.90f)
+        } else {
+            Color(0xFFF6FAFF).copy(alpha = 0.92f)
+        }
+    }
+
+    fun innerCardColor(isDark: Boolean): Color {
+        return if (isDark) {
+            Color(0xFF1B2E46).copy(alpha = 0.62f)
+        } else {
+            Color.White.copy(alpha = 0.66f)
+        }
+    }
+
     fun tintedSurfaceColor(
         tone: SubtleTone?,
         isDark: Boolean,

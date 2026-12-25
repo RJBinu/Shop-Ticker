@@ -49,6 +49,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.rounded.Add
@@ -142,6 +144,7 @@ import com.example.R
 import com.example.data.AppSettings
 import com.example.data.CardDensity
 import com.example.data.ShoppingItemEntity
+import com.example.data.ShoppingListWithItems
 import com.example.data.StapleTemplateWithItems
 import com.example.data.ThemeMode
 import com.example.domain.CategoryInfo
@@ -156,6 +159,7 @@ import com.example.domain.formatQuantityWithUnit
 import com.example.ui.ListDetailUiState
 import com.example.ui.components.CategoryTag
 import com.example.ui.components.ItemQuantityDialog
+import com.example.ui.components.MergeListsDialog
 import com.example.ui.components.PasteListSheet
 import com.example.ui.components.SaveTemplateNameDialog
 import com.example.ui.components.StapleTemplatesSheet
@@ -196,6 +200,10 @@ fun ListDetailScreen(
     onToggleGroupByCategory: () -> Unit,
     onSaveAsTemplate: (String?, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onAppendTemplateToList: (Long, (Int) -> Unit) -> Unit = { _, onDone -> onDone(0) },
+    otherLists: List<ShoppingListWithItems> = emptyList(),
+    onDuplicateList: () -> Unit = {},
+    onMoveUncheckedToNewList: () -> Unit = {},
+    onMergeWithList: (targetListId: Long, moveCurrentToTrash: Boolean) -> Unit = { _, _ -> },
     onBuildCopyText: () -> String,
     onOpenSettings: () -> Unit
 ) {
@@ -221,6 +229,7 @@ fun ListDetailScreen(
     var showClearTickedConfirm by remember { mutableStateOf(false) }
     var showTemplatesSheet by remember { mutableStateOf(false) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var showMergeDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
     var showCheckedSection by remember(s.collapseTickedByDefault) {
         mutableStateOf(!s.collapseTickedByDefault)
@@ -522,6 +531,41 @@ fun ListDetailScreen(
                                     showSaveTemplateDialog = true
                                 },
                                 modifier = Modifier.testTag("detail_save_as_template")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Duplicate list") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onDuplicateList()
+                                },
+                                modifier = Modifier.testTag("detail_duplicate_list")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Move unchecked to new list") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null)
+                                },
+                                enabled = uiState.allUncheckedCount > 0,
+                                onClick = {
+                                    showMenu = false
+                                    onMoveUncheckedToNewList()
+                                },
+                                modifier = Modifier.testTag("detail_move_unchecked")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Merge into another list...") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null)
+                                },
+                                enabled = otherLists.isNotEmpty() && uiState.totalCount > 0,
+                                onClick = {
+                                    showMenu = false
+                                    showMergeDialog = true
+                                },
+                                modifier = Modifier.testTag("detail_merge_list")
                             )
                             HorizontalDivider()
                             DropdownMenuItem(
@@ -1281,6 +1325,24 @@ fun ListDetailScreen(
                                 "All items from ${chosen.template.title} are already on your list"
                             }
                         )
+                    }
+                }
+            }
+        )
+    }
+
+    if (showMergeDialog && otherLists.isNotEmpty()) {
+        MergeListsDialog(
+            sourceListTitle = uiState.listTitle,
+            sourceItemCount = uiState.totalCount,
+            targetCandidates = otherLists,
+            onDismiss = { showMergeDialog = false },
+            onConfirm = { target, moveCurrentToTrash ->
+                showMergeDialog = false
+                onMergeWithList(target.list.id, moveCurrentToTrash)
+                if (!moveCurrentToTrash) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Merged items into \"${target.list.title}\"")
                     }
                 }
             }

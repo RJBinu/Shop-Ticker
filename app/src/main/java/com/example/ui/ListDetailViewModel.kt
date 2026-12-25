@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -129,6 +130,14 @@ class ListDetailViewModel(
         )
 
     val templates: StateFlow<List<StapleTemplateWithItems>> = repository.allTemplates
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val otherLists: StateFlow<List<ShoppingListWithItems>> = repository.allLists
+        .map { all -> all.filter { it.list.id != listId } }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -274,6 +283,37 @@ class ListDetailViewModel(
         viewModelScope.launch {
             val addedCount = repository.appendTemplateToList(templateId, listId)
             onComplete(addedCount)
+        }
+    }
+
+    fun duplicateCurrentList(onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val newId = repository.duplicateList(listId)
+            if (newId != null) {
+                onCreated(newId)
+            }
+        }
+    }
+
+    fun moveUncheckedToNewList(onCreated: (Long?) -> Unit) {
+        viewModelScope.launch {
+            val newId = repository.moveUncheckedItemsToNewList(listId)
+            onCreated(newId)
+        }
+    }
+
+    fun mergeWithList(
+        targetListId: Long,
+        moveCurrentToTrash: Boolean,
+        onMerged: (mergedCount: Int, movedCurrentToTrash: Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val mergedCount = repository.mergeLists(
+                sourceListId = listId,
+                targetListId = targetListId,
+                deleteSourceAfterMerge = moveCurrentToTrash
+            )
+            onMerged(mergedCount, moveCurrentToTrash)
         }
     }
 

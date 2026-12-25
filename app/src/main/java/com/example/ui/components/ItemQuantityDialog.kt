@@ -41,9 +41,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.ShoppingItemEntity
 import com.example.domain.CustomCategory
+import androidx.compose.ui.graphics.luminance
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,10 +69,17 @@ fun ItemQuantityDialog(
     val allCategories = remember(customCategories) {
         ShoppingCategory.allCategories(customCategories)
     }
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = if (isLiquidGlass) {
+            LiquidGlassStyle.dialogColor(isDark)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         title = {
             Text(
                 text = "Edit Item",

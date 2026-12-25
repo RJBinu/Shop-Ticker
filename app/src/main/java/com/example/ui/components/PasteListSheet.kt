@@ -60,7 +60,10 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
+import com.example.ui.theme.LiquidGlassStyle
+import com.example.ui.theme.LocalLiquidGlassEnabled
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -128,13 +131,20 @@ fun PasteListSheet(
         ShoppingTextParser.parseList(rawText, parserOptions)
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+
     ModalBottomSheet(
         onDismissRequest = {
             hideKeyboard()
             onDismiss()
         },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isLiquidGlass) {
+            LiquidGlassStyle.sheetColor(isDark)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         dragHandle = {
             Box(
                 modifier = Modifier

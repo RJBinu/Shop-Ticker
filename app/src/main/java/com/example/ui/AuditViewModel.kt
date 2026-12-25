@@ -36,11 +36,13 @@ data class AuditFilterControls(
     val unitFilter: String? = null,
     val listTitleFilter: String? = null
 ) {
-    val hasActiveFilters: Boolean
-        get() = searchQuery.isNotBlank() ||
-            categoryCodeFilter != null ||
+    val hasActiveDropdownFilters: Boolean
+        get() = categoryCodeFilter != null ||
             unitFilter != null ||
             listTitleFilter != null
+
+    val hasActiveFilters: Boolean
+        get() = searchQuery.isNotBlank() || hasActiveDropdownFilters
 }
 
 @Immutable
@@ -62,34 +64,38 @@ class AuditViewModel(
     private val settingsFlow: kotlinx.coroutines.flow.Flow<AppSettings>
 ) : ViewModel() {
 
+    private val _searchQuery = MutableStateFlow("")
     private val controls = MutableStateFlow(AuditFilterControls())
 
     private val computedAuditFlow = combine(
         repository.allAuditRecords,
         controls,
+        _searchQuery,
         settingsFlow.map { it.customCategories }.distinctUntilChanged()
-    ) { allRecords, currentControls, customCategories ->
+    ) { allRecords, currentControls, query, customCategories ->
+        val effectiveControls = currentControls.copy(searchQuery = query)
         val result = AuditAnalytics.analyze(
             allRecords = allRecords,
-            period = currentControls.period,
-            periodOffset = currentControls.periodOffset,
-            sortField = currentControls.sortField,
-            sortDirection = currentControls.sortDirection,
-            searchQuery = currentControls.searchQuery,
-            categoryCodeFilter = currentControls.categoryCodeFilter,
+            period = effectiveControls.period,
+            periodOffset = effectiveControls.periodOffset,
+            sortField = effectiveControls.sortField,
+            sortDirection = effectiveControls.sortDirection,
+            searchQuery = query,
+            categoryCodeFilter = effectiveControls.categoryCodeFilter,
             customCategories = customCategories,
-            unitFilter = currentControls.unitFilter,
-            listTitleFilter = currentControls.listTitleFilter
+            unitFilter = effectiveControls.unitFilter,
+            listTitleFilter = effectiveControls.listTitleFilter
         )
-        Triple(currentControls, result, allRecords.size)
+        Triple(effectiveControls, result, allRecords.size)
     }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<AuditUiState> = combine(
         computedAuditFlow,
+        _searchQuery,
         settingsFlow.distinctUntilChanged()
-    ) { (currentControls, result, totalCount), settings ->
+    ) { (computedControls, result, totalCount), liveQuery, settings ->
         AuditUiState(
-            controls = currentControls,
+            controls = computedControls.copy(searchQuery = liveQuery),
             analytics = result,
             settings = settings,
             totalAllTimeCount = totalCount
@@ -157,7 +163,7 @@ class AuditViewModel(
     }
 
     fun setSearchQuery(query: String) {
-        controls.value = controls.value.copy(searchQuery = query)
+        _searchQuery.value = query
     }
 
     fun setCategoryFilter(categoryCode: String?) {
@@ -183,6 +189,7 @@ class AuditViewModel(
     }
 
     fun clearAllFilters() {
+        _searchQuery.value = ""
         controls.value = controls.value.copy(
             searchQuery = "",
             categoryCodeFilter = null,
