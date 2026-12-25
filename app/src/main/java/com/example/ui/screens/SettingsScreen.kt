@@ -91,7 +91,7 @@ enum class SettingsCategoryPage(val title: String) {
     LISTS("Lists, Naming & Home Layout"),
     PARSER("Text Parser & Quantities"),
     SHOPPING("Shopping & Item Behavior"),
-    BACKUP("Backup, Storage & Maintenance"),
+    BACKUP("Cloud Sync & Backup"),
     UPDATES("App Updates")
 }
 
@@ -110,7 +110,8 @@ fun SettingsScreen(
     userEmail: String? = null,
     userDisplayName: String? = null,
     onSyncNow: () -> Unit = {},
-    onSignOut: () -> Unit = {}
+    onSignOut: () -> Unit = {},
+    isCloudSyncConfigured: Boolean = false
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -422,16 +423,11 @@ fun SettingsScreen(
                                             "Cloud sync ready"
                                         }
                                     }
-                                    val backupSummary = if (!userEmail.isNullOrBlank()) {
-                                        cloudSummary
-                                    } else if (settings.autoBackupEnabled) {
-                                        if (backupStatus.lastBackupTimestamp != null) {
-                                            "Daily auto-backup · ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)}"
-                                        } else {
-                                            "Daily auto-backup enabled"
-                                        }
-                                    } else {
-                                        "Manual backup only"
+                                    val backupSummary = when {
+                                        !isCloudSyncConfigured -> "Cloud Sync setup needed · Local backup active"
+                                        !userEmail.isNullOrBlank() -> cloudSummary
+                                        settings.autoBackupEnabled -> "Sign in for Cloud Sync · Auto-backup on"
+                                        else -> "Sign in for Cloud Sync"
                                     }
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.BACKUP.title,
@@ -526,7 +522,8 @@ fun SettingsScreen(
                                             userEmail = userEmail,
                                             userDisplayName = userDisplayName,
                                             onSyncNow = onSyncNow,
-                                            onSignOut = onSignOut
+                                            onSignOut = onSignOut,
+                                            isCloudSyncConfigured = isCloudSyncConfigured
                                         )
 
                                         SettingsCategoryPage.UPDATES -> UpdatesSettingsPageContent(

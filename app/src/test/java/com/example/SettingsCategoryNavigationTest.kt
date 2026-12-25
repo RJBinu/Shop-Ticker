@@ -292,4 +292,30 @@ class SettingsCategoryNavigationTest {
         composeTestRule.onNodeWithTag("install_update_button").performClick()
         assertEquals(true, installTapped)
     }
+
+    @Test
+    fun `cloud sync row remains visible even when unconfigured`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settingsRepo = SettingsRepository(context)
+        val shoppingRepo = com.example.data.ShoppingRepository.getInstance(context)
+        val vm = com.example.ui.SettingsViewModel(settingsRepo, shoppingRepo)
+        composeTestRule.setContent {
+            DayCartTheme {
+                com.example.ui.screens.BackupSettingsPageContent(
+                    settings = com.example.data.AppSettings(),
+                    backupStatus = com.example.data.BackupStatus(),
+                    viewModel = vm,
+                    onChooseBackupFolder = {},
+                    onExportBackup = {},
+                    onImportBackup = {},
+                    onRequestResetSettings = {},
+                    onRequestClearLists = {},
+                    isCloudSyncConfigured = false
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("setting_cloud_sync_status").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cloud Sync").assertIsDisplayed()
+    }
 }

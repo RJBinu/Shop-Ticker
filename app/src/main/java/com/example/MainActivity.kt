@@ -154,7 +154,8 @@ class MainActivity : ComponentActivity() {
                         settingsRepository = settingsRepository,
                         settings = settings,
                         pendingSharedText = sharedTextState,
-                        onClearPendingSharedText = { sharedTextState = null }
+                        onClearPendingSharedText = { sharedTextState = null },
+                        isCloudSyncConfigured = false
                     )
                 } else {
                     val authUser: FirebaseUser? by firebaseAuth.authStateFlow()
@@ -195,7 +196,8 @@ class MainActivity : ComponentActivity() {
                                         appScope.launch {
                                             signOutGoogle(applicationContext, firebaseAuth)
                                         }
-                                    }
+                                    },
+                                    isCloudSyncConfigured = false
                                 )
                             } else {
                                 val cloudSyncViewModel: CloudSyncViewModel = viewModel(
@@ -232,7 +234,8 @@ class MainActivity : ComponentActivity() {
                                         appScope.launch {
                                             signOutGoogle(applicationContext, firebaseAuth)
                                         }
-                                    }
+                                    },
+                                    isCloudSyncConfigured = true
                                 )
                             }
                         }
@@ -300,7 +303,8 @@ private fun DayCartApp(
     userEmail: String? = null,
     userDisplayName: String? = null,
     onSyncNow: () -> Unit = {},
-    onSignOut: () -> Unit = {}
+    onSignOut: () -> Unit = {},
+    isCloudSyncConfigured: Boolean = false
 ) {
     val navController = rememberNavController()
     val homeViewModel: HomeViewModel = viewModel(
@@ -630,7 +634,8 @@ private fun DayCartApp(
                 userEmail = userEmail,
                 userDisplayName = userDisplayName,
                 onSyncNow = onSyncNow,
-                onSignOut = onSignOut
+                onSignOut = onSignOut,
+                isCloudSyncConfigured = isCloudSyncConfigured
             )
         }
 

@@ -493,7 +493,8 @@ internal fun BackupSettingsPageContent(
     userEmail: String? = null,
     userDisplayName: String? = null,
     onSyncNow: () -> Unit = {},
-    onSignOut: () -> Unit = {}
+    onSignOut: () -> Unit = {},
+    isCloudSyncConfigured: Boolean = false
 ) {
     val backupSubtitle = if (backupStatus.lastBackupTimestamp != null) {
         "Once everyday • Last: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
@@ -526,14 +527,20 @@ internal fun BackupSettingsPageContent(
                 !userEmail.isNullOrBlank() -> userEmail
                 else -> userDisplayName.orEmpty()
             }
-            val syncIcon = when (cloudSyncState.status) {
-                is CloudSyncStatus.Syncing -> Icons.Rounded.CloudSync
-                is CloudSyncStatus.Error -> Icons.Rounded.ErrorOutline
+            val syncIcon = when {
+                !isCloudSyncConfigured -> Icons.Rounded.ErrorOutline
+                cloudSyncState.status is CloudSyncStatus.Syncing -> Icons.Rounded.CloudSync
+                cloudSyncState.status is CloudSyncStatus.Error -> Icons.Rounded.ErrorOutline
                 else -> Icons.Rounded.CloudDone
+            }
+            val effectiveSubtitle = if (isCloudSyncConfigured) {
+                "$accountLabel\n$syncStatusText"
+            } else {
+                "$accountLabel\nCloud Sync database unavailable in this build"
             }
             SettingsActionRow(
                 title = "Cloud Sync",
-                subtitle = "$accountLabel\n$syncStatusText",
+                subtitle = effectiveSubtitle,
                 icon = syncIcon,
                 onClick = onSyncNow,
                 testTag = "setting_cloud_sync_now"
@@ -546,6 +553,27 @@ internal fun BackupSettingsPageContent(
                 onClick = onSignOut,
                 testTag = "setting_cloud_sign_out",
                 isDestructive = true
+            )
+            SettingsDivider()
+        } else {
+            SettingsActionRow(
+                title = "Cloud Sync",
+                subtitle = if (isCloudSyncConfigured) {
+                    "Sign in with Google to sync lists, notes, and audit history across devices"
+                } else {
+                    "Firebase config (google-services.json) is missing in this build"
+                },
+                icon = if (isCloudSyncConfigured) Icons.Rounded.CloudSync else Icons.Rounded.ErrorOutline,
+                onClick = {
+                    if (isCloudSyncConfigured) {
+                        onSyncNow()
+                    } else {
+                        viewModel.notifyStatus(
+                            "Add app/google-services.json (or GOOGLE_SERVICES_JSON_BASE64 in GitHub Secrets) to enable Cloud Sync."
+                        )
+                    }
+                },
+                testTag = "setting_cloud_sync_status"
             )
             SettingsDivider()
         }
