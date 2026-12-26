@@ -1,0 +1,154 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="260dp"
+    android:height="195dp"
+    android:viewportWidth="260"
+    android:viewportHeight="195">
+
+    <!-- Warm editorial paper backdrop -->
+    <path
+        android:fillColor="#F5F1E8"
+        android:pathData="M0,0 L260,0 L260,195 L0,195 Z" />
+
+    <!-- Soft organic background shapes -->
+    <path
+        android:fillColor="#E3EFE8"
+        android:pathData="M24,132 C16,96 42,58 84,54 C124,50 148,74 162,102 C174,128 156,162 112,166 C66,170 30,158 24,132 Z" />
+    <path
+        android:fillColor="#E1ECFA"
+        android:pathData="M138,52 C154,28 194,24 220,44 C244,64 246,108 224,134 C202,158 162,156 142,130 C124,106 122,74 138,52 Z" />
+
+    <!-- Ground shadow -->
+    <path
+        android:fillColor="#E0D9CC"
+        android:pathData="M48,162 L216,162 C221,162 225,165 225,168 C225,171 221,174 216,174 L48,174 C43,174 39,171 39,168 C39,165 43,162 48,162 Z" />
+
+    <!-- Checklist card shadow -->
+    <path
+        android:fillColor="#D9D2C5"
+        android:pathData="M56,42 L134,42 C140.6,42 146,47.4 146,54 L146,154 C146,160.6 140.6,166 134,166 L56,166 C49.4,166 44,160.6 44,154 L44,54 C44,47.4 49.4,42 56,42 Z" />
+
+    <!-- Checklist board -->
+    <path
+        android:fillColor="#FFFDF8"
+        android:pathData="M53,39 L131,39 C137.6,39 143,44.4 143,51 L143,151 C143,157.6 137.6,163 131,163 L53,163 C46.4,163 41,157.6 41,151 L41,51 C41,44.4 46.4,39 53,39 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#E2DDD2" />
+
+    <!-- Clipboard top clasp -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M74,31 L110,31 C113.3,31 116,33.7 116,37 L116,44 C116,46.2 114.2,48 112,48 L72,48 C69.8,48 68,46.2 68,44 L68,37 C68,33.7 70.7,31 74,31 Z" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M85,36 L99,36 C100.7,36 102,37.3 102,39 L102,40 C102,41.7 100.7,43 99,43 L85,43 C83.3,43 82,41.7 82,40 L82,39 C82,37.3 83.3,36 85,36 Z" />
+
+    <!-- Row 1 checked -->
+    <path
+        android:fillColor="#D7EFE0"
+        android:pathData="M58,64 L70,64 C71.7,64 73,65.3 73,67 L73,79 C73,80.7 71.7,82 70,82 L58,82 C56.3,82 55,80.7 55,79 L55,67 C55,65.3 56.3,64 58,64 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59.5,73.2 L62.8,76.5 L68.8,69.5"
+        android:strokeWidth="2.4"
+        android:strokeColor="#1F8A4C"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#475569"
+        android:pathData="M82,69 L124,69 C125.7,69 127,70.3 127,72 C127,73.7 125.7,75 124,75 L82,75 C80.3,75 79,73.7 79,72 C79,70.3 80.3,69 82,69 Z" />
+
+    <!-- Row 2 checked -->
+    <path
+        android:fillColor="#D7EFE0"
+        android:pathData="M58,94 L70,94 C71.7,94 73,95.3 73,97 L73,109 C73,110.7 71.7,112 70,112 L58,112 C56.3,112 55,110.7 55,109 L55,97 C55,95.3 56.3,94 58,94 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59.5,103.2 L62.8,106.5 L68.8,99.5"
+        android:strokeWidth="2.4"
+        android:strokeColor="#1F8A4C"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M82,99 L118,99 C119.7,99 121,100.3 121,102 C121,103.7 119.7,105 118,105 L82,105 C80.3,105 79,103.7 79,102 C79,100.3 80.3,99 82,99 Z" />
+
+    <!-- Row 3 open item -->
+    <path
+        android:fillColor="#F1F5F9"
+        android:pathData="M58,124 L70,124 C71.7,124 73,125.3 73,127 L73,139 C73,140.7 71.7,142 70,142 L58,142 C56.3,142 55,140.7 55,139 L55,127 C55,125.3 56.3,124 58,124 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#CBD5E1" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M82,129 L112,129 C113.7,129 115,130.3 115,132 C115,133.7 113.7,135 112,135 L82,135 C80.3,135 79,133.7 79,132 C79,130.3 80.3,129 82,129 Z" />
+
+    <!-- Back handle of shopping tote -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M161,80 C161,58 197,58 197,80"
+        android:strokeWidth="4.5"
+        android:strokeColor="#164B9E"
+        android:strokeLineCap="round" />
+
+    <!-- Baguette peeking from tote -->
+    <path
+        android:fillColor="#E4A85B"
+        android:pathData="M177,48 C181,43 189,45 191,51 L197,86 L176,86 L174,56 C173.5,52.5 174.5,50 177,48 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M179,57 L186,55 M180,66 L188,64 M181,75 L189,73"
+        android:strokeWidth="1.8"
+        android:strokeColor="#C27D32"
+        android:strokeLineCap="round" />
+
+    <!-- Fresh leafy greens peeking out -->
+    <path
+        android:fillColor="#38A169"
+        android:pathData="M150,74 C146,64 152,54 162,56 C168,58 171,66 168,84 L154,84 Z" />
+    <path
+        android:fillColor="#2F855A"
+        android:pathData="M159,82 C158,72 162,64 169,63 C173,63 175,69 173,82 Z" />
+
+    <!-- Red apple peeking out -->
+    <path
+        android:fillColor="#E04F44"
+        android:pathData="M198,64 C205,64 210,70 210,77 C210,84 205,89 198,89 C191,89 186,84 186,77 C186,70 191,64 198,64 Z" />
+    <path
+        android:fillColor="#48BB78"
+        android:pathData="M199,63 C201,57 207,56 210,59 C207,63 203,64 199,63 Z" />
+
+    <!-- Shopping tote body -->
+    <path
+        android:fillColor="#2268D8"
+        android:pathData="M138,80 L216,80 L209,154 C208.4,159.5 203.8,163.5 198.3,163.5 L155.7,163.5 C150.2,163.5 145.6,159.5 145,154 Z" />
+    <!-- Side gusset / highlight -->
+    <path
+        android:fillColor="#347CE8"
+        android:pathData="M144,80 L190,80 L186,163.5 L155.7,163.5 C150.2,163.5 145.6,159.5 145,154 Z" />
+    <!-- Front pocket -->
+    <path
+        android:fillColor="#4E93F4"
+        android:pathData="M154,109 L196,109 L193,146 C192.6,149.4 189.7,152 186.3,152 L163.7,152 C160.3,152 157.4,149.4 157,146 Z" />
+
+    <!-- Front handle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M157,80 C157,54 197,54 197,80"
+        android:strokeWidth="4.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M157,80 C157,54 197,54 197,80"
+        android:strokeWidth="2.4"
+        android:strokeColor="#1D56B8"
+        android:strokeLineCap="round" />
+
+    <!-- Tiny sparkle accents -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M225,52 L227,57 L232,59 L227,61 L225,66 L223,61 L218,59 L223,57 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M34,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>
