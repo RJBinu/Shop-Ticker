@@ -242,7 +242,7 @@ fun DayCartTheme(
             isLiquidGlass && !useDynamic && accentPalette == AccentPalette.EMERALD -> {
                 if (darkTheme) LiquidGlassDarkScheme else LiquidGlassLightScheme
             }
-            useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            useDynamic -> {
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }
             else -> customSchemeForPalette(accentPalette, darkTheme)

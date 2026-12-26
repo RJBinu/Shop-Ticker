@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -716,6 +717,8 @@ class LocalBackupManager(private val context: Context) {
         private const val MIME_JSON = "application/json"
         private const val ONE_DAY_MILLIS = 24L * 60L * 60L * 1000L
 
+        // Always initialized with context.applicationContext in getInstance().
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var INSTANCE: LocalBackupManager? = null
 

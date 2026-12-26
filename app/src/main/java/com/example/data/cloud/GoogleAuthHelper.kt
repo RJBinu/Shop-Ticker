@@ -1,5 +1,6 @@
 package com.example.data.cloud
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -10,6 +11,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -62,6 +64,8 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
+// Dynamic lookup keeps builds compiling when google-services.json omits default_web_client_id.
+@SuppressLint("DiscouragedApi")
 private fun resolveServerClientId(context: Context): String? {
     val resId = context.resources.getIdentifier(
         "default_web_client_id",
@@ -107,6 +111,9 @@ suspend fun attemptAutoSignIn(
         throw e
     } catch (e: GetCredentialCancellationException) {
         Log.d(AUTH_TAG, "Silent Google sign-in cancelled: ${e.message}")
+        null
+    } catch (e: NoCredentialException) {
+        Log.d(AUTH_TAG, "No authorized Google credentials available for silent sign-in: ${e.message}")
         null
     } catch (e: GetCredentialException) {
         Log.d(AUTH_TAG, "Silent Google sign-in skipped: ${e.message}")
@@ -164,6 +171,9 @@ suspend fun signInWithGoogleButton(
     } catch (e: GetCredentialCancellationException) {
         Log.w(AUTH_TAG, "Google sign-in cancelled or dismissed: ${e.message}", e)
         GoogleSignInResult.Cancelled
+    } catch (e: NoCredentialException) {
+        Log.w(AUTH_TAG, "No Google account available for sign-in: ${e.message}", e)
+        GoogleSignInResult.Error("No Google account found on this device. Add one in Settings and try again.")
     } catch (e: GetCredentialException) {
         Log.w(AUTH_TAG, "Google sign-in credential error", e)
         GoogleSignInResult.Error(e.message ?: "Google Sign-In failed. Please try again.")

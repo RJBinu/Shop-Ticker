@@ -131,7 +131,7 @@ internal class HighRefreshRateController(
 
             val suggestedHigh = if (
                 preference == RefreshRatePreference.AUTO &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
             ) {
                 runCatching {
                     activeDisplay.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_HIGH)
