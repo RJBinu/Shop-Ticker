@@ -310,7 +310,7 @@ private fun NoteCard(
                             tint = if (isDark) {
                                 MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
                             } else {
-                                Color(0xFFE55353)
+                                MaterialTheme.colorScheme.error
                             },
                             modifier = Modifier.size(20.dp)
                         )

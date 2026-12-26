@@ -36,7 +36,8 @@ data class BackupBundle(
     val auditRecords: List<AuditRecordEntity>? = null,
     val notes: List<NoteEntity>? = null,
     val customCategories: List<CustomCategory> = emptyList(),
-    val templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null
+    val templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null,
+    val recipes: List<RecipeEntity>? = null
 )
 
 class LocalBackupManager(private val context: Context) {
@@ -76,9 +77,10 @@ class LocalBackupManager(private val context: Context) {
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
         templates: List<StapleTemplateWithItems> = emptyList(),
+        recipes: List<RecipeEntity> = emptyList(),
         customFolderUri: String = ""
     ) = withContext(Dispatchers.IO) {
-        val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
+        val json = serializeToJson(lists, auditRecords, notes, customCategories, templates, recipes)
 
         // 1. Always update app-private snapshot as a fast fallback.
         if (!backupDir.exists()) {
@@ -141,11 +143,12 @@ class LocalBackupManager(private val context: Context) {
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
-        templates: List<StapleTemplateWithItems> = emptyList()
+        templates: List<StapleTemplateWithItems> = emptyList(),
+        recipes: List<RecipeEntity> = emptyList()
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
+                val json = serializeToJson(lists, auditRecords, notes, customCategories, templates, recipes)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                     out.flush()
@@ -357,10 +360,11 @@ class LocalBackupManager(private val context: Context) {
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
-        templates: List<StapleTemplateWithItems> = emptyList()
+        templates: List<StapleTemplateWithItems> = emptyList(),
+        recipes: List<RecipeEntity> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("version", 5)
+        root.put("version", 6)
         root.put("exportedAt", System.currentTimeMillis())
 
         val listsArray = JSONArray()
@@ -456,6 +460,28 @@ class LocalBackupManager(private val context: Context) {
             templatesArray.put(templateObj)
         }
         root.put("templates", templatesArray)
+
+        val recipesArray = JSONArray()
+        for (recipe in recipes) {
+            val recipeObj = JSONObject()
+            recipeObj.put("title", recipe.title)
+            recipeObj.put("summary", recipe.summary)
+            recipeObj.put("sourceUrl", recipe.sourceUrl)
+            recipeObj.put("sourcePlatform", recipe.sourcePlatform)
+            recipeObj.put("sourceCaption", recipe.sourceCaption)
+            recipeObj.put("servings", recipe.servings)
+            recipeObj.put("desiredServings", recipe.desiredServings)
+            recipeObj.put("prepTimeMinutes", recipe.prepTimeMinutes)
+            recipeObj.put("cookTimeMinutes", recipe.cookTimeMinutes)
+            recipeObj.put("mealPlanDay", recipe.mealPlanDay)
+            recipeObj.put("ingredientsJson", recipe.ingredientsJson)
+            recipeObj.put("stepsJson", recipe.stepsJson)
+            recipeObj.put("completedStepNumbersCsv", recipe.completedStepNumbersCsv)
+            recipeObj.put("createdAt", recipe.createdAt)
+            recipeObj.put("updatedAt", recipe.updatedAt)
+            recipesArray.put(recipeObj)
+        }
+        root.put("recipes", recipesArray)
 
         return root.toString(2)
     }
@@ -628,12 +654,47 @@ class LocalBackupManager(private val context: Context) {
             null
         }
 
+        val recipesArray = root.optJSONArray("recipes")
+        val recipes = if (recipesArray != null) {
+            buildList<RecipeEntity> {
+                for (r in 0 until recipesArray.length()) {
+                    val obj = recipesArray.optJSONObject(r) ?: continue
+                    val title = obj.optString("title", "").trim()
+                    if (title.isEmpty()) continue
+                    val created = obj.optLong("createdAt", System.currentTimeMillis())
+                    val updated = obj.optLong("updatedAt", created)
+                    add(
+                        RecipeEntity(
+                            title = title,
+                            summary = obj.optString("summary", ""),
+                            sourceUrl = obj.optString("sourceUrl", ""),
+                            sourcePlatform = obj.optString("sourcePlatform", "WEB"),
+                            sourceCaption = obj.optString("sourceCaption", ""),
+                            servings = obj.optInt("servings", 2).coerceAtLeast(1),
+                            desiredServings = obj.optInt("desiredServings", 2).coerceAtLeast(1),
+                            prepTimeMinutes = obj.optInt("prepTimeMinutes", 0).coerceAtLeast(0),
+                            cookTimeMinutes = obj.optInt("cookTimeMinutes", 0).coerceAtLeast(0),
+                            mealPlanDay = obj.optString("mealPlanDay", ""),
+                            ingredientsJson = obj.optString("ingredientsJson", "[]"),
+                            stepsJson = obj.optString("stepsJson", "[]"),
+                            completedStepNumbersCsv = obj.optString("completedStepNumbersCsv", ""),
+                            createdAt = created,
+                            updatedAt = updated
+                        )
+                    )
+                }
+            }
+        } else {
+            null
+        }
+
         return BackupBundle(
             lists = result,
             auditRecords = auditRecords,
             notes = notes,
             customCategories = customCategories,
-            templates = templates
+            templates = templates,
+            recipes = recipes
         )
     }
 

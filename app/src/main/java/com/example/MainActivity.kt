@@ -2,7 +2,9 @@ package com.example
 
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,6 +36,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.ai.configureAppCheck
 import com.example.data.AppDatabase
 import com.example.data.AppSettings
 import com.example.data.SettingsRepository
@@ -59,12 +62,14 @@ import com.example.ui.HighRefreshRateController
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
 import com.example.ui.NotesViewModel
+import com.example.ui.RecipesViewModel
 import com.example.ui.SettingsViewModel
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListDetailScreen
 import com.example.ui.screens.NoteEditorScreen
+import com.example.ui.screens.RecipeDetailScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.DayCartTheme
 import java.text.SimpleDateFormat
@@ -75,11 +80,13 @@ private const val ROUTE_HOME = "home"
 private const val ROUTE_DETAIL = "detail/{listId}"
 private const val ROUTE_AUDIT = "audit"
 private const val ROUTE_NOTE_EDITOR = "note/{noteId}"
+private const val ROUTE_RECIPE_DETAIL = "recipe/{recipeId}"
 private const val ROUTE_SETTINGS = "settings"
 
 class MainActivity : ComponentActivity() {
 
     private var sharedTextState by mutableStateOf<String?>(null)
+    private var sharedVideoUriState by mutableStateOf<Uri?>(null)
 
     private val refreshRateController: HighRefreshRateController by lazy {
         HighRefreshRateController(this)
@@ -95,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         refreshRateController.apply()
         extractSharedText(intent)
@@ -159,6 +167,8 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         pendingSharedText = sharedTextState,
                         onClearPendingSharedText = { sharedTextState = null },
+                        pendingSharedVideoUri = sharedVideoUriState,
+                        onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                         isLocalAccount = true,
                         isCloudSyncConfigured = false
                     )
@@ -192,6 +202,8 @@ class MainActivity : ComponentActivity() {
                                 settings = settings,
                                 pendingSharedText = sharedTextState,
                                 onClearPendingSharedText = { sharedTextState = null },
+                                pendingSharedVideoUri = sharedVideoUriState,
+                                onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                                 onSyncNow = {
                                     appScope.launch {
                                         when (val result = signInWithGoogleButton(this@MainActivity, firebaseAuth)) {
@@ -241,6 +253,8 @@ class MainActivity : ComponentActivity() {
                                     settings = settings,
                                     pendingSharedText = sharedTextState,
                                     onClearPendingSharedText = { sharedTextState = null },
+                                    pendingSharedVideoUri = sharedVideoUriState,
+                                    onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                                     userEmail = signedInUser.email,
                                     userDisplayName = signedInUser.displayName,
                                     onSignOut = {
@@ -277,6 +291,8 @@ class MainActivity : ComponentActivity() {
                                     settings = settings,
                                     pendingSharedText = sharedTextState,
                                     onClearPendingSharedText = { sharedTextState = null },
+                                    pendingSharedVideoUri = sharedVideoUriState,
+                                    onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                                     cloudSyncState = cloudSyncState,
                                     userEmail = signedInUser.email,
                                     userDisplayName = signedInUser.displayName,
@@ -340,10 +356,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractSharedText(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (!text.isNullOrBlank()) {
-                sharedTextState = text
+        if (intent?.action == Intent.ACTION_SEND) {
+            if (intent.type == "text/plain") {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!text.isNullOrBlank()) {
+                    sharedTextState = text
+                }
+            } else if (intent.type?.startsWith("video/") == true) {
+                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (uri != null) {
+                    sharedVideoUriState = uri
+                }
             }
         }
     }
@@ -356,6 +379,8 @@ private fun DayCartApp(
     settings: AppSettings,
     pendingSharedText: String?,
     onClearPendingSharedText: () -> Unit,
+    pendingSharedVideoUri: Uri? = null,
+    onClearPendingSharedVideoUri: () -> Unit = {},
     cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
     userEmail: String? = null,
     userDisplayName: String? = null,
@@ -439,6 +464,9 @@ private fun DayCartApp(
             val notesViewModel: NotesViewModel = viewModel(
                 factory = NotesViewModel.Factory(repository)
             )
+            val recipesViewModel: RecipesViewModel = viewModel(
+                factory = RecipesViewModel.Factory(repository)
+            )
             val lists by homeViewModel.lists.collectAsStateWithLifecycle()
             val trashedLists by homeViewModel.trashedLists.collectAsStateWithLifecycle()
             val totalListCount by homeViewModel.totalListCount.collectAsStateWithLifecycle()
@@ -454,6 +482,9 @@ private fun DayCartApp(
             val trashedNotes by notesViewModel.trashedNotes.collectAsStateWithLifecycle()
             val totalNotesCount by notesViewModel.totalNoteCount.collectAsStateWithLifecycle()
             val notesSearchQuery by notesViewModel.searchQuery.collectAsStateWithLifecycle()
+            val recipesUiState by recipesViewModel.uiState.collectAsStateWithLifecycle()
+            val allRecipes by recipesViewModel.allRecipes.collectAsStateWithLifecycle()
+            val selectedRecipeVideoInfo by recipesViewModel.selectedVideoInfo.collectAsStateWithLifecycle()
 
             HomeScreen(
                 lists = lists,
@@ -584,6 +615,51 @@ private fun DayCartApp(
                 },
                 onClearStatusMessage = {
                     homeViewModel.clearStatusMessage()
+                },
+                pendingSharedVideoUri = pendingSharedVideoUri,
+                recipesUiState = recipesUiState,
+                totalRecipesCount = allRecipes.size,
+                selectedRecipeVideoInfo = selectedRecipeVideoInfo,
+                onClearPendingSharedVideoUri = onClearPendingSharedVideoUri,
+                onRecipeVideoPicked = { uri ->
+                    recipesViewModel.inspectPickedVideo(context, uri)
+                },
+                onExtractRecipe = { videoUri, url, caption, mealPlanDay ->
+                    recipesViewModel.extractRecipe(
+                        context = context,
+                        videoUri = videoUri,
+                        socialUrl = url,
+                        pastedCaption = caption,
+                        mealPlanDay = mealPlanDay,
+                        onSavedAndOpen = { newRecipeId ->
+                            navController.navigate("recipe/$newRecipeId")
+                        }
+                    )
+                },
+                onDismissRecipeFeedback = {
+                    recipesViewModel.clearExtractFeedback()
+                },
+                onSelectRecipeDayFilter = recipesViewModel::setDayFilter,
+                onOpenRecipe = { recipeId ->
+                    navController.navigate("recipe/$recipeId")
+                },
+                onQuickShopRecipe = { recipe, targetListId, onDone ->
+                    recipesViewModel.addIngredientsToShoppingList(
+                        recipe = recipe,
+                        ingredientsToAdd = recipe.ingredients,
+                        targetListId = targetListId,
+                        onCompleted = onDone
+                    )
+                },
+                onQuickShopMultipleRecipes = { recipes, targetListId, onDone ->
+                    recipesViewModel.addMultipleRecipesToShoppingList(
+                        recipes = recipes,
+                        targetListId = targetListId,
+                        onCompleted = onDone
+                    )
+                },
+                onDeleteRecipe = { recipeId ->
+                    recipesViewModel.deleteRecipe(recipeId)
                 }
             )
         }
@@ -729,6 +805,9 @@ private fun DayCartApp(
                         unit = unit,
                         category = category
                     )
+                },
+                onOpenList = { listId ->
+                    navController.navigate("detail/$listId")
                 }
             )
         }
@@ -747,6 +826,44 @@ private fun DayCartApp(
                         popUpTo(ROUTE_HOME)
                     }
                 }
+            )
+        }
+
+        composable(
+            route = ROUTE_RECIPE_DETAIL,
+            arguments = listOf(navArgument("recipeId") { type = NavType.LongType })
+        ) { backStackEntry ->
+            val recipeId = backStackEntry.arguments?.getLong("recipeId") ?: return@composable
+            val recipesViewModel: RecipesViewModel = viewModel(
+                factory = RecipesViewModel.Factory(repository)
+            )
+            val recipe by recipesViewModel.observeRecipe(recipeId).collectAsStateWithLifecycle(initialValue = null)
+            val targetLists by recipesViewModel.targetLists.collectAsStateWithLifecycle()
+
+            RecipeDetailScreen(
+                recipe = recipe,
+                settings = settings,
+                targetLists = targetLists,
+                onBack = { navController.popBackStack() },
+                onAdjustServings = recipesViewModel::adjustDesiredServings,
+                onSetMealPlanDay = recipesViewModel::setMealPlanDay,
+                onToggleStepCompleted = recipesViewModel::toggleStepCompleted,
+                onResetProgress = recipesViewModel::resetRecipeProgress,
+                onDeleteRecipe = { id ->
+                    recipesViewModel.deleteRecipe(id) {
+                        navController.popBackStack()
+                    }
+                },
+                onAddIngredientsToList = recipesViewModel::addIngredientsToShoppingList,
+                onOpenShoppingList = { newListId ->
+                    navController.navigate("detail/$newListId")
+                },
+                onUpdateMetadata = recipesViewModel::updateRecipeMetadata,
+                onUpsertIngredient = recipesViewModel::upsertIngredient,
+                onDeleteIngredient = recipesViewModel::deleteIngredient,
+                onUpsertStep = recipesViewModel::upsertStep,
+                onDeleteStep = recipesViewModel::deleteStep,
+                onSetStepCompleted = recipesViewModel::setStepCompleted
             )
         }
     }

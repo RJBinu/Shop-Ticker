@@ -159,4 +159,115 @@ class AuditSearchStabilityTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("audit_search_input").assertTextContains("")
     }
+
+    @Test
+    fun `tapping searched audit entry opens corresponding list and missing list shows notice`() {
+        val now = System.currentTimeMillis()
+        var weeklyListId = 0L
+        var butterAuditId = 0L
+        var milkAuditId = 0L
+        runBlocking {
+            weeklyListId = db.shoppingDao().insertList(
+                com.example.data.ShoppingListEntity(
+                    title = "Weekly Shop",
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            butterAuditId = db.shoppingDao().insertAuditRecord(
+                AuditRecordEntity(
+                    listId = weeklyListId,
+                    listTitle = "Weekly Shop",
+                    itemName = "Butter",
+                    quantity = 2.0,
+                    unit = "pack",
+                    category = "DAIRY",
+                    shoppedAt = now
+                )
+            )
+            milkAuditId = db.shoppingDao().insertAuditRecord(
+                AuditRecordEntity(
+                    listId = 999L,
+                    listTitle = "Deleted List",
+                    itemName = "Milk",
+                    quantity = 1.0,
+                    unit = "L",
+                    category = "DAIRY",
+                    shoppedAt = now
+                )
+            )
+        }
+
+        val viewModel = AuditViewModel(repository, flowOf(AppSettings()))
+        var openedListId: Long? = null
+
+        composeTestRule.setContent {
+            DayCartTheme(dynamicColor = false) {
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val targetLists by viewModel.targetLists.collectAsStateWithLifecycle()
+                AuditScreen(
+                    uiState = state,
+                    onBack = {},
+                    onSelectPeriod = viewModel::setPeriod,
+                    onStepPeriod = viewModel::stepPeriod,
+                    onSelectViewMode = viewModel::setViewMode,
+                    onSelectSortField = viewModel::selectSortField,
+                    onToggleSortDirection = viewModel::toggleSortDirection,
+                    onSearchQueryChange = viewModel::setSearchQuery,
+                    onSelectCategoryFilter = viewModel::setCategoryFilter,
+                    onSelectUnitFilter = viewModel::setUnitFilter,
+                    onSelectListFilter = viewModel::setListTitleFilter,
+                    onClearAllFilters = viewModel::clearAllFilters,
+                    onDeleteAuditRecord = viewModel::deleteAuditRecord,
+                    onClearAuditHistory = viewModel::clearAuditHistory,
+                    targetLists = targetLists,
+                    onOpenList = { openedListId = it }
+                )
+            }
+        }
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.uiState.value.totalAllTimeCount == 2 &&
+                viewModel.targetLists.value.isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        fun waitForState(timeoutMs: Long = 5_000L, condition: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (!condition() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25)
+                composeTestRule.waitForIdle()
+            }
+            assertTrue("Timed out waiting for expected audit UI state", condition())
+        }
+
+        composeTestRule.onNodeWithTag("audit_search_input").performClick()
+        composeTestRule.onNodeWithTag("audit_search_input").performTextInput("butter")
+        waitForState {
+            viewModel.uiState.value.controls.searchQuery == "butter" &&
+                viewModel.uiState.value.analytics.filteredEntries.size == 1
+        }
+
+        composeTestRule.onNodeWithTag("audit_entry_$butterAuditId").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(weeklyListId, openedListId)
+
+        openedListId = null
+        composeTestRule.onNodeWithTag("audit_clear_search_button").performClick()
+        waitForState {
+            viewModel.uiState.value.controls.searchQuery.isEmpty() &&
+                viewModel.uiState.value.analytics.filteredEntries.size == 2
+        }
+        composeTestRule.onNodeWithTag("audit_search_input").performClick()
+        composeTestRule.onNodeWithTag("audit_search_input").performTextInput("milk")
+        waitForState {
+            viewModel.uiState.value.controls.searchQuery == "milk" &&
+                viewModel.uiState.value.analytics.filteredEntries.size == 1
+        }
+
+        composeTestRule.onNodeWithTag("audit_entry_$milkAuditId").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(null, openedListId)
+        composeTestRule.onNodeWithText("\"Deleted List\" is no longer available").assertIsDisplayed()
+    }
 }

@@ -3,14 +3,20 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -31,6 +37,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -122,6 +129,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
@@ -154,6 +162,7 @@ import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
 import com.example.ui.theme.liquidGlassSheen
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AppIcons
@@ -229,6 +238,12 @@ fun ListDetailScreen(
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var showCheckedSection by remember(s.collapseTickedByDefault) {
         mutableStateOf(!s.collapseTickedByDefault)
+    }
+    val initialKeysHolder = remember { InitialItemKeysHolder() }
+    if (!uiState.isLoading && !initialKeysHolder.seeded) {
+        uiState.uncheckedItems.forEach { initialKeysHolder.keys.add("u_${it.id}") }
+        uiState.checkedItems.forEach { initialKeysHolder.keys.add("c_${it.id}") }
+        initialKeysHolder.seeded = true
     }
 
     val allVisibleItemIds = remember(uiState.uncheckedItems, uiState.checkedItems) {
@@ -380,7 +395,15 @@ fun ListDetailScreen(
         selectedCategoryCodeOverride = suggestion.category
     }
 
+    fun handleToggleWithEntryPrep(item: ShoppingItemEntity) {
+        val targetKey = if (item.isChecked) "u_${item.id}" else "c_${item.id}"
+        initialKeysHolder.keys.remove(targetKey)
+        onToggleItem(item)
+    }
+
     fun handleDeleteWithUndo(item: ShoppingItemEntity) {
+        initialKeysHolder.keys.remove("u_${item.id}")
+        initialKeysHolder.keys.remove("c_${item.id}")
         onDeleteItem(item)
         scope.launch {
             val res = snackbarHostState.showSnackbar(
@@ -436,13 +459,16 @@ fun ListDetailScreen(
                         Text(
                             text = "${selectedItemIds.size} selected",
                             style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("selection_count_title")
                         )
                     } else {
                         Column(
+                            verticalArrangement = Arrangement.Center,
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { showRenameDialog = true }
                                 .padding(vertical = 2.dp)
@@ -454,6 +480,7 @@ fun ListDetailScreen(
                                 Text(
                                     text = uiState.listTitle.ifEmpty { "Shopping List" },
                                     style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1124,6 +1151,11 @@ fun ListDetailScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .animateItem(
+                                                fadeInSpec = ChecklistFadeInSpec,
+                                                placementSpec = ChecklistPlacementSpec,
+                                                fadeOutSpec = ChecklistFadeOutSpec
+                                            )
                                             .padding(top = 6.dp, bottom = 2.dp, start = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1141,6 +1173,7 @@ fun ListDetailScreen(
                                     items = groupItems,
                                     key = { "u_${it.id}" }
                                 ) { item ->
+                                    val entryKey = "u_${item.id}"
                                     ShoppingItemRow(
                                         item = item,
                                         settings = s,
@@ -1168,12 +1201,7 @@ fun ListDetailScreen(
                                         onDragEnd = {},
                                         onToggle = {
                                             if (activeStepperItemId == item.id) activeStepperItemId = null
-                                            if (s.hapticFeedback) {
-                                                haptics.performHapticFeedback(
-                                                    HapticFeedbackType.TextHandleMove
-                                                )
-                                            }
-                                            onToggleItem(item)
+                                            handleToggleWithEntryPrep(item)
                                         },
                                         onEditItem = {
                                             activeStepperItemId = null
@@ -1183,7 +1211,14 @@ fun ListDetailScreen(
                                             if (activeStepperItemId == item.id) activeStepperItemId = null
                                             handleDeleteWithUndo(item)
                                         },
-                                        modifier = Modifier.animateItem()
+                                        animateEntry = entryKey !in initialKeysHolder.keys,
+                                        onEntryShown = { initialKeysHolder.keys.add(entryKey) },
+                                        commitScope = scope,
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = ChecklistFadeInSpec,
+                                            placementSpec = ChecklistPlacementSpec,
+                                            fadeOutSpec = ChecklistFadeOutSpec
+                                        )
                                     )
                                 }
                             }
@@ -1194,10 +1229,15 @@ fun ListDetailScreen(
                             ) { item ->
                                 val isThisDragging = draggingItemId == item.id
                                 val isAnyDragging = draggingItemId != null
+                                val entryKey = "u_${item.id}"
                                 val rowModifier = if (isThisDragging) {
                                     Modifier.zIndex(1f)
                                 } else {
-                                    Modifier.animateItem()
+                                    Modifier.animateItem(
+                                        fadeInSpec = ChecklistFadeInSpec,
+                                        placementSpec = ChecklistPlacementSpec,
+                                        fadeOutSpec = ChecklistFadeOutSpec
+                                    )
                                 }
                                 ShoppingItemRow(
                                     item = item,
@@ -1233,12 +1273,7 @@ fun ListDetailScreen(
                                     onDragEnd = { commitReorder() },
                                     onToggle = {
                                         if (activeStepperItemId == item.id) activeStepperItemId = null
-                                        if (s.hapticFeedback) {
-                                            haptics.performHapticFeedback(
-                                                HapticFeedbackType.TextHandleMove
-                                            )
-                                        }
-                                        onToggleItem(item)
+                                        handleToggleWithEntryPrep(item)
                                     },
                                     onEditItem = {
                                         activeStepperItemId = null
@@ -1248,6 +1283,9 @@ fun ListDetailScreen(
                                         if (activeStepperItemId == item.id) activeStepperItemId = null
                                         handleDeleteWithUndo(item)
                                     },
+                                    animateEntry = entryKey !in initialKeysHolder.keys,
+                                    onEntryShown = { initialKeysHolder.keys.add(entryKey) },
+                                    commitScope = scope,
                                     modifier = rowModifier
                                 )
                             }
@@ -1258,6 +1296,11 @@ fun ListDetailScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = ChecklistFadeInSpec,
+                                            placementSpec = ChecklistPlacementSpec,
+                                            fadeOutSpec = ChecklistFadeOutSpec
+                                        )
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable { showCheckedSection = !showCheckedSection }
                                         .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -1290,6 +1333,7 @@ fun ListDetailScreen(
                                     items = uiState.checkedItems,
                                     key = { "c_${it.id}" }
                                 ) { item ->
+                                    val entryKey = "c_${item.id}"
                                     ShoppingItemRow(
                                         item = item,
                                         settings = s,
@@ -1317,12 +1361,7 @@ fun ListDetailScreen(
                                         onDragEnd = {},
                                         onToggle = {
                                             if (activeStepperItemId == item.id) activeStepperItemId = null
-                                            if (s.hapticFeedback) {
-                                                haptics.performHapticFeedback(
-                                                    HapticFeedbackType.TextHandleMove
-                                                )
-                                            }
-                                            onToggleItem(item)
+                                            handleToggleWithEntryPrep(item)
                                         },
                                         onEditItem = {
                                             activeStepperItemId = null
@@ -1332,7 +1371,14 @@ fun ListDetailScreen(
                                             if (activeStepperItemId == item.id) activeStepperItemId = null
                                             handleDeleteWithUndo(item)
                                         },
-                                        modifier = Modifier.animateItem()
+                                        animateEntry = entryKey !in initialKeysHolder.keys,
+                                        onEntryShown = { initialKeysHolder.keys.add(entryKey) },
+                                        commitScope = scope,
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = ChecklistFadeInSpec,
+                                            placementSpec = ChecklistPlacementSpec,
+                                            fadeOutSpec = ChecklistFadeOutSpec
+                                        )
                                     )
                                 }
                             }
@@ -1662,6 +1708,34 @@ private fun BulkSelectionActionBar(
     }
 }
 
+private const val CHECKLIST_ENTER_MS = 220
+private const val CHECKLIST_CHECK_EXIT_MS = 185
+private const val CHECKLIST_DELETE_EXIT_MS = 210
+
+private val ChecklistPlacementSpec = spring<IntOffset>(
+    stiffness = Spring.StiffnessMediumLow,
+    dampingRatio = Spring.DampingRatioNoBouncy
+)
+private val ChecklistFadeInSpec = tween<Float>(
+    durationMillis = CHECKLIST_ENTER_MS,
+    easing = FastOutSlowInEasing
+)
+private val ChecklistFadeOutSpec = tween<Float>(
+    durationMillis = CHECKLIST_CHECK_EXIT_MS,
+    easing = FastOutSlowInEasing
+)
+
+private enum class ChecklistExitMode {
+    NONE,
+    CHECK_TOGGLE,
+    DELETE
+}
+
+private class InitialItemKeysHolder {
+    var seeded: Boolean = false
+    val keys: MutableSet<String> = mutableSetOf()
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ShoppingItemRow(
@@ -1686,12 +1760,69 @@ private fun ShoppingItemRow(
     onToggle: () -> Unit,
     onEditItem: () -> Unit,
     onDelete: () -> Unit,
+    animateEntry: Boolean = false,
+    onEntryShown: () -> Unit = {},
+    commitScope: CoroutineScope? = null,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val localScope = rememberCoroutineScope()
+    val rowScope = commitScope ?: localScope
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDragDelta by rememberUpdatedState(onDragDelta)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+
+    var exitMode by remember(item.id, item.isChecked) { mutableStateOf(ChecklistExitMode.NONE) }
+    val visibilityState = remember(item.id, item.isChecked) {
+        MutableTransitionState(!animateEntry).apply {
+            targetState = true
+        }
+    }
+    LaunchedEffect(item.id, item.isChecked, animateEntry) {
+        if (animateEntry) {
+            onEntryShown()
+        }
+    }
+
+    val displayChecked = if (exitMode == ChecklistExitMode.CHECK_TOGGLE) {
+        !item.isChecked
+    } else {
+        item.isChecked
+    }
+    val checkIconScale by animateFloatAsState(
+        targetValue = if (exitMode == ChecklistExitMode.CHECK_TOGGLE) 1.18f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "check_icon_scale"
+    )
+
+    fun triggerAnimatedToggle() {
+        if (exitMode != ChecklistExitMode.NONE) return
+        if (settings.hapticFeedback) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        exitMode = ChecklistExitMode.CHECK_TOGGLE
+        visibilityState.targetState = false
+        rowScope.launch {
+            delay(CHECKLIST_CHECK_EXIT_MS.toLong())
+            onToggle()
+        }
+    }
+
+    fun triggerAnimatedDelete() {
+        if (exitMode != ChecklistExitMode.NONE) return
+        if (settings.hapticFeedback) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        exitMode = ChecklistExitMode.DELETE
+        visibilityState.targetState = false
+        rowScope.launch {
+            delay(CHECKLIST_DELETE_EXIT_MS.toLong())
+            onDelete()
+        }
+    }
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -1771,12 +1902,12 @@ private fun ShoppingItemRow(
     }
 
     val containerColor by animateColorAsState(
-        targetValue = if (item.isChecked) checkedBg else uncheckedBg,
+        targetValue = if (displayChecked) checkedBg else uncheckedBg,
         animationSpec = tween(140),
         label = "item_bg"
     )
     val contentAlpha by animateFloatAsState(
-        targetValue = if (item.isChecked) {
+        targetValue = if (displayChecked) {
             if (isDark) 0.58f else 0.72f
         } else {
             1f
@@ -1799,11 +1930,52 @@ private fun ShoppingItemRow(
         CardDensity.COMFORTABLE -> PaddingValues(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
     }
 
+    val enterTransition = fadeIn(animationSpec = ChecklistFadeInSpec) +
+        expandVertically(
+            animationSpec = spring(
+                stiffness = Spring.StiffnessMediumLow,
+                dampingRatio = Spring.DampingRatioNoBouncy
+            ),
+            expandFrom = Alignment.Top,
+            clip = !isDragging
+        ) +
+        scaleIn(
+            initialScale = 0.95f,
+            animationSpec = ChecklistFadeInSpec
+        )
+    val exitTransition = when (exitMode) {
+        ChecklistExitMode.DELETE ->
+            fadeOut(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
+                slideOutHorizontally(
+                    animationSpec = tween(CHECKLIST_DELETE_EXIT_MS, easing = FastOutSlowInEasing)
+                ) { fullWidth -> -fullWidth / 4 } +
+                shrinkVertically(
+                    animationSpec = tween(CHECKLIST_DELETE_EXIT_MS, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Top
+                )
+        ChecklistExitMode.CHECK_TOGGLE, ChecklistExitMode.NONE ->
+            fadeOut(animationSpec = ChecklistFadeOutSpec) +
+                shrinkVertically(
+                    animationSpec = tween(CHECKLIST_CHECK_EXIT_MS, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Top
+                ) +
+                scaleOut(
+                    targetScale = 0.94f,
+                    animationSpec = ChecklistFadeOutSpec
+                )
+    }
+
+    AnimatedVisibility(
+        visibleState = visibilityState,
+        enter = enterTransition,
+        exit = exitTransition,
+        modifier = modifier.fillMaxWidth()
+    ) {
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = settings.swipeToDeleteEnabled && !isAnyDragging && !selectionMode,
-        modifier = modifier
+        enableDismissFromEndToStart = settings.swipeToDeleteEnabled && !isAnyDragging && !selectionMode && exitMode == ChecklistExitMode.NONE,
+        modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 translationY = dragOffsetY
@@ -1845,7 +2017,7 @@ private fun ShoppingItemRow(
         val rowCornerRadius = settings.cardCornerStyle.radiusDp.dp
         val rowBorder = remember(
             settings.showCardBorders,
-            item.isChecked,
+            displayChecked,
             isDragging,
             isSelected,
             selectionMode,
@@ -1860,11 +2032,11 @@ private fun ShoppingItemRow(
                 isDragging || (selectionMode && isSelected) -> BorderStroke(1.8.dp, primaryColor)
                 isLiquidGlass -> LiquidGlassStyle.borderStroke(
                     isDark = isDark,
-                    accent = if (settings.subtleItemColors && !item.isChecked) itemTone.accent else null
+                    accent = if (settings.subtleItemColors && !displayChecked) itemTone.accent else null
                 )
                 !settings.showCardBorders -> null
-                item.isChecked && isDark -> null
-                item.isChecked -> BorderStroke(1.dp, outlineVariantColor.copy(alpha = 0.7f))
+                displayChecked && isDark -> null
+                displayChecked -> BorderStroke(1.dp, outlineVariantColor.copy(alpha = 0.7f))
                 else -> {
                     val borderColor = if (settings.subtleItemColors) {
                         itemTone.accent.copy(alpha = if (isDark) 0.22f else 0.42f)
@@ -1885,7 +2057,7 @@ private fun ShoppingItemRow(
                 .fillMaxWidth()
                 .clip(cornerShape)
                 .liquidGlassSheen(
-                    enabled = isLiquidGlass && !item.isChecked,
+                    enabled = isLiquidGlass && !displayChecked,
                     isDark = isDark,
                     cornerRadius = rowCornerRadius
                 )
@@ -1924,7 +2096,7 @@ private fun ShoppingItemRow(
                         if (selectionMode) {
                             onToggleSelection()
                         } else {
-                            onToggle()
+                            triggerAnimatedToggle()
                         }
                     },
                     modifier = Modifier
@@ -1936,23 +2108,28 @@ private fun ShoppingItemRow(
                         imageVector = when {
                             selectionMode && isSelected -> AppIcons.CheckBox
                             selectionMode -> AppIcons.CheckBoxOutlineBlank
-                            item.isChecked -> Icons.Rounded.CheckCircle
+                            displayChecked -> Icons.Rounded.CheckCircle
                             else -> AppIcons.CircleOutlined
                         },
                         contentDescription = when {
                             selectionMode && isSelected -> "Deselect ${item.name}"
                             selectionMode -> "Select ${item.name}"
-                            item.isChecked -> "Untick ${item.name}"
+                            displayChecked -> "Untick ${item.name}"
                             else -> "Tick ${item.name}"
                         },
                         tint = when {
                             selectionMode && isSelected -> MaterialTheme.colorScheme.primary
                             selectionMode -> MaterialTheme.colorScheme.onSurfaceVariant
-                            item.isChecked -> MaterialTheme.colorScheme.primary
+                            displayChecked -> MaterialTheme.colorScheme.primary
                             isDark -> MaterialTheme.colorScheme.onSurfaceVariant
                             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
                         },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .graphicsLayer {
+                                scaleX = checkIconScale
+                                scaleY = checkIconScale
+                            }
                     )
                 }
 
@@ -1967,7 +2144,7 @@ private fun ShoppingItemRow(
                         text = item.name,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
-                        textDecoration = if (item.isChecked && settings.strikeThroughTicked) {
+                        textDecoration = if (displayChecked && settings.strikeThroughTicked) {
                             TextDecoration.LineThrough
                         } else {
                             TextDecoration.None
@@ -2084,7 +2261,7 @@ private fun ShoppingItemRow(
                 } else {
                     Surface(
                         shape = RoundedCornerShape(9.dp),
-                        color = if (item.isChecked) {
+                        color = if (displayChecked) {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         } else {
                             MaterialTheme.colorScheme.secondaryContainer
@@ -2094,7 +2271,7 @@ private fun ShoppingItemRow(
                         } else {
                             BorderStroke(
                                 1.dp,
-                                if (item.isChecked) {
+                                if (displayChecked) {
                                     MaterialTheme.colorScheme.outlineVariant
                                 } else {
                                     MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
@@ -2120,7 +2297,7 @@ private fun ShoppingItemRow(
                             text = formattedQty,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (item.isChecked) {
+                            color = if (displayChecked) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             } else {
                                 MaterialTheme.colorScheme.onSecondaryContainer
@@ -2165,12 +2342,7 @@ private fun ShoppingItemRow(
                 if (item.isChecked && !selectionMode) {
                     Spacer(modifier = Modifier.width(2.dp))
                     IconButton(
-                        onClick = {
-                            if (settings.hapticFeedback) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            }
-                            onDelete()
-                        },
+                        onClick = { triggerAnimatedDelete() },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("delete_ticked_item_${item.id}")
@@ -2181,13 +2353,14 @@ private fun ShoppingItemRow(
                             tint = if (isDark) {
                                 MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
                             } else {
-                                Color(0xFFE55353)
+                                MaterialTheme.colorScheme.error
                             }
                         )
                     }
                 }
             }
         }
+    }
     }
 }
 

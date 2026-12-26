@@ -197,3 +197,70 @@ test("owner can manage profile doc, notes, audit records, templates, and custom 
     })
   );
 });
+
+function validRecipePayload(overrides = {}) {
+  const now = serverTs();
+  return {
+    title: "Crispy Garlic Noodles",
+    summary: "Quick 15-minute weeknight noodles",
+    sourceUrl: "https://www.tiktok.com/@chef/video/123456",
+    sourcePlatform: "TIKTOK",
+    sourceCaption: "Boil noodles, sear garlic butter.",
+    servings: 2,
+    desiredServings: 4,
+    prepTimeMinutes: 5,
+    cookTimeMinutes: 10,
+    mealPlanDay: "MON",
+    ingredientsJson: '[{"name":"Ramen noodles","quantity":2,"unit":"packs","category":"PANTRY","prepNote":""}]',
+    stepsJson: '[{"stepNumber":1,"title":"Boil","instruction":"Cook noodles 3 minutes.","durationMinutes":3}]',
+    completedStepNumbersCsv: "1",
+    clientCreatedAt: 1700000000000,
+    clientUpdatedAt: 1700000000000,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+test("owner can create, read, list, update, and delete saved recipes", async () => {
+  const aliceDb = testEnv.authenticatedContext("alice").firestore(DB_ID);
+  const ref = aliceDb.doc("users/alice/recipes/r_1");
+  const past = new Date(Date.now() - 5000);
+  await assertSucceeds(ref.set(validRecipePayload({ createdAt: past, updatedAt: past })));
+  await assertSucceeds(ref.get());
+  await assertSucceeds(aliceDb.collection("users/alice/recipes").get());
+  await assertSucceeds(
+    ref.update({
+      desiredServings: 6,
+      mealPlanDay: "FRI",
+      completedStepNumbersCsv: "1,2",
+      clientUpdatedAt: 1700000005000,
+      updatedAt: serverTs(),
+    })
+  );
+  await assertSucceeds(ref.delete());
+});
+
+test("unauthenticated and cross-user access to recipes is denied, and validation rules apply", async () => {
+  const aliceDb = testEnv.authenticatedContext("alice").firestore(DB_ID);
+  const bobDb = testEnv.authenticatedContext("bob").firestore(DB_ID);
+  const unauthDb = testEnv.unauthenticatedContext().firestore(DB_ID);
+
+  const past = new Date(Date.now() - 10000);
+  const ref = aliceDb.doc("users/alice/recipes/r_1");
+  await assertSucceeds(ref.set(validRecipePayload({ createdAt: past, updatedAt: past })));
+
+  await assertFails(unauthDb.doc("users/alice/recipes/r_1").get());
+  await assertFails(unauthDb.doc("users/alice/recipes/r_2").set(validRecipePayload()));
+
+  await assertFails(bobDb.doc("users/alice/recipes/r_1").get());
+  await assertFails(bobDb.collection("users/alice/recipes").get());
+  await assertFails(bobDb.doc("users/alice/recipes/r_1").update({ title: "Hacked", updatedAt: serverTs() }));
+  await assertFails(bobDb.doc("users/alice/recipes/r_1").delete());
+
+  await assertFails(ref.update({ createdAt: serverTs(), updatedAt: serverTs() }));
+  await assertFails(ref.update({ title: "Future", updatedAt: new Date(Date.now() + 600000) }));
+  await assertFails(aliceDb.doc("users/alice/recipes/r_bad_servings").set(validRecipePayload({ servings: 0 })));
+  await assertFails(aliceDb.doc("users/alice/recipes/r_bad_title").set(validRecipePayload({ title: "x".repeat(161) })));
+});
+

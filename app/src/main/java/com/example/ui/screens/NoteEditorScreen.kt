@@ -161,7 +161,8 @@ fun NoteEditorScreen(
                 title = {
                     Text(
                         text = if (noteId > 0L) "Edit Note" else "New Note",
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 },
                 actions = {

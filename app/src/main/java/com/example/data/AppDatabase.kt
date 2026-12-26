@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AuditRecordEntity::class,
         NoteEntity::class,
         StapleTemplateEntity::class,
-        StapleTemplateItemEntity::class
+        StapleTemplateItemEntity::class,
+        RecipeEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -161,6 +162,39 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_recipes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        summary TEXT NOT NULL DEFAULT '',
+                        sourceUrl TEXT NOT NULL DEFAULT '',
+                        sourcePlatform TEXT NOT NULL DEFAULT 'WEB',
+                        sourceCaption TEXT NOT NULL DEFAULT '',
+                        servings INTEGER NOT NULL DEFAULT 2,
+                        desiredServings INTEGER NOT NULL DEFAULT 2,
+                        prepTimeMinutes INTEGER NOT NULL DEFAULT 0,
+                        cookTimeMinutes INTEGER NOT NULL DEFAULT 0,
+                        mealPlanDay TEXT NOT NULL DEFAULT '',
+                        ingredientsJson TEXT NOT NULL,
+                        stepsJson TEXT NOT NULL,
+                        completedStepNumbersCsv TEXT NOT NULL DEFAULT '',
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_saved_recipes_updatedAt ON saved_recipes (updatedAt)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_saved_recipes_createdAt ON saved_recipes (createdAt)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -175,7 +209,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build()
                     .also { INSTANCE = it }

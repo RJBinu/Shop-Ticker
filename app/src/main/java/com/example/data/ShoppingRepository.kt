@@ -3,10 +3,16 @@ package com.example.data
 import android.content.Context
 import android.net.Uri
 import com.example.domain.DayNameFormatter
+import com.example.domain.ExtractedRecipeDraft
 import com.example.domain.ItemSuggestion
 import com.example.domain.ItemSuggestionEngine
 import com.example.domain.ParsedShoppingItem
 import com.example.domain.ParserOptions
+import com.example.domain.RecipeHelpers
+import com.example.domain.RecipeIngredient
+import com.example.domain.RecipeJsonCodec
+import com.example.domain.RecipeStep
+import com.example.domain.SavedRecipe
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingTextParser
 import com.example.domain.ShoppingUnit
@@ -21,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +48,8 @@ class ShoppingRepository(
     val allNotes: Flow<List<NoteEntity>> = dao.observeAllNotes()
     val trashedNotes: Flow<List<NoteEntity>> = dao.observeTrashedNotes()
     val allTemplates: Flow<List<StapleTemplateWithItems>> = dao.observeAllTemplatesWithItems()
+    val allRecipes: Flow<List<SavedRecipe>> = dao.observeAllRecipes()
+        .map { entities -> entities.map { it.toDomain() } }
     val itemSuggestions: Flow<List<ItemSuggestion>> = combine(
         dao.observeAllShoppingItems(),
         dao.observeAllAuditRecords(),
@@ -57,6 +66,8 @@ class ShoppingRepository(
     fun observeList(listId: Long): Flow<ShoppingListWithItems?> = dao.observeListWithItems(listId)
     fun observeTemplate(templateId: Long): Flow<StapleTemplateWithItems?> =
         dao.observeTemplateWithItems(templateId)
+    fun observeRecipe(recipeId: Long): Flow<SavedRecipe?> =
+        dao.observeRecipeById(recipeId).map { it?.toDomain() }
 
     suspend fun suggestUniqueDayTitle(timestampMillis: Long = System.currentTimeMillis()): String {
         val currentSettings = settingsRepository.settings.first()
@@ -944,13 +955,321 @@ class ShoppingRepository(
         triggerAutoBackupIfEnabled()
     }
 
+    suspend fun saveExtractedRecipe(draft: ExtractedRecipeDraft): Long {
+        val now = System.currentTimeMillis()
+        val baseServings = draft.servings.coerceIn(1, 50)
+        val cleanTitle = draft.title.trim().ifEmpty { "Extracted Recipe" }.take(160)
+        val entity = RecipeEntity(
+            title = cleanTitle,
+            summary = draft.summary.trim().take(500),
+            sourceUrl = draft.sourceUrl.trim().take(500),
+            sourcePlatform = draft.sourcePlatform.code,
+            sourceCaption = draft.sourceCaption.trim().take(2000),
+            servings = baseServings,
+            desiredServings = baseServings,
+            prepTimeMinutes = draft.prepTimeMinutes.coerceIn(0, 1440),
+            cookTimeMinutes = draft.cookTimeMinutes.coerceIn(0, 1440),
+            mealPlanDay = draft.mealPlanDay.trim().take(32),
+            ingredientsJson = RecipeJsonCodec.encodeIngredients(draft.ingredients),
+            stepsJson = RecipeJsonCodec.encodeSteps(draft.steps),
+            completedStepNumbersCsv = "",
+            createdAt = now,
+            updatedAt = now
+        )
+        val newId = dao.insertRecipe(entity)
+        triggerAutoBackupIfEnabled()
+        return newId
+    }
+
+    suspend fun updateRecipeDesiredServings(recipeId: Long, desiredServings: Int) {
+        val existing = dao.getRecipeByIdOnce(recipeId) ?: return
+        val clamped = desiredServings.coerceIn(1, 50)
+        if (existing.desiredServings == clamped) return
+        dao.updateRecipe(
+            existing.copy(
+                desiredServings = clamped,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun updateRecipeMealPlanDay(recipeId: Long, mealPlanDay: String) {
+        val existing = dao.getRecipeByIdOnce(recipeId) ?: return
+        val cleanDay = mealPlanDay.trim().take(32)
+        if (existing.mealPlanDay == cleanDay) return
+        dao.updateRecipe(
+            existing.copy(
+                mealPlanDay = cleanDay,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun toggleRecipeStepCompleted(recipeId: Long, stepNumber: Int) {
+        val existing = dao.getRecipeByIdOnce(recipeId) ?: return
+        val current = RecipeHelpers.parseCompletedStepsCsv(existing.completedStepNumbersCsv).toMutableSet()
+        if (!current.add(stepNumber)) {
+            current.remove(stepNumber)
+        }
+        dao.updateRecipe(
+            existing.copy(
+                completedStepNumbersCsv = RecipeHelpers.formatCompletedStepsCsv(current),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun resetRecipeProgress(recipeId: Long) {
+        val existing = dao.getRecipeByIdOnce(recipeId) ?: return
+        if (existing.completedStepNumbersCsv.isEmpty()) return
+        dao.updateRecipe(
+            existing.copy(
+                completedStepNumbersCsv = "",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun deleteRecipe(recipeId: Long) {
+        dao.deleteRecipeById(recipeId)
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun updateRecipeDetails(
+        recipeId: Long,
+        title: String,
+        summary: String,
+        prepTimeMinutes: Int,
+        cookTimeMinutes: Int,
+        ingredients: List<RecipeIngredient>,
+        steps: List<RecipeStep>
+    ) {
+        val existing = dao.getRecipeByIdOnce(recipeId) ?: return
+        val cleanTitle = title.trim().ifEmpty { existing.title }.take(160)
+        val cleanSummary = summary.trim().take(500)
+        val normalizedIngredients = ingredients.mapIndexed { idx, ing ->
+            ing.copy(
+                id = ing.id.ifBlank { "ing_${idx + 1}" },
+                name = ing.name.trim().ifEmpty { "Ingredient" }.take(200),
+                quantity = ing.quantity.coerceIn(0.05, 100_000.0),
+                unit = RecipeHelpers.normalizeCulinaryUnit(ing.unit),
+                prepNote = ing.prepNote.trim().take(200)
+            )
+        }
+        val normalizedSteps = steps.mapIndexed { idx, step ->
+            val stepNum = idx + 1
+            step.copy(
+                stepNumber = stepNum,
+                title = step.title.trim().ifEmpty { "Step $stepNum" }.take(120),
+                instruction = step.instruction.trim().take(1200),
+                durationMinutes = step.durationMinutes?.takeIf { it > 0 }?.coerceAtMost(1440)
+            )
+        }.filter { it.instruction.isNotEmpty() || it.title.isNotEmpty() }
+            .mapIndexed { idx, step -> step.copy(stepNumber = idx + 1) }
+
+        val validStepNums = normalizedSteps.map { it.stepNumber }.toSet()
+        val keptCompleted = RecipeHelpers.parseCompletedStepsCsv(existing.completedStepNumbersCsv)
+            .filter { it in validStepNums }
+            .toSet()
+
+        dao.updateRecipe(
+            existing.copy(
+                title = cleanTitle,
+                summary = cleanSummary,
+                prepTimeMinutes = prepTimeMinutes.coerceIn(0, 1440),
+                cookTimeMinutes = cookTimeMinutes.coerceIn(0, 1440),
+                ingredientsJson = RecipeJsonCodec.encodeIngredients(normalizedIngredients),
+                stepsJson = RecipeJsonCodec.encodeSteps(normalizedSteps),
+                completedStepNumbersCsv = RecipeHelpers.formatCompletedStepsCsv(keptCompleted),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun addMultiRecipeIngredientsToList(
+        recipes: List<SavedRecipe>,
+        targetListId: Long?,
+        customNewListTitle: String? = null
+    ): Long {
+        if (recipes.isEmpty()) return targetListId ?: 0L
+        val customCategories = settingsRepository.settings.first().customCategories
+        val now = System.currentTimeMillis()
+
+        val rawEntities = recipes.flatMap { recipe ->
+            recipe.ingredients.map { ing ->
+                val scaledQty = RecipeHelpers.scaleIngredientQuantity(
+                    baseQuantity = ing.quantity,
+                    baseServings = recipe.baseServings,
+                    targetServings = recipe.desiredServings
+                )
+                val cleanName = ing.name.trim().ifEmpty { "Ingredient" }.take(200)
+                val cleanUnit = RecipeHelpers.normalizeCulinaryUnit(ing.unit).take(40)
+                val cleanCategory = ShoppingCategory.sanitizeCode(ing.category, customCategories)
+                val noteParts = buildList {
+                    if (ing.prepNote.isNotBlank()) add(ing.prepNote.trim())
+                    if (recipe.title.isNotBlank()) add("For ${recipe.title.trim()}")
+                }
+                ShoppingItemEntity(
+                    listId = targetListId ?: 0L,
+                    name = cleanName,
+                    note = noteParts.joinToString(" · ").take(500),
+                    quantity = scaledQty,
+                    unit = cleanUnit,
+                    category = cleanCategory,
+                    isChecked = false,
+                    sortOrder = 0,
+                    createdAt = now
+                )
+            }
+        }
+
+        // Consolidate duplicate items across multiple selected recipes before inserting or merging.
+        val consolidatedByKey = linkedMapOf<String, ShoppingItemEntity>()
+        for (item in rawEntities) {
+            val key = mergeItemKey(item.name, item.unit)
+            val prev = consolidatedByKey[key]
+            if (prev == null) {
+                consolidatedByKey[key] = item.copy(sortOrder = consolidatedByKey.size)
+            } else {
+                val combinedNote = when {
+                    item.note.isBlank() -> prev.note
+                    prev.note.isBlank() -> item.note
+                    prev.note.contains(item.note, ignoreCase = true) -> prev.note
+                    else -> "${prev.note}; ${item.note}".take(500)
+                }
+                consolidatedByKey[key] = prev.copy(
+                    quantity = prev.quantity + item.quantity,
+                    note = combinedNote
+                )
+            }
+        }
+        val consolidated = consolidatedByKey.values.toList()
+
+        if (targetListId != null) {
+            val existingItems = dao.getItemsForList(targetListId)
+            val startOrder = dao.getMaxSortOrder(targetListId) + 1
+            val plan = planListMerge(
+                targetItems = existingItems,
+                sourceItems = consolidated,
+                targetListId = targetListId,
+                startSortOrder = startOrder,
+                nowMillis = now
+            )
+            for (updated in plan.itemsToUpdate) {
+                dao.updateItem(updated)
+            }
+            if (plan.itemsToInsert.isNotEmpty()) {
+                dao.insertItems(plan.itemsToInsert)
+            }
+            dao.touchListUpdatedAt(targetListId, now)
+            triggerAutoBackupIfEnabled()
+            return targetListId
+        } else {
+            val fallbackTitle = when {
+                recipes.size == 1 -> recipes.first().title
+                else -> "Meal Plan (${recipes.size} recipes)"
+            }
+            val resolvedTitle = customNewListTitle?.trim()?.takeIf { it.isNotEmpty() }
+                ?: fallbackTitle.takeIf { it.isNotBlank() }
+                ?: suggestUniqueDayTitle(now)
+            val newId = dao.insertListWithItems(
+                list = ShoppingListEntity(
+                    title = resolvedTitle.take(160),
+                    createdAt = now,
+                    updatedAt = now
+                ),
+                items = consolidated
+            )
+            triggerAutoBackupIfEnabled()
+            return newId
+        }
+    }
+
+    suspend fun addRecipeIngredientsToList(
+        targetListId: Long?,
+        customNewListTitle: String?,
+        ingredients: List<RecipeIngredient>,
+        baseServings: Int,
+        desiredServings: Int,
+        recipeTitle: String = ""
+    ): Long {
+        val customCategories = settingsRepository.settings.first().customCategories
+        val now = System.currentTimeMillis()
+        val scaledEntities = ingredients.mapIndexed { idx, ing ->
+            val scaledQty = RecipeHelpers.scaleIngredientQuantity(
+                baseQuantity = ing.quantity,
+                baseServings = baseServings,
+                targetServings = desiredServings
+            )
+            val cleanName = ing.name.trim().ifEmpty { "Ingredient" }.take(200)
+            val cleanUnit = ing.unit.trim().ifEmpty { "pcs" }.take(40)
+            val cleanCategory = ShoppingCategory.sanitizeCode(ing.category, customCategories)
+            val noteParts = buildList {
+                if (ing.prepNote.isNotBlank()) add(ing.prepNote.trim())
+                if (recipeTitle.isNotBlank()) add("For ${recipeTitle.trim()}")
+            }
+            ShoppingItemEntity(
+                listId = targetListId ?: 0L,
+                name = cleanName,
+                note = noteParts.joinToString(" · ").take(500),
+                quantity = scaledQty,
+                unit = cleanUnit,
+                category = cleanCategory,
+                isChecked = false,
+                sortOrder = idx,
+                createdAt = now
+            )
+        }
+
+        if (targetListId != null) {
+            val existingItems = dao.getItemsForList(targetListId)
+            val startOrder = dao.getMaxSortOrder(targetListId) + 1
+            val plan = planListMerge(
+                targetItems = existingItems,
+                sourceItems = scaledEntities,
+                targetListId = targetListId,
+                startSortOrder = startOrder,
+                nowMillis = now
+            )
+            for (updated in plan.itemsToUpdate) {
+                dao.updateItem(updated)
+            }
+            if (plan.itemsToInsert.isNotEmpty()) {
+                dao.insertItems(plan.itemsToInsert)
+            }
+            dao.touchListUpdatedAt(targetListId, now)
+            triggerAutoBackupIfEnabled()
+            return targetListId
+        } else {
+            val resolvedTitle = customNewListTitle?.trim()?.takeIf { it.isNotEmpty() }
+                ?: recipeTitle.trim().takeIf { it.isNotEmpty() }
+                ?: suggestUniqueDayTitle(now)
+            val newId = dao.insertListWithItems(
+                list = ShoppingListEntity(
+                    title = resolvedTitle.take(160),
+                    createdAt = now,
+                    updatedAt = now
+                ),
+                items = scaledEntities
+            )
+            triggerAutoBackupIfEnabled()
+            return newId
+        }
+    }
+
     suspend fun exportBackupToUri(uri: Uri): Result<Int> {
         val all = dao.getAllListsWithItemsOnce()
         val audits = dao.getAllAuditRecordsOnce()
         val notes = dao.getAllNotesOnce()
         val templates = dao.getAllTemplatesWithItemsOnce()
+        val recipes = dao.getAllRecipesOnce()
         val customCategories = settingsRepository.settings.first().customCategories
-        return backupManager.exportToUri(uri, all, audits, notes, customCategories, templates)
+        return backupManager.exportToUri(uri, all, audits, notes, customCategories, templates, recipes)
     }
 
     suspend fun importBackupFromUri(uri: Uri): Result<Int> {
@@ -961,7 +1280,8 @@ class ShoppingRepository(
                 entries = bundle.lists,
                 auditEntries = bundle.auditRecords,
                 notes = bundle.notes,
-                templates = bundle.templates
+                templates = bundle.templates,
+                recipes = bundle.recipes
             )
             triggerAutoBackupIfEnabled()
             bundle.lists.size
@@ -977,7 +1297,8 @@ class ShoppingRepository(
             entries = bundle.lists,
             auditEntries = bundle.auditRecords,
             notes = bundle.notes,
-            templates = bundle.templates
+            templates = bundle.templates,
+            recipes = bundle.recipes
         )
         triggerAutoBackupIfEnabled()
         return Result.success(bundle.lists.size)
@@ -991,12 +1312,14 @@ class ShoppingRepository(
             val audits = dao.getAllAuditRecordsOnce()
             val notes = dao.getAllNotesOnce()
             val templates = dao.getAllTemplatesWithItemsOnce()
+            val recipes = dao.getAllRecipesOnce()
             backupManager.writeAutoBackup(
                 lists = all,
                 auditRecords = audits,
                 notes = notes,
                 customCategories = currentSettings.customCategories,
                 templates = templates,
+                recipes = recipes,
                 customFolderUri = currentSettings.autoBackupFolderUri
             )
         }
@@ -1011,11 +1334,13 @@ class ShoppingRepository(
             val audits = dao.getAllAuditRecordsOnce()
             val notes = dao.getAllNotesOnce()
             val templates = dao.getAllTemplatesWithItemsOnce()
+            val recipes = dao.getAllRecipesOnce()
             if (
                 all.isEmpty() &&
                 audits.isEmpty() &&
                 notes.isEmpty() &&
                 templates.isEmpty() &&
+                recipes.isEmpty() &&
                 backupManager.status.value.lastBackupTimestamp == null
             ) {
                 return
@@ -1026,6 +1351,7 @@ class ShoppingRepository(
                 notes = notes,
                 customCategories = currentSettings.customCategories,
                 templates = templates,
+                recipes = recipes,
                 customFolderUri = currentSettings.autoBackupFolderUri
             )
         }

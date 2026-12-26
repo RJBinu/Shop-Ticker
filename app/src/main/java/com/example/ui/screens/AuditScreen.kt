@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -136,7 +137,8 @@ fun AuditScreen(
     onDeleteAuditRecord: (Long) -> Unit,
     onClearAuditHistory: () -> Unit,
     targetLists: List<ShoppingListWithItems> = emptyList(),
-    onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> }
+    onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> },
+    onOpenList: (Long) -> Unit = {}
 ) {
     val controls = uiState.controls
     val analytics = uiState.analytics
@@ -184,6 +186,7 @@ fun AuditScreen(
                         Text(
                             text = stringResource(R.string.audit_title),
                             style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -228,6 +231,7 @@ fun AuditScreen(
             onDeleteAuditRecord = onDeleteAuditRecord,
             targetLists = targetLists,
             onAddAuditItemToList = onAddAuditItemToList,
+            onOpenList = onOpenList,
             onAuditItemAdded = { message ->
                 scope.launch {
                     snackbarHostState.showSnackbar(message)
@@ -272,6 +276,7 @@ fun AuditTabContent(
     onDeleteAuditRecord: (Long) -> Unit,
     targetLists: List<ShoppingListWithItems> = emptyList(),
     onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> },
+    onOpenList: (Long) -> Unit = {},
     onAuditItemAdded: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -292,7 +297,15 @@ fun AuditTabContent(
     var showUnitDropdown by remember { mutableStateOf(false) }
     var showListDropdown by remember { mutableStateOf(false) }
     var reAddTarget by remember { mutableStateOf<AuditReAddRequest?>(null) }
+    var openListPickerTarget by remember {
+        mutableStateOf<Pair<GroupedAuditItem, List<ShoppingListWithItems>>?>(null)
+    }
     val focusManager = LocalFocusManager.current
+
+    fun resolveActiveList(listId: Long, listTitle: String): ShoppingListWithItems? {
+        return targetLists.firstOrNull { it.list.id == listId }
+            ?: targetLists.firstOrNull { it.list.title.equals(listTitle, ignoreCase = true) }
+    }
 
     var searchFieldValue by remember {
         mutableStateOf(
@@ -923,6 +936,15 @@ fun AuditTabContent(
                             record = record,
                             customCategories = settings.customCategories,
                             isDark = isDark,
+                            onClick = {
+                                focusManager.clearFocus()
+                                val match = resolveActiveList(record.listId, record.listTitle)
+                                if (match != null) {
+                                    onOpenList(match.list.id)
+                                } else {
+                                    onAuditItemAdded("\"${record.listTitle}\" is no longer available")
+                                }
+                            },
                             onAddToList = {
                                 reAddTarget = AuditReAddRequest(
                                     name = record.itemName,
@@ -948,6 +970,36 @@ fun AuditTabContent(
                         GroupedAuditRow(
                             grouped = grouped,
                             isDark = isDark,
+                            onClick = {
+                                focusManager.clearFocus()
+                                val filteredMatch = controls.listTitleFilter?.let { filterTitle ->
+                                    targetLists.firstOrNull {
+                                        it.list.title.equals(filterTitle, ignoreCase = true)
+                                    }
+                                }
+                                if (filteredMatch != null) {
+                                    onOpenList(filteredMatch.list.id)
+                                    return@GroupedAuditRow
+                                }
+                                val matchedLists = if (grouped.listRefs.isNotEmpty()) {
+                                    grouped.listRefs
+                                        .mapNotNull { ref -> resolveActiveList(ref.listId, ref.listTitle) }
+                                        .distinctBy { it.list.id }
+                                } else {
+                                    grouped.listTitles
+                                        .mapNotNull { title ->
+                                            targetLists.firstOrNull {
+                                                it.list.title.equals(title, ignoreCase = true)
+                                            }
+                                        }
+                                        .distinctBy { it.list.id }
+                                }
+                                when (matchedLists.size) {
+                                    0 -> onAuditItemAdded("No active list found for \"${grouped.itemName}\"")
+                                    1 -> onOpenList(matchedLists.first().list.id)
+                                    else -> openListPickerTarget = grouped to matchedLists
+                                }
+                            },
                             onAddToList = {
                                 reAddTarget = AuditReAddRequest(
                                     name = grouped.itemName,
@@ -993,6 +1045,21 @@ fun AuditTabContent(
                 onAuditItemAdded("Created a new list with ${req.name}")
             },
             onDismiss = { reAddTarget = null }
+        )
+    }
+
+    openListPickerTarget?.let { (grouped, matchingLists) ->
+        TargetListPickerDialog(
+            title = "Open list for \"${grouped.itemName}\"",
+            subtitle = "This item appears in ${matchingLists.size} active lists. Choose one to open.",
+            targetLists = matchingLists,
+            onSelectList = { target ->
+                openListPickerTarget = null
+                onOpenList(target.list.id)
+            },
+            onCreateNewList = null,
+            onDismiss = { openListPickerTarget = null },
+            icon = Icons.Rounded.ShoppingCart
         )
     }
 }
@@ -1321,6 +1388,7 @@ private fun AuditEntryRow(
     record: AuditRecordEntity,
     customCategories: List<CustomCategory>,
     isDark: Boolean,
+    onClick: () -> Unit,
     onAddToList: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -1362,6 +1430,7 @@ private fun AuditEntryRow(
     }
 
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = cardColor,
         border = if (isLiquidGlass) {
@@ -1461,6 +1530,7 @@ private fun AuditEntryRow(
 private fun GroupedAuditRow(
     grouped: GroupedAuditItem,
     isDark: Boolean,
+    onClick: () -> Unit,
     onAddToList: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1491,6 +1561,7 @@ private fun GroupedAuditRow(
     }
 
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = rowBg,
         border = if (isLiquidGlass) {

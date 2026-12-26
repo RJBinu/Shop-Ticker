@@ -63,6 +63,12 @@ data class UnitTotalStat(
 )
 
 @Immutable
+data class AuditListRef(
+    val listId: Long,
+    val listTitle: String
+)
+
+@Immutable
 data class GroupedAuditItem(
     val key: String,
     val itemName: String,
@@ -71,7 +77,8 @@ data class GroupedAuditItem(
     val category: CategoryInfo,
     val purchaseCount: Int,
     val latestShoppedAt: Long,
-    val listTitles: List<String>
+    val listTitles: List<String>,
+    val listRefs: List<AuditListRef> = emptyList()
 )
 
 @Immutable
@@ -379,6 +386,11 @@ object AuditAnalytics {
                     .maxByOrNull { it.value.size }
                     ?.key ?: ShoppingCategory.OTHER.toInfo()
 
+                val listRefs = group
+                    .sortedByDescending { it.shoppedAt }
+                    .map { AuditListRef(listId = it.listId, listTitle = it.listTitle) }
+                    .distinctBy { it.listId to it.listTitle.trim().lowercase(locale) }
+
                 GroupedAuditItem(
                     key = key,
                     itemName = representative.itemName.trim(),
@@ -387,7 +399,8 @@ object AuditAnalytics {
                     category = topCategory,
                     purchaseCount = group.size,
                     latestShoppedAt = group.maxOf { it.shoppedAt },
-                    listTitles = group.map { it.listTitle }.distinct()
+                    listTitles = group.map { it.listTitle }.distinct(),
+                    listRefs = listRefs
                 )
             }
     }

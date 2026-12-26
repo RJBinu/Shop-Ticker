@@ -198,6 +198,10 @@ class AuditAnalyticsTest {
         assertEquals("Tomatoes", byFrequencyDesc.groupedItems.first().itemName)
         assertEquals(2, byFrequencyDesc.groupedItems.first().purchaseCount)
         assertEquals(3.5, byFrequencyDesc.groupedItems.first().totalQuantity, 0.001)
+        assertEquals(
+            listOf(2L, 1L),
+            byFrequencyDesc.groupedItems.first().listRefs.map { it.listId }
+        )
     }
 
     @Test

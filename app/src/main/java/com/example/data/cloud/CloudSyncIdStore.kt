@@ -83,6 +83,7 @@ class CloudSyncIdStore(context: Context, uid: String) {
         const val BUCKET_TEMPLATES = "templates"
         const val BUCKET_TEMPLATE_ITEMS = "template_items"
         const val BUCKET_CATEGORIES = "categories"
+        const val BUCKET_RECIPES = "recipes"
 
         private const val KEY_LAST_SYNCED_AT = "last_synced_at_ms"
         private const val KEY_LAST_REVISION = "last_known_revision"

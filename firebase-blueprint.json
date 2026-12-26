@@ -124,6 +124,36 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "label", "colorIndex", "createdAt", "updatedAt"]
+    },
+    "CloudSavedRecipe": {
+      "title": "CloudSavedRecipe",
+      "description": "An AI-extracted recipe saved for meal planning and grocery shopping.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "sourceUrl": { "type": "string" },
+        "sourcePlatform": { "type": "string" },
+        "sourceCaption": { "type": "string" },
+        "servings": { "type": "integer" },
+        "desiredServings": { "type": "integer" },
+        "prepTimeMinutes": { "type": "integer" },
+        "cookTimeMinutes": { "type": "integer" },
+        "mealPlanDay": { "type": "string" },
+        "ingredientsJson": { "type": "string" },
+        "stepsJson": { "type": "string" },
+        "completedStepNumbersCsv": { "type": "string" },
+        "clientCreatedAt": { "type": "integer" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "summary", "sourceUrl", "sourcePlatform", "sourceCaption",
+        "servings", "desiredServings", "prepTimeMinutes", "cookTimeMinutes",
+        "mealPlanDay", "ingredientsJson", "stepsJson", "completedStepNumbersCsv",
+        "clientCreatedAt", "clientUpdatedAt", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -158,6 +188,10 @@
     "/users/{userId}/customCategories/{categoryId}": {
       "schema": "CloudCustomCategory",
       "description": "Owner-only synced custom categories."
+    },
+    "/users/{userId}/recipes/{recipeId}": {
+      "schema": "CloudSavedRecipe",
+      "description": "Owner-only synced AI-extracted recipes for meal planning."
     }
   }
 }

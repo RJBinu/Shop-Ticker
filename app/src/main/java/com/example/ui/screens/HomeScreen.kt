@@ -101,8 +101,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -151,11 +149,18 @@ import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AppIcons
 
+import android.net.Uri
+import com.example.ai.VideoMediaInfo
+import com.example.domain.RecipeHelpers
+import com.example.domain.SavedRecipe
+import com.example.ui.RecipesScreenUiState
+
 private val HomeCountBadgeShape = RoundedCornerShape(12.dp)
 private val HomePreviewChipShape = RoundedCornerShape(8.dp)
 
 enum class HomeTab {
     LISTS,
+    RECIPES,
     AUDIT,
     NOTES
 }
@@ -232,7 +237,20 @@ fun HomeScreen(
     onPermanentlyDeleteNote: (NoteEntity) -> Unit = {},
     onEmptyNotesTrash: () -> Unit = {},
     onOpenSettings: () -> Unit,
-    onClearStatusMessage: () -> Unit
+    onClearStatusMessage: () -> Unit,
+    pendingSharedVideoUri: Uri? = null,
+    recipesUiState: RecipesScreenUiState = RecipesScreenUiState(),
+    totalRecipesCount: Int = 0,
+    selectedRecipeVideoInfo: VideoMediaInfo? = null,
+    onClearPendingSharedVideoUri: () -> Unit = {},
+    onRecipeVideoPicked: (Uri?) -> Unit = {},
+    onExtractRecipe: (videoUri: Uri?, socialUrl: String, caption: String, mealPlanDay: String) -> Unit = { _, _, _, _ -> },
+    onDismissRecipeFeedback: () -> Unit = {},
+    onSelectRecipeDayFilter: (String?) -> Unit = {},
+    onOpenRecipe: (Long) -> Unit = {},
+    onQuickShopRecipe: (SavedRecipe, Long?, (Long, String) -> Unit) -> Unit = { _, _, _ -> },
+    onQuickShopMultipleRecipes: (List<SavedRecipe>, Long?, (Long, String) -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteRecipe: (Long) -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -241,6 +259,8 @@ fun HomeScreen(
     var fabMenuExpanded by remember { mutableStateOf(false) }
     var showPasteSheet by remember { mutableStateOf(false) }
     var pasteInitialText by remember { mutableStateOf("") }
+    var pendingRecipeUrl by remember { mutableStateOf<String?>(null) }
+    var pendingRecipeVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showBackupSheet by remember { mutableStateOf(false) }
     var showTemplatesSheet by remember { mutableStateOf(false) }
     var showTrashSheet by remember { mutableStateOf(false) }
@@ -280,11 +300,24 @@ fun HomeScreen(
 
     LaunchedEffect(pendingSharedText) {
         if (!pendingSharedText.isNullOrBlank()) {
-            activeTab = HomeTab.LISTS
-            onRefreshSuggestedTitle()
-            pasteInitialText = pendingSharedText
-            showPasteSheet = true
+            if (RecipeHelpers.isSocialVideoShare(pendingSharedText)) {
+                activeTab = HomeTab.RECIPES
+                pendingRecipeUrl = RecipeHelpers.extractFirstUrl(pendingSharedText) ?: pendingSharedText
+            } else {
+                activeTab = HomeTab.LISTS
+                onRefreshSuggestedTitle()
+                pasteInitialText = pendingSharedText
+                showPasteSheet = true
+            }
             onClearPendingSharedText()
+        }
+    }
+
+    LaunchedEffect(pendingSharedVideoUri) {
+        if (pendingSharedVideoUri != null) {
+            activeTab = HomeTab.RECIPES
+            pendingRecipeVideoUri = pendingSharedVideoUri
+            onClearPendingSharedVideoUri()
         }
     }
 
@@ -322,20 +355,11 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val isListsHome = activeTab == HomeTab.LISTS
-                        val badgeColor = when {
-                            isListsHome && isDark -> Color(0xFF1A1D1B)
-                            isListsHome -> Color.White
-                            else -> MaterialTheme.colorScheme.primaryContainer
-                        }
-                        val badgeBorder = when {
-                            isListsHome && isDark -> BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                            )
-                            isListsHome -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            isDark -> null
-                            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                        val badgeColor = MaterialTheme.colorScheme.primaryContainer
+                        val badgeBorder = if (isDark) {
+                            null
+                        } else {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -345,27 +369,12 @@ fun HomeScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 when (activeTab) {
-                                    HomeTab.LISTS -> {
-                                        val darkIconFilter = remember {
-                                            ColorFilter.colorMatrix(
-                                                ColorMatrix(
-                                                    floatArrayOf(
-                                                        -1f, 0f, 0f, 0f, 255f,
-                                                        0f, -1f, 0f, 0f, 255f,
-                                                        0f, 0f, -1f, 0f, 255f,
-                                                        0f, 0f, 0f, 1f, 0f
-                                                    )
-                                                )
-                                            )
-                                        }
-                                        Image(
-                                            painter = painterResource(R.drawable.ic_shop_ticker_bw),
-                                            contentDescription = stringResource(R.string.app_name),
-                                            contentScale = ContentScale.Fit,
-                                            colorFilter = if (isDark) darkIconFilter else null,
-                                            modifier = Modifier.size(26.dp)
-                                        )
-                                    }
+                                    HomeTab.LISTS -> Icon(
+                                        painter = painterResource(R.drawable.ic_shop_ticker_bw),
+                                        contentDescription = stringResource(R.string.app_name),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(24.dp)
+                                    )
 
                                     HomeTab.AUDIT -> Icon(
                                         imageVector = AppIcons.ReceiptLong,
@@ -380,15 +389,23 @@ fun HomeScreen(
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(20.dp)
                                     )
+
+                                    HomeTab.RECIPES -> Icon(
+                                        imageVector = AppIcons.RestaurantMenu,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
                         Column {
                             Text(
                                 text = when (activeTab) {
-                                    HomeTab.LISTS -> stringResource(R.string.app_name)
+                                    HomeTab.LISTS -> stringResource(R.string.lists_title)
                                     HomeTab.AUDIT -> stringResource(R.string.audit_title)
                                     HomeTab.NOTES -> stringResource(R.string.notes_title)
+                                    HomeTab.RECIPES -> stringResource(R.string.recipes_title)
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground,
@@ -400,6 +417,7 @@ fun HomeScreen(
                                     HomeTab.LISTS -> todayLabel
                                     HomeTab.AUDIT -> "${auditUiState.analytics.totalEntries} shopped · ${auditUiState.analytics.uniqueItemCount} unique items"
                                     HomeTab.NOTES -> "$totalNotesCount note${if (totalNotesCount == 1) "" else "s"}"
+                                    HomeTab.RECIPES -> "$totalRecipesCount saved recipe${if (totalRecipesCount == 1) "" else "s"}"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -424,18 +442,19 @@ fun HomeScreen(
                     } else {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isDark) {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer
+                            color = when {
+                                isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
+                                isDark -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                else -> MaterialTheme.colorScheme.secondaryContainer
                             },
-                            border = if (isDark) {
-                                null
-                            } else {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            border = when {
+                                isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
+                                isDark -> null
+                                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             },
                             modifier = Modifier
                                 .padding(end = 4.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(20.dp))
                                 .clickable { showBackupSheet = true }
                                 .testTag("backup_status_button")
@@ -567,6 +586,15 @@ fun HomeScreen(
                                     }
                                 )
                                 SpeedDialFabOption(
+                                    label = "From Recipe Video",
+                                    icon = AppIcons.RestaurantMenu,
+                                    testTag = "fab_from_recipe_video",
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        activeTab = HomeTab.RECIPES
+                                    }
+                                )
+                                SpeedDialFabOption(
                                     label = stringResource(R.string.paste_list_cta),
                                     icon = AppIcons.ContentPaste,
                                     testTag = "fab_paste_list",
@@ -612,6 +640,8 @@ fun HomeScreen(
                         )
                     }
                 }
+
+                HomeTab.RECIPES -> Unit
             }
         },
         bottomBar = {
@@ -654,6 +684,21 @@ fun HomeScreen(
                                             Icons.Outlined.ShoppingCart
                                         },
                                         contentDescription = stringResource(R.string.tab_lists),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            )
+
+                            BottomNavPillItem(
+                                selected = activeTab == HomeTab.RECIPES,
+                                label = stringResource(R.string.tab_recipes),
+                                isDark = isDark,
+                                onClick = { activeTab = HomeTab.RECIPES },
+                                testTag = "tab_recipes",
+                                icon = {
+                                    Icon(
+                                        imageVector = AppIcons.RestaurantMenu,
+                                        contentDescription = stringResource(R.string.tab_recipes),
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -718,7 +763,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 560.dp)
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -736,6 +781,21 @@ fun HomeScreen(
                                                 Icons.Outlined.ShoppingCart
                                             },
                                             contentDescription = stringResource(R.string.tab_lists),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                )
+
+                                BottomNavPillItem(
+                                    selected = activeTab == HomeTab.RECIPES,
+                                    label = stringResource(R.string.tab_recipes),
+                                    isDark = isDark,
+                                    onClick = { activeTab = HomeTab.RECIPES },
+                                    testTag = "tab_recipes",
+                                    icon = {
+                                        Icon(
+                                            imageVector = AppIcons.RestaurantMenu,
+                                            contentDescription = stringResource(R.string.tab_recipes),
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
@@ -1055,6 +1115,7 @@ fun HomeScreen(
                     onDeleteAuditRecord = onDeleteAuditRecord,
                     targetLists = auditTargetLists,
                     onAddAuditItemToList = onAddAuditItemToList,
+                    onOpenList = onOpenList,
                     onAuditItemAdded = { message ->
                         scope.launch {
                             snackbarHostState.showSnackbar(message)
@@ -1089,6 +1150,59 @@ fun HomeScreen(
                             }
                         }
                     },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
+
+            HomeTab.RECIPES -> {
+                RecipesTabContent(
+                    uiState = recipesUiState,
+                    totalRecipeCount = totalRecipesCount,
+                    settings = settings,
+                    isDark = isDark,
+                    pendingUrl = pendingRecipeUrl,
+                    pendingVideoUri = pendingRecipeVideoUri,
+                    selectedVideoInfo = selectedRecipeVideoInfo,
+                    onConsumePendingInputs = {
+                        pendingRecipeUrl = null
+                        pendingRecipeVideoUri = null
+                    },
+                    onVideoPicked = onRecipeVideoPicked,
+                    onExtractRecipe = onExtractRecipe,
+                    onDismissExtractFeedback = onDismissRecipeFeedback,
+                    onSelectDayFilter = onSelectRecipeDayFilter,
+                    onOpenRecipe = onOpenRecipe,
+                    onQuickShopRecipe = { recipe, targetListId ->
+                        onQuickShopRecipe(recipe, targetListId) { listId, msg ->
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = msg,
+                                    actionLabel = "Open List",
+                                    duration = SnackbarDuration.Long
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    onOpenList(listId)
+                                }
+                            }
+                        }
+                    },
+                    onQuickShopMultipleRecipes = { recipes, targetListId ->
+                        onQuickShopMultipleRecipes(recipes, targetListId) { listId, msg ->
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = msg,
+                                    actionLabel = "Open List",
+                                    duration = SnackbarDuration.Long
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    onOpenList(listId)
+                                }
+                            }
+                        }
+                    },
+                    onDeleteRecipe = onDeleteRecipe,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)

@@ -47,8 +47,9 @@ fun TargetListPickerDialog(
     targetLists: List<ShoppingListWithItems>,
     newListLabel: String = "Create a new list",
     onSelectList: (ShoppingListWithItems) -> Unit,
-    onCreateNewList: () -> Unit,
-    onDismiss: () -> Unit
+    onCreateNewList: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = AppIcons.AddShoppingCart
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isLiquidGlass = LocalLiquidGlassEnabled.current
@@ -63,7 +64,7 @@ fun TargetListPickerDialog(
         tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         icon = {
             Icon(
-                imageVector = AppIcons.AddShoppingCart,
+                imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(26.dp)
@@ -87,41 +88,43 @@ fun TargetListPickerDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(
-                        alpha = if (isLiquidGlass) 0.68f else 0.90f
-                    ),
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.45f else 0.35f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onCreateNewList)
-                        .testTag("target_list_new")
-                ) {
-                    Row(
+                if (onCreateNewList != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = if (isLiquidGlass) 0.68f else 0.90f
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.45f else 0.35f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onCreateNewList)
+                            .testTag("target_list_new")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = newListLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = newListLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 

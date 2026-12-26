@@ -223,6 +223,7 @@ fun SettingsScreen(
                         Text(
                             text = selectedCategory?.title ?: stringResource(R.string.settings_title),
                             style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
