@@ -65,6 +65,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
         val AUTO_BACKUP_FOLDER_LABEL = stringPreferencesKey("auto_backup_folder_label")
+        val USE_LOCAL_ACCOUNT = booleanPreferencesKey("use_local_account")
 
         val GITHUB_REPO = stringPreferencesKey("github_repo")
     }
@@ -118,6 +119,7 @@ class SettingsRepository(private val context: Context) {
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             autoBackupFolderUri = prefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
             autoBackupFolderLabel = prefs[Keys.AUTO_BACKUP_FOLDER_LABEL] ?: "",
+            useLocalAccount = prefs[Keys.USE_LOCAL_ACCOUNT] ?: false,
 
             githubRepo = prefs[Keys.GITHUB_REPO] ?: ""
         )
@@ -241,6 +243,7 @@ class SettingsRepository(private val context: Context) {
         it[Keys.AUTO_BACKUP_FOLDER_URI] = uri
         it[Keys.AUTO_BACKUP_FOLDER_LABEL] = label
     }
+    suspend fun setUseLocalAccount(value: Boolean) = update { it[Keys.USE_LOCAL_ACCOUNT] = value }
 
     suspend fun setGithubRepo(value: String) = update {
         it[Keys.GITHUB_REPO] = value.trim()

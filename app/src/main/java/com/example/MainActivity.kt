@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -35,18 +36,20 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.AppDatabase
 import com.example.data.AppSettings
-import com.example.data.DailyBackupScheduler
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingRepository
 import com.example.data.ThemeMode
 import com.example.data.cloud.CloudSyncRepository
+import com.example.data.cloud.GoogleSignInResult
 import com.example.data.cloud.attemptAutoSignIn
 import com.example.data.cloud.authStateFlow
 import com.example.data.cloud.resolveFirebaseAuthOrNull
+import com.example.data.cloud.signInWithGoogleButton
 import com.example.data.cloud.signOutGoogle
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.example.ui.AuditViewModel
@@ -102,15 +105,16 @@ class MainActivity : ComponentActivity() {
                     .map { it.autoBackupEnabled }
                     .distinctUntilChanged()
                     .collect { enabled ->
-                        DailyBackupScheduler.syncSchedule(applicationContext, enabled)
                         if (enabled) {
                             repository.runDailyAutoBackupIfDue()
                         }
                     }
             }
-            val settings by settingsRepository.settings.collectAsStateWithLifecycle(
-                initialValue = AppSettings()
+            val loadedSettings by settingsRepository.settings.collectAsStateWithLifecycle(
+                initialValue = null
             )
+            val settingsLoaded = loadedSettings != null
+            val settings = loadedSettings ?: AppSettings()
             val systemDark = isSystemInDarkTheme()
             val isDarkTheme = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -155,6 +159,7 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         pendingSharedText = sharedTextState,
                         onClearPendingSharedText = { sharedTextState = null },
+                        isLocalAccount = true,
                         isCloudSyncConfigured = false
                     )
                 } else {
@@ -167,12 +172,12 @@ class MainActivity : ComponentActivity() {
                         mutableStateOf<String?>(null)
                     }
 
-                    LaunchedEffect(firebaseAuth) {
-                        if (firebaseAuth.currentUser == null) {
+                    LaunchedEffect(firebaseAuth, settingsLoaded, settings.useLocalAccount) {
+                        if (!settingsLoaded) return@LaunchedEffect
+                        if (firebaseAuth.currentUser == null && !settings.useLocalAccount) {
                             attemptAutoSignIn(
                                 context = this@MainActivity,
-                                auth = firebaseAuth,
-                                onDiagnosticError = { initialAuthError = it }
+                                auth = firebaseAuth
                             )
                         }
                         isAutoSigningIn = false
@@ -180,11 +185,49 @@ class MainActivity : ComponentActivity() {
 
                     val signedInUser = authUser
                     if (signedInUser == null) {
-                        AuthScreen(
-                            themeMode = settings.themeMode,
-                            isAutoSigningIn = isAutoSigningIn,
-                            initialError = initialAuthError
-                        )
+                        if (settings.useLocalAccount) {
+                            DayCartApp(
+                                repository = repository,
+                                settingsRepository = settingsRepository,
+                                settings = settings,
+                                pendingSharedText = sharedTextState,
+                                onClearPendingSharedText = { sharedTextState = null },
+                                onSyncNow = {
+                                    appScope.launch {
+                                        when (val result = signInWithGoogleButton(this@MainActivity, firebaseAuth)) {
+                                            is GoogleSignInResult.Success -> {
+                                                settingsRepository.setUseLocalAccount(false)
+                                            }
+                                            is GoogleSignInResult.Cancelled -> Unit
+                                            is GoogleSignInResult.Error -> {
+                                                initialAuthError = result.message
+                                                settingsRepository.setUseLocalAccount(false)
+                                            }
+                                        }
+                                    }
+                                },
+                                onSignOut = {
+                                    appScope.launch {
+                                        initialAuthError = null
+                                        settingsRepository.setUseLocalAccount(false)
+                                    }
+                                },
+                                isLocalAccount = true,
+                                isCloudSyncConfigured = true
+                            )
+                        } else {
+                            AuthScreen(
+                                themeMode = settings.themeMode,
+                                isAutoSigningIn = isAutoSigningIn,
+                                initialError = initialAuthError,
+                                onContinueWithLocalAccount = {
+                                    appScope.launch {
+                                        initialAuthError = null
+                                        settingsRepository.setUseLocalAccount(true)
+                                    }
+                                }
+                            )
+                        }
                     } else {
                         key(signedInUser.uid) {
                             val dbId = remember { getString(R.string.firestore_database_id) }
@@ -240,6 +283,7 @@ class MainActivity : ComponentActivity() {
                                     onSyncNow = { cloudSyncViewModel.syncNow() },
                                     onSignOut = {
                                         appScope.launch {
+                                            settingsRepository.setUseLocalAccount(false)
                                             signOutGoogle(applicationContext, firebaseAuth)
                                         }
                                     },
@@ -275,6 +319,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshRateController.apply()
+        lifecycleScope.launch {
+            if (settingsRepository.settings.first().autoBackupEnabled) {
+                repository.runDailyAutoBackupIfDue()
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -312,6 +361,7 @@ private fun DayCartApp(
     userDisplayName: String? = null,
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    isLocalAccount: Boolean = false,
     isCloudSyncConfigured: Boolean = false
 ) {
     val navController = rememberNavController()
@@ -643,6 +693,7 @@ private fun DayCartApp(
                 userDisplayName = userDisplayName,
                 onSyncNow = onSyncNow,
                 onSignOut = onSignOut,
+                isLocalAccount = isLocalAccount,
                 isCloudSyncConfigured = isCloudSyncConfigured
             )
         }

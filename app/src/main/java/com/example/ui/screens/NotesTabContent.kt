@@ -18,10 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +48,7 @@ import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
 import com.example.ui.theme.liquidGlassSheen
+import com.example.ui.theme.AppIcons
 
 @Composable
 fun NotesTabContent(
@@ -273,7 +271,7 @@ private fun NoteCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Schedule,
+                        imageVector = AppIcons.Schedule,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
@@ -294,7 +292,7 @@ private fun NoteCard(
                             modifier = Modifier.testTag("note_to_list_${note.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AddShoppingCart,
+                                imageVector = AppIcons.AddShoppingCart,
                                 contentDescription = "Create shopping list from note",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
@@ -307,7 +305,7 @@ private fun NoteCard(
                         modifier = Modifier.testTag("delete_note_${note.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = AppIcons.DeleteOutline,
                             contentDescription = "Delete note",
                             tint = if (isDark) {
                                 MaterialTheme.colorScheme.error.copy(alpha = 0.78f)

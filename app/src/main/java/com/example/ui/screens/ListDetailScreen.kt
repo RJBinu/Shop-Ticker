@@ -49,33 +49,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
-import androidx.compose.material.icons.automirrored.rounded.MergeType
-import androidx.compose.material.icons.outlined.Circle
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Deselect
-import androidx.compose.material.icons.rounded.DoneAll
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -177,6 +156,7 @@ import com.example.ui.theme.SubtlePalette
 import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -506,9 +486,9 @@ fun ListDetailScreen(
                         ) {
                             Icon(
                                 imageVector = if (allSelected) {
-                                    Icons.Rounded.Deselect
+                                    AppIcons.Deselect
                                 } else {
-                                    Icons.Rounded.SelectAll
+                                    AppIcons.SelectAll
                                 },
                                 contentDescription = if (allSelected) "Clear selection" else "Select all items"
                             )
@@ -542,9 +522,9 @@ fun ListDetailScreen(
                         ) {
                             Icon(
                                 imageVector = if (keepScreenAwake) {
-                                    Icons.Rounded.LightMode
+                                    AppIcons.LightMode
                                 } else {
-                                    Icons.Outlined.LightMode
+                                    AppIcons.LightModeOutlined
                                 },
                                 contentDescription = if (keepScreenAwake) {
                                     "Keep screen awake enabled"
@@ -566,7 +546,7 @@ fun ListDetailScreen(
                             modifier = Modifier.testTag("copy_list_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
+                                imageVector = AppIcons.ContentCopy,
                                 contentDescription = "Copy remaining items"
                             )
                         }
@@ -593,7 +573,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Select items") },
                                     leadingIcon = {
-                                        Icon(Icons.Rounded.Checklist, contentDescription = null)
+                                        Icon(AppIcons.Checklist, contentDescription = null)
                                     },
                                     enabled = uiState.totalCount > 0,
                                     onClick = {
@@ -608,7 +588,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Paste more items") },
                                     leadingIcon = {
-                                        Icon(Icons.Rounded.ContentPaste, contentDescription = null)
+                                        Icon(AppIcons.ContentPaste, contentDescription = null)
                                     },
                                     onClick = {
                                         showMenu = false
@@ -619,7 +599,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Add from template") },
                                     leadingIcon = {
-                                        Icon(Icons.Rounded.Bookmarks, contentDescription = null)
+                                        Icon(AppIcons.Bookmarks, contentDescription = null)
                                     },
                                     onClick = {
                                         showMenu = false
@@ -630,7 +610,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Save as staple template") },
                                     leadingIcon = {
-                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null)
+                                        Icon(AppIcons.BookmarkAdd, contentDescription = null)
                                     },
                                     enabled = uiState.totalCount > 0,
                                     onClick = {
@@ -642,7 +622,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Duplicate list") },
                                     leadingIcon = {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                                        Icon(AppIcons.ContentCopy, contentDescription = null)
                                     },
                                     onClick = {
                                         showMenu = false
@@ -653,7 +633,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Move unchecked to new list") },
                                     leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null)
+                                        Icon(AppIcons.DriveFileMove, contentDescription = null)
                                     },
                                     enabled = uiState.allUncheckedCount > 0,
                                     onClick = {
@@ -665,7 +645,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Merge into another list...") },
                                     leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null)
+                                        Icon(AppIcons.MergeType, contentDescription = null)
                                     },
                                     enabled = otherLists.isNotEmpty() && uiState.totalCount > 0,
                                     onClick = {
@@ -680,9 +660,9 @@ fun ListDetailScreen(
                                     leadingIcon = {
                                         Icon(
                                             imageVector = if (keepScreenAwake) {
-                                                Icons.Rounded.LightMode
+                                                AppIcons.LightMode
                                             } else {
-                                                Icons.Outlined.LightMode
+                                                AppIcons.LightModeOutlined
                                             },
                                             contentDescription = null
                                         )
@@ -717,7 +697,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Untick all items") },
                                     leadingIcon = {
-                                        Icon(Icons.Rounded.DoneAll, contentDescription = null)
+                                        Icon(AppIcons.DoneAll, contentDescription = null)
                                     },
                                     enabled = uiState.checkedCount > 0,
                                     onClick = {
@@ -728,7 +708,7 @@ fun ListDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Delete ticked items") },
                                     leadingIcon = {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                                        Icon(AppIcons.DeleteOutline, contentDescription = null)
                                     },
                                     enabled = uiState.checkedCount > 0,
                                     onClick = {
@@ -923,7 +903,7 @@ fun ListDetailScreen(
                             onClick = onToggleGroupByCategory,
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Category,
+                                    imageVector = AppIcons.Category,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -995,7 +975,7 @@ fun ListDetailScreen(
                                 modifier = Modifier.testTag("empty_detail_paste_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ContentPaste,
+                                    imageVector = AppIcons.ContentPaste,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1007,7 +987,7 @@ fun ListDetailScreen(
                                     modifier = Modifier.testTag("empty_detail_template_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Bookmarks,
+                                        imageVector = AppIcons.Bookmarks,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1291,9 +1271,9 @@ fun ListDetailScreen(
                                     )
                                     Icon(
                                         imageVector = if (showCheckedSection) {
-                                            Icons.Rounded.ExpandLess
+                                            AppIcons.ExpandLess
                                         } else {
-                                            Icons.Rounded.ExpandMore
+                                            AppIcons.ExpandMore
                                         },
                                         contentDescription = if (showCheckedSection) {
                                             "Collapse ticked items"
@@ -1633,7 +1613,7 @@ private fun BulkSelectionActionBar(
                     .testTag("bulk_action_category")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Category,
+                    imageVector = AppIcons.Category,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1649,7 +1629,7 @@ private fun BulkSelectionActionBar(
                     .testTag("bulk_action_move")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
+                    imageVector = AppIcons.DriveFileMove,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1671,7 +1651,7 @@ private fun BulkSelectionActionBar(
                     .testTag("bulk_action_delete")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    imageVector = AppIcons.DeleteOutline,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1853,7 +1833,7 @@ private fun ShoppingItemRow(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    imageVector = AppIcons.DeleteOutline,
                     contentDescription = stringResource(R.string.delete_item_cd),
                     tint = swipeIconTint
                 )
@@ -1954,10 +1934,10 @@ private fun ShoppingItemRow(
                 ) {
                     Icon(
                         imageVector = when {
-                            selectionMode && isSelected -> Icons.Rounded.CheckBox
-                            selectionMode -> Icons.Rounded.CheckBoxOutlineBlank
+                            selectionMode && isSelected -> AppIcons.CheckBox
+                            selectionMode -> AppIcons.CheckBoxOutlineBlank
                             item.isChecked -> Icons.Rounded.CheckCircle
-                            else -> Icons.Outlined.Circle
+                            else -> AppIcons.CircleOutlined
                         },
                         contentDescription = when {
                             selectionMode && isSelected -> "Deselect ${item.name}"
@@ -2053,7 +2033,7 @@ private fun ShoppingItemRow(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Remove,
+                                    imageVector = AppIcons.Remove,
                                     contentDescription = "Decrease ${item.name} quantity",
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(16.dp)
@@ -2170,7 +2150,7 @@ private fun ShoppingItemRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DragHandle,
+                            imageVector = AppIcons.DragHandle,
                             contentDescription = "Drag to reorder ${item.name}",
                             tint = if (isDragging) {
                                 MaterialTheme.colorScheme.primary
@@ -2196,7 +2176,7 @@ private fun ShoppingItemRow(
                             .testTag("delete_ticked_item_${item.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = AppIcons.DeleteOutline,
                             contentDescription = stringResource(R.string.delete_item_cd),
                             tint = if (isDark) {
                                 MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
@@ -2374,7 +2354,7 @@ private fun QuickAddItemBar(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Remove,
+                                        imageVector = AppIcons.Remove,
                                         contentDescription = "Decrease quantity",
                                         modifier = Modifier.size(16.dp)
                                     )

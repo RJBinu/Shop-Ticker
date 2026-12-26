@@ -15,10 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +50,7 @@ import com.example.domain.DayNameFormatter
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.liquidGlassSheen
+import com.example.ui.theme.AppIcons
 
 enum class TrashTab {
     LISTS,
@@ -112,7 +109,7 @@ fun TrashBinSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RestoreFromTrash,
+                        imageVector = AppIcons.RestoreFromTrash,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(26.dp)
@@ -141,7 +138,7 @@ fun TrashBinSheet(
                         modifier = Modifier.testTag("empty_trash_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
+                            imageVector = AppIcons.DeleteSweep,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
@@ -187,7 +184,7 @@ fun TrashBinSheet(
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     icon = {
                         Icon(
-                            imageVector = Icons.Rounded.Description,
+                            imageVector = AppIcons.Description,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -369,7 +366,7 @@ private fun TrashEmptyCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.RestoreFromTrash,
+                imageVector = AppIcons.RestoreFromTrash,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                 modifier = Modifier.size(36.dp)
@@ -461,7 +458,7 @@ private fun TrashEntryCard(
                 modifier = Modifier.testTag(deleteForeverTestTag)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteForever,
+                    imageVector = AppIcons.DeleteForever,
                     contentDescription = deleteContentDescription,
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(22.dp)

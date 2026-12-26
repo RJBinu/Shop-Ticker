@@ -46,26 +46,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
-import androidx.compose.material.icons.automirrored.rounded.MergeType
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
@@ -163,6 +149,10 @@ import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
 import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.launch
+import com.example.ui.theme.AppIcons
+
+private val HomeCountBadgeShape = RoundedCornerShape(12.dp)
+private val HomePreviewChipShape = RoundedCornerShape(8.dp)
 
 enum class HomeTab {
     LISTS,
@@ -378,7 +368,7 @@ fun HomeScreen(
                                     }
 
                                     HomeTab.AUDIT -> Icon(
-                                        imageVector = Icons.Rounded.ReceiptLong,
+                                        imageVector = AppIcons.ReceiptLong,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(20.dp)
@@ -426,7 +416,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("audit_clear_all_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteSweep,
+                                imageVector = AppIcons.DeleteSweep,
                                 contentDescription = "Clear audit history",
                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                             )
@@ -456,7 +446,7 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CloudDone,
+                                    imageVector = AppIcons.CloudDone,
                                     contentDescription = stringResource(R.string.backup_cd),
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(16.dp)
@@ -494,7 +484,7 @@ fun HomeScreen(
                                         }
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.RestoreFromTrash,
+                                            imageVector = AppIcons.RestoreFromTrash,
                                             contentDescription = "Trash bin ($badgeCount)",
                                             tint = if (isDark) {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -505,7 +495,7 @@ fun HomeScreen(
                                     }
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Rounded.RestoreFromTrash,
+                                        imageVector = AppIcons.RestoreFromTrash,
                                         contentDescription = "Trash bin",
                                         tint = if (isDark) {
                                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -560,7 +550,7 @@ fun HomeScreen(
                             ) {
                                 SpeedDialFabOption(
                                     label = stringResource(R.string.new_empty_list_cta),
-                                    icon = Icons.Rounded.NoteAdd,
+                                    icon = AppIcons.NoteAdd,
                                     testTag = "new_empty_list_button",
                                     onClick = {
                                         fabMenuExpanded = false
@@ -569,7 +559,7 @@ fun HomeScreen(
                                 )
                                 SpeedDialFabOption(
                                     label = "From Staple Template",
-                                    icon = Icons.Rounded.Bookmarks,
+                                    icon = AppIcons.Bookmarks,
                                     testTag = "fab_from_template",
                                     onClick = {
                                         fabMenuExpanded = false
@@ -578,7 +568,7 @@ fun HomeScreen(
                                 )
                                 SpeedDialFabOption(
                                     label = stringResource(R.string.paste_list_cta),
-                                    icon = Icons.Rounded.ContentPaste,
+                                    icon = AppIcons.ContentPaste,
                                     testTag = "fab_paste_list",
                                     onClick = {
                                         fabMenuExpanded = false
@@ -677,7 +667,7 @@ fun HomeScreen(
                                 testTag = "tab_audit",
                                 icon = {
                                     Icon(
-                                        imageVector = Icons.Rounded.ReceiptLong,
+                                        imageVector = AppIcons.ReceiptLong,
                                         contentDescription = stringResource(R.string.tab_audit),
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -759,7 +749,7 @@ fun HomeScreen(
                                     testTag = "tab_audit",
                                     icon = {
                                         Icon(
-                                            imageVector = Icons.Rounded.ReceiptLong,
+                                            imageVector = AppIcons.ReceiptLong,
                                             contentDescription = stringResource(R.string.tab_audit),
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -954,7 +944,7 @@ fun HomeScreen(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Bookmarks,
+                                                imageVector = AppIcons.Bookmarks,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 modifier = Modifier.size(15.dp)
@@ -990,7 +980,11 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    items(lists, key = { it.list.id }) { listWithItems ->
+                                    items(
+                                        items = lists,
+                                        key = { it.list.id },
+                                        contentType = { "shopping_list_card" }
+                                    ) { listWithItems ->
                                         ShoppingListCard(
                                             item = listWithItems,
                                             searchQuery = searchQuery,
@@ -1321,11 +1315,6 @@ private fun ShoppingListCard(
     val progressTarget = if (item.totalCount == 0) 0f else {
         checkedCount.toFloat() / item.totalCount.toFloat()
     }
-    val animatedProgress by animateFloatAsState(
-        targetValue = progressTarget,
-        animationSpec = tween(180),
-        label = "list_progress"
-    )
     val allDone = item.totalCount > 0 && checkedCount == item.totalCount
     val listTone = remember(item.list.id, item.list.createdAt) {
         SubtlePalette.toneForList(item.list.id, item.list.createdAt)
@@ -1420,7 +1409,6 @@ private fun ShoppingListCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape)
             .liquidGlassSheen(
                 enabled = isLiquidGlass,
                 isDark = isDark,
@@ -1456,7 +1444,7 @@ private fun ShoppingListCard(
                     ) {
                         if (item.list.isPinned) {
                             Icon(
-                                imageVector = Icons.Rounded.PushPin,
+                                imageVector = AppIcons.PushPin,
                                 contentDescription = "Pinned list",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
@@ -1483,7 +1471,7 @@ private fun ShoppingListCard(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = HomeCountBadgeShape,
                         color = if (allDone) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else if (isDark) {
@@ -1547,102 +1535,107 @@ private fun ShoppingListCard(
                                 }
                             )
                         }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = if (isLiquidGlass) {
-                                LiquidGlassStyle.dialogColor(isDark)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
+                        if (menuExpanded) {
+                            val hasUnchecked = remember(item.items) {
+                                item.items.any { !it.isChecked }
                             }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(if (item.list.isPinned) "Unpin list" else "Pin to top") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (item.list.isPinned) {
-                                            Icons.Outlined.PushPin
-                                        } else {
-                                            Icons.Rounded.PushPin
-                                        },
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onTogglePinned()
-                                },
-                                modifier = Modifier.testTag("pin_list_menu_${item.list.id}")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Rename list") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Edit, contentDescription = null)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onRename()
+                            DropdownMenu(
+                                expanded = true,
+                                onDismissRequest = { menuExpanded = false },
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = if (isLiquidGlass) {
+                                    LiquidGlassStyle.dialogColor(isDark)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
                                 }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Save as staple template") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null)
-                                },
-                                enabled = item.totalCount > 0,
-                                onClick = {
-                                    menuExpanded = false
-                                    onSaveAsTemplate()
-                                },
-                                modifier = Modifier.testTag("save_template_menu_${item.list.id}")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Duplicate list") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDuplicate()
-                                },
-                                modifier = Modifier.testTag("duplicate_list_menu_${item.list.id}")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Move unchecked to new list") },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null)
-                                },
-                                enabled = item.items.any { !it.isChecked },
-                                onClick = {
-                                    menuExpanded = false
-                                    onMoveUnchecked()
-                                },
-                                modifier = Modifier.testTag("move_unchecked_menu_${item.list.id}")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Merge into another list...") },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null)
-                                },
-                                enabled = canMerge,
-                                onClick = {
-                                    menuExpanded = false
-                                    onMerge()
-                                },
-                                modifier = Modifier.testTag("merge_list_menu_${item.list.id}")
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Delete list") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDelete()
-                                }
-                            )
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (item.list.isPinned) "Unpin list" else "Pin to top") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (item.list.isPinned) {
+                                                AppIcons.PushPinOutlined
+                                            } else {
+                                                AppIcons.PushPin
+                                            },
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onTogglePinned()
+                                    },
+                                    modifier = Modifier.testTag("pin_list_menu_${item.list.id}")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rename list") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onRename()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Save as staple template") },
+                                    leadingIcon = {
+                                        Icon(AppIcons.BookmarkAdd, contentDescription = null)
+                                    },
+                                    enabled = item.totalCount > 0,
+                                    onClick = {
+                                        menuExpanded = false
+                                        onSaveAsTemplate()
+                                    },
+                                    modifier = Modifier.testTag("save_template_menu_${item.list.id}")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Duplicate list") },
+                                    leadingIcon = {
+                                        Icon(AppIcons.ContentCopy, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDuplicate()
+                                    },
+                                    modifier = Modifier.testTag("duplicate_list_menu_${item.list.id}")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Move unchecked to new list") },
+                                    leadingIcon = {
+                                        Icon(AppIcons.DriveFileMove, contentDescription = null)
+                                    },
+                                    enabled = hasUnchecked,
+                                    onClick = {
+                                        menuExpanded = false
+                                        onMoveUnchecked()
+                                    },
+                                    modifier = Modifier.testTag("move_unchecked_menu_${item.list.id}")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Merge into another list...") },
+                                    leadingIcon = {
+                                        Icon(AppIcons.MergeType, contentDescription = null)
+                                    },
+                                    enabled = canMerge,
+                                    onClick = {
+                                        menuExpanded = false
+                                        onMerge()
+                                    },
+                                    modifier = Modifier.testTag("merge_list_menu_${item.list.id}")
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Delete list") },
+                                    leadingIcon = {
+                                        Icon(AppIcons.DeleteOutline, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDelete()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1651,7 +1644,7 @@ private fun ShoppingListCard(
             if (item.totalCount > 0) {
                 if (settings.showProgressBars) {
                     LinearProgressIndicator(
-                        progress = { animatedProgress },
+                        progress = { progressTarget },
                         strokeCap = StrokeCap.Round,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         color = if (allDone) {
@@ -1684,52 +1677,75 @@ private fun ShoppingListCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         previewItems.forEach { entry ->
-                            val entryTone = remember(entry.id, entry.createdAt, entry.sortOrder) {
-                                SubtlePalette.toneForItem(entry.id, entry.createdAt, entry.sortOrder)
-                            }
                             val chipBase = if (isDark) {
                                 MaterialTheme.colorScheme.surfaceContainerLow
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerLowest
                             }
-                            val chipBg = if (isLiquidGlass) {
-                                LiquidGlassStyle.tintedSurfaceColor(
-                                    tone = entryTone,
-                                    isDark = isDark,
-                                    subtleEnabled = settings.subtleItemColors,
-                                    tintRatio = settings.tintIntensity.ratio * 0.85f
-                                )
-                            } else if (settings.subtleItemColors) {
-                                SubtlePalette.blendedSurface(
-                                    baseSurface = chipBase,
-                                    tone = entryTone,
-                                    isDark = isDark,
-                                    ratio = settings.tintIntensity.ratio * (if (isDark) 0.9f else 0.72f)
-                                )
-                            } else {
-                                chipBase
+                            val entryTone = remember(entry.id, entry.createdAt, entry.sortOrder) {
+                                SubtlePalette.toneForItem(entry.id, entry.createdAt, entry.sortOrder)
                             }
-                            val chipBorder = when {
-                                isLiquidGlass -> LiquidGlassStyle.borderStroke(
-                                    isDark = isDark,
-                                    accent = if (settings.subtleItemColors) entryTone.accent else null
-                                )
-                                isDark -> null
-                                else -> BorderStroke(
-                                    1.dp,
-                                    if (settings.subtleItemColors) {
-                                        entryTone.accent.copy(alpha = 0.40f)
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    }
-                                )
+                            val chipBg = remember(
+                                chipBase,
+                                entryTone,
+                                isDark,
+                                isLiquidGlass,
+                                settings.subtleItemColors,
+                                settings.tintIntensity
+                            ) {
+                                if (isLiquidGlass) {
+                                    LiquidGlassStyle.tintedSurfaceColor(
+                                        tone = entryTone,
+                                        isDark = isDark,
+                                        subtleEnabled = settings.subtleItemColors,
+                                        tintRatio = settings.tintIntensity.ratio * 0.85f
+                                    )
+                                } else if (settings.subtleItemColors) {
+                                    SubtlePalette.blendedSurface(
+                                        baseSurface = chipBase,
+                                        tone = entryTone,
+                                        isDark = isDark,
+                                        ratio = settings.tintIntensity.ratio * (if (isDark) 0.9f else 0.72f)
+                                    )
+                                } else {
+                                    chipBase
+                                }
+                            }
+                            val chipBorder = remember(
+                                isLiquidGlass,
+                                isDark,
+                                settings.subtleItemColors,
+                                entryTone,
+                                outlineVariantColor
+                            ) {
+                                when {
+                                    isLiquidGlass -> BorderStroke(
+                                        1.dp,
+                                        when {
+                                            settings.subtleItemColors -> entryTone.accent.copy(alpha = if (isDark) 0.30f else 0.36f)
+                                            isDark -> Color(0xFFD6EEFF).copy(alpha = 0.24f)
+                                            else -> Color.White.copy(alpha = 0.78f)
+                                        }
+                                    )
+                                    isDark -> null
+                                    else -> BorderStroke(
+                                        1.dp,
+                                        if (settings.subtleItemColors) {
+                                            entryTone.accent.copy(alpha = 0.40f)
+                                        } else {
+                                            outlineVariantColor
+                                        }
+                                    )
+                                }
+                            }
+                            val chipLabel = remember(entry.quantity, entry.unit, entry.name) {
+                                "${formatQuantityWithUnit(entry.quantity, entry.unit)} ${entry.name}"
                             }
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = HomePreviewChipShape,
                                 color = chipBg,
                                 border = chipBorder,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
                                     .combinedClickable(
                                         onClick = onClick,
                                         onLongClick = {
@@ -1743,7 +1759,7 @@ private fun ShoppingListCard(
                                     .testTag("home_preview_item_${entry.id}")
                             ) {
                                 Text(
-                                    text = "${formatQuantityWithUnit(entry.quantity, entry.unit)} ${entry.name}",
+                                    text = chipLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (entry.isChecked) {
                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(
@@ -1760,7 +1776,7 @@ private fun ShoppingListCard(
                         }
                         if (item.totalCount > 4) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = HomePreviewChipShape,
                                 color = if (isDark) {
                                     MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
                                 } else {
@@ -1769,7 +1785,7 @@ private fun ShoppingListCard(
                                 border = if (isDark) {
                                     null
                                 } else {
-                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    BorderStroke(1.dp, outlineVariantColor)
                                 }
                             ) {
                                 Text(
@@ -1837,7 +1853,7 @@ private fun EmptyListsState(
                 modifier = Modifier.testTag("empty_home_paste_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ContentPaste,
+                    imageVector = AppIcons.ContentPaste,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1848,7 +1864,7 @@ private fun EmptyListsState(
                 modifier = Modifier.testTag("empty_home_templates_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Bookmarks,
+                    imageVector = AppIcons.Bookmarks,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )

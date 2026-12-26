@@ -11,13 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -42,6 +35,7 @@ import com.example.domain.DayNameFormatter
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.liquidGlassSheen
+import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +95,7 @@ fun BackupSheet(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PhoneAndroid,
+                        imageVector = AppIcons.PhoneAndroid,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(28.dp)
@@ -160,7 +154,7 @@ fun BackupSheet(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDone,
+                        imageVector = AppIcons.CloudDone,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(26.dp)
@@ -192,7 +186,7 @@ fun BackupSheet(
                     .testTag("choose_backup_folder_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
+                    imageVector = AppIcons.FolderOpen,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -216,7 +210,7 @@ fun BackupSheet(
                         .testTag("export_backup_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Download,
+                        imageVector = AppIcons.Download,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -233,7 +227,7 @@ fun BackupSheet(
                         .testTag("import_backup_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Upload,
+                        imageVector = AppIcons.Upload,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -252,7 +246,7 @@ fun BackupSheet(
                         .testTag("restore_auto_backup_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Restore,
+                        imageVector = AppIcons.Restore,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

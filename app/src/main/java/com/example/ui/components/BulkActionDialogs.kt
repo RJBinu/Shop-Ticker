@@ -17,8 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddShoppingCart
-import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -40,6 +38,7 @@ import com.example.domain.CategoryInfo
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.liquidGlassSheen
+import com.example.ui.theme.AppIcons
 
 @Composable
 fun TargetListPickerDialog(
@@ -64,7 +63,7 @@ fun TargetListPickerDialog(
         tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         icon = {
             Icon(
-                imageVector = Icons.Rounded.AddShoppingCart,
+                imageVector = AppIcons.AddShoppingCart,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(26.dp)
@@ -224,7 +223,7 @@ fun BulkCategoryPickerDialog(
         tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         icon = {
             Icon(
-                imageVector = Icons.Rounded.Category,
+                imageVector = AppIcons.Category,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(26.dp)

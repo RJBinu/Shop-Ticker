@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -40,6 +38,7 @@ import com.example.data.ShoppingListWithItems
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.liquidGlassSheen
+import com.example.ui.theme.AppIcons
 
 @Composable
 fun MergeListsDialog(
@@ -69,7 +68,7 @@ fun MergeListsDialog(
         tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
         icon = {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.MergeType,
+                imageVector = AppIcons.MergeType,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(26.dp)

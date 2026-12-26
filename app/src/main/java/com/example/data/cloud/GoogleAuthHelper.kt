@@ -3,8 +3,6 @@ package com.example.data.cloud
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -12,12 +10,10 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import java.security.MessageDigest
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -76,32 +72,9 @@ private fun resolveServerClientId(context: Context): String? {
     return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
 }
 
-fun getAppSigningSha1(context: Context): String? = runCatching {
-    val pm = context.packageManager
-    val pkg = context.packageName
-    val signatureBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
-        val signingInfo = info.signingInfo ?: return@runCatching null
-        val certs = if (signingInfo.hasMultipleSigners()) {
-            signingInfo.apkContentsSigners
-        } else {
-            signingInfo.signingCertificateHistory
-        }
-        certs?.firstOrNull()?.toByteArray()
-    } else {
-        @Suppress("DEPRECATION")
-        val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
-        @Suppress("DEPRECATION")
-        info.signatures?.firstOrNull()?.toByteArray()
-    } ?: return@runCatching null
-    val digest = MessageDigest.getInstance("SHA-1").digest(signatureBytes)
-    digest.joinToString(":") { byte -> "%02X".format(byte) }
-}.getOrNull()
-
 suspend fun attemptAutoSignIn(
     context: Context,
-    auth: FirebaseAuth = Firebase.auth,
-    onDiagnosticError: (String) -> Unit = {}
+    auth: FirebaseAuth = Firebase.auth
 ): FirebaseUser? {
     auth.currentUser?.let { return it }
     val activity = context.findActivity() ?: return null
@@ -133,29 +106,20 @@ suspend fun attemptAutoSignIn(
     } catch (e: CancellationException) {
         throw e
     } catch (e: GetCredentialCancellationException) {
-        Log.w(AUTH_TAG, "Silent Google sign-in cancelled: ${e.message}", e)
-        null
-    } catch (e: NoCredentialException) {
-        Log.d(AUTH_TAG, "Silent Google sign-in skipped (no authorized account): ${e.message}")
+        Log.d(AUTH_TAG, "Silent Google sign-in cancelled: ${e.message}")
         null
     } catch (e: GetCredentialException) {
-        val sha1 = getAppSigningSha1(activity) ?: "unknown"
-        val detail = "${e.type}: ${e.message ?: "no details"} (SHA-1: $sha1)"
-        Log.w(AUTH_TAG, "Silent Google sign-in credential error: $detail", e)
-        onDiagnosticError("Auto sign-in failed — $detail")
+        Log.d(AUTH_TAG, "Silent Google sign-in skipped: ${e.message}")
         null
     } catch (e: Exception) {
-        val sha1 = getAppSigningSha1(activity) ?: "unknown"
-        val detail = "${e.javaClass.simpleName}: ${e.message ?: "no details"} (SHA-1: $sha1)"
-        Log.w(AUTH_TAG, "Silent Google sign-in failed: $detail", e)
-        onDiagnosticError("Auto sign-in failed — $detail")
+        Log.w(AUTH_TAG, "Silent Google sign-in failed", e)
         null
     }
 }
 
 sealed interface GoogleSignInResult {
     data class Success(val user: FirebaseUser) : GoogleSignInResult
-    data class Cancelled(val diagnosticNote: String? = null) : GoogleSignInResult
+    data object Cancelled : GoogleSignInResult
     data class Error(val message: String) : GoogleSignInResult
 }
 
@@ -198,34 +162,14 @@ suspend fun signInWithGoogleButton(
     } catch (e: CancellationException) {
         throw e
     } catch (e: GetCredentialCancellationException) {
-        val rawMessage = e.message.orEmpty().trim()
-        val sha1 = getAppSigningSha1(activity) ?: "unknown"
-        Log.w(AUTH_TAG, "Google sign-in interrupted: $rawMessage (SHA-1: $sha1)", e)
-        val isUserCancel = rawMessage.isBlank() ||
-            rawMessage.contains("cancel", ignoreCase = true) ||
-            rawMessage.contains("dismiss", ignoreCase = true)
-        if (isUserCancel) {
-            val reason = rawMessage.ifBlank { "No error details returned" }
-            GoogleSignInResult.Cancelled(
-                diagnosticNote = "Sign-in cancelled ($reason). APK SHA-1: $sha1"
-            )
-        } else {
-            GoogleSignInResult.Error(
-                "Google Sign-In failed: $rawMessage\nAPK SHA-1: $sha1"
-            )
-        }
+        Log.w(AUTH_TAG, "Google sign-in cancelled or dismissed: ${e.message}", e)
+        GoogleSignInResult.Cancelled
     } catch (e: GetCredentialException) {
-        val sha1 = getAppSigningSha1(activity) ?: "unknown"
-        Log.w(AUTH_TAG, "Google sign-in credential error (${e.type})", e)
-        GoogleSignInResult.Error(
-            "${e.message ?: "Google Sign-In failed."}\n(${e.type} · SHA-1: $sha1)"
-        )
+        Log.w(AUTH_TAG, "Google sign-in credential error", e)
+        GoogleSignInResult.Error(e.message ?: "Google Sign-In failed. Please try again.")
     } catch (e: Exception) {
-        val sha1 = getAppSigningSha1(activity) ?: "unknown"
         Log.e(AUTH_TAG, "Google sign-in failed", e)
-        GoogleSignInResult.Error(
-            "${e.message ?: "Could not complete Google Sign-In."}\n(${e.javaClass.simpleName} · SHA-1: $sha1)"
-        )
+        GoogleSignInResult.Error(e.message ?: "Could not complete Google Sign-In.")
     }
 }
 

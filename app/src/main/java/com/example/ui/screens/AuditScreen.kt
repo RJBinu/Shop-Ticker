@@ -35,17 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.AddShoppingCart
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,6 +109,7 @@ import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
 import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.launch
+import com.example.ui.theme.AppIcons
 
 private data class AuditReAddRequest(
     val name: String,
@@ -212,7 +203,7 @@ fun AuditScreen(
                             modifier = Modifier.testTag("audit_clear_all_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteSweep,
+                                imageVector = AppIcons.DeleteSweep,
                                 contentDescription = "Clear audit history",
                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                             )
@@ -460,7 +451,7 @@ fun AuditTabContent(
                                     modifier = Modifier.testTag("audit_prev_period_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.ChevronLeft,
+                                        imageVector = AppIcons.ChevronLeft,
                                         contentDescription = "Previous ${controls.period.label.lowercase()}"
                                     )
                                 }
@@ -487,7 +478,7 @@ fun AuditTabContent(
                                     modifier = Modifier.testTag("audit_next_period_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
+                                        imageVector = AppIcons.ChevronRight,
                                         contentDescription = "Next ${controls.period.label.lowercase()}"
                                     )
                                 }
@@ -558,7 +549,7 @@ fun AuditTabContent(
                                 onClick = { showFiltersPanel = !showFiltersPanel },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Rounded.FilterList,
+                                        imageVector = AppIcons.FilterList,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -794,7 +785,7 @@ fun AuditTabContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                imageVector = AppIcons.Sort,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
@@ -839,9 +830,9 @@ fun AuditTabContent(
                                 ) {
                                     Icon(
                                         imageVector = if (controls.sortDirection == SortDirection.ASCENDING) {
-                                            Icons.Rounded.ArrowUpward
+                                            AppIcons.ArrowUpward
                                         } else {
-                                            Icons.Rounded.ArrowDownward
+                                            AppIcons.ArrowDownward
                                         },
                                         contentDescription = "Sort direction: ${controls.sortDirection.label}",
                                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -893,7 +884,7 @@ fun AuditTabContent(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ReceiptLong,
+                                    imageVector = AppIcons.ReceiptLong,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                                     modifier = Modifier.size(44.dp)
@@ -1440,7 +1431,7 @@ private fun AuditEntryRow(
                 modifier = Modifier.testTag("audit_add_entry_${record.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AddShoppingCart,
+                    imageVector = AppIcons.AddShoppingCart,
                     contentDescription = "Add ${record.itemName} to a shopping list",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -1452,7 +1443,7 @@ private fun AuditEntryRow(
                 modifier = Modifier.testTag("delete_audit_entry_${record.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    imageVector = AppIcons.DeleteOutline,
                     contentDescription = "Delete audit entry",
                     tint = if (isDark) {
                         MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
@@ -1573,7 +1564,7 @@ private fun GroupedAuditRow(
                 modifier = Modifier.testTag("audit_add_grouped_${grouped.key}")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AddShoppingCart,
+                    imageVector = AppIcons.AddShoppingCart,
                     contentDescription = "Add ${grouped.itemName} to a shopping list",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)

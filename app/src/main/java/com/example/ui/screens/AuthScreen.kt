@@ -21,16 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,12 +55,14 @@ import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import kotlinx.coroutines.launch
+import com.example.ui.theme.AppIcons
 
 @Composable
 fun AuthScreen(
     themeMode: ThemeMode,
     isAutoSigningIn: Boolean,
-    initialError: String? = null
+    initialError: String? = null,
+    onContinueWithLocalAccount: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -118,7 +117,7 @@ fun AuthScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudSync,
+                            imageVector = AppIcons.CloudSync,
                             contentDescription = "Cloud sync icon",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(36.dp)
@@ -136,7 +135,7 @@ fun AuthScreen(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Sign in with Google to sync your shopping lists, notes, templates, and audit history across devices.",
+                            text = "Choose Google to sync across devices, or continue with a local account saved only on this device.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -150,15 +149,15 @@ fun AuthScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AuthBenefitRow(
-                            icon = Icons.Rounded.Devices,
+                            icon = AppIcons.Devices,
                             text = "Keep lists and notes updated on all your devices"
                         )
                         AuthBenefitRow(
-                            icon = Icons.Rounded.CloudDone,
+                            icon = AppIcons.CloudDone,
                             text = "Automatically backs up changes when you are online"
                         )
                         AuthBenefitRow(
-                            icon = Icons.Rounded.Security,
+                            icon = AppIcons.Security,
                             text = "Private to your Google account only"
                         )
                     }
@@ -175,7 +174,7 @@ fun AuthScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    imageVector = AppIcons.ErrorOutline,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.size(20.dp)
@@ -203,9 +202,6 @@ fun AuthScreen(
                                     }
                                     is GoogleSignInResult.Cancelled -> {
                                         isSigningIn = false
-                                        if (!result.diagnosticNote.isNullOrBlank()) {
-                                            errorMessage = result.diagnosticNote
-                                        }
                                     }
                                     is GoogleSignInResult.Error -> {
                                         isSigningIn = false
@@ -249,6 +245,46 @@ fun AuthScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                        Text(
+                            text = "OR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            if (isSigningIn) return@OutlinedButton
+                            errorMessage = null
+                            onContinueWithLocalAccount()
+                        },
+                        enabled = !isSigningIn,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("local_account_sign_in_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.PhoneAndroid,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Continue with Local Account",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

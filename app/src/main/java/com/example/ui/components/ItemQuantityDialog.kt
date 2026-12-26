@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -47,6 +46,7 @@ import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
+import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -128,7 +128,7 @@ fun ItemQuantityDialog(
                         },
                         modifier = Modifier.testTag("dialog_qty_minus")
                     ) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity")
+                        Icon(AppIcons.Remove, contentDescription = "Decrease quantity")
                     }
 
                     OutlinedTextField(

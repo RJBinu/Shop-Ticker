@@ -20,9 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -53,6 +51,7 @@ import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.liquidGlassSheen
 import kotlin.random.Random
+import com.example.ui.theme.AppIcons
 
 data class MathEquation(
     val expression: String,
@@ -144,7 +143,7 @@ fun MathConfirmWarningDialog(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
+                            imageVector = AppIcons.WarningAmber,
                             contentDescription = "Warning",
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(34.dp)
@@ -314,7 +313,7 @@ fun MathConfirmWarningDialog(
                             .testTag(confirmTestTag)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteForever,
+                            imageVector = AppIcons.DeleteForever,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )

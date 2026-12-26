@@ -31,13 +31,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -80,6 +75,7 @@ import com.example.domain.formatQuantityWithUnit
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.liquidGlassSheen
+import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -148,7 +144,7 @@ fun StapleTemplatesSheet(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Bookmarks,
+                                    imageVector = AppIcons.Bookmarks,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(20.dp)
@@ -215,7 +211,7 @@ fun StapleTemplatesSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.BookmarkAdd,
+                                imageVector = AppIcons.BookmarkAdd,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(36.dp)
@@ -520,7 +516,7 @@ fun StapleTemplatesSheet(
                                             modifier = Modifier.testTag("template_item_delete_${templateItem.id}")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                imageVector = AppIcons.DeleteOutline,
                                                 contentDescription = "Remove ${templateItem.name}",
                                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                                             )
@@ -668,7 +664,7 @@ private fun TemplateCard(
                         modifier = Modifier.testTag("template_use_${templateWithItems.template.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlaylistAdd,
+                            imageVector = AppIcons.PlaylistAdd,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -716,7 +712,7 @@ private fun TemplateCard(
                                     DropdownMenuItem(
                                         text = { Text("Rename") },
                                         leadingIcon = {
-                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                            Icon(AppIcons.AutoAwesome, contentDescription = null)
                                         },
                                         onClick = {
                                             menuOpen = false
@@ -730,7 +726,7 @@ private fun TemplateCard(
                                         text = { Text("Delete template") },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                imageVector = AppIcons.DeleteOutline,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.error
                                             )

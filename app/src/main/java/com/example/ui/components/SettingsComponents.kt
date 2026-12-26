@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.liquidGlassSheen
+import com.example.ui.theme.AppIcons
 
 @Composable
 fun SettingsCategoryNavCard(
@@ -267,7 +267,7 @@ fun SettingsSectionCard(
 
                 if (onToggleExpanded != null) {
                     Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
+                        imageVector = AppIcons.ExpandMore,
                         contentDescription = if (expanded) "Collapse $title" else "Expand $title",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

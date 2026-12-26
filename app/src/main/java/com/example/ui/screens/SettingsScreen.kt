@@ -27,15 +27,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -84,6 +77,7 @@ import com.example.ui.components.SettingsCategoryNavCard
 import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
+import com.example.ui.theme.AppIcons
 
 enum class SettingsCategoryPage(val title: String) {
     APPEARANCE("Appearance & Typography"),
@@ -111,6 +105,7 @@ fun SettingsScreen(
     userDisplayName: String? = null,
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    isLocalAccount: Boolean = false,
     isCloudSyncConfigured: Boolean = false
 ) {
     val context = LocalContext.current
@@ -345,7 +340,7 @@ fun SettingsScreen(
                                     }
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.APPEARANCE.title,
-                                        icon = Icons.Rounded.Palette,
+                                        icon = AppIcons.Palette,
                                         summary = "${settings.themeMode.label} · $accentLabel · ${settings.fontScale.label} · ${settings.cardDensity.label}",
                                         onClick = { selectedCategory = SettingsCategoryPage.APPEARANCE },
                                         testTag = "settings_header_appearance"
@@ -362,7 +357,7 @@ fun SettingsScreen(
                                     ).joinToString(" · ").ifEmpty { "Minimal cards" }
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.COLORS.title,
-                                        icon = Icons.Rounded.AutoAwesome,
+                                        icon = AppIcons.AutoAwesome,
                                         summary = "${settings.tintIntensity.label} tint · ${settings.refreshRatePreference.label} · $visualFlags",
                                         onClick = { selectedCategory = SettingsCategoryPage.COLORS },
                                         testTag = "settings_header_colors"
@@ -374,7 +369,7 @@ fun SettingsScreen(
                                 item(key = "nav_lists") {
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.LISTS.title,
-                                        icon = Icons.Rounded.CalendarToday,
+                                        icon = AppIcons.CalendarToday,
                                         summary = "${settings.homeLayoutMode.label} · Sort: ${settings.listSortOrder.label}",
                                         onClick = { selectedCategory = SettingsCategoryPage.LISTS },
                                         testTag = "settings_header_lists"
@@ -386,7 +381,7 @@ fun SettingsScreen(
                                 item(key = "nav_parser") {
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.PARSER.title,
-                                        icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                        icon = AppIcons.FormatListBulleted,
                                         summary = "Default ${formatQuantity(settings.defaultQuantity)} ${settings.defaultUnit} · ${if (settings.autoInferCategory) "Auto-category" else "Manual"}",
                                         onClick = { selectedCategory = SettingsCategoryPage.PARSER },
                                         testTag = "settings_header_parser"
@@ -399,7 +394,7 @@ fun SettingsScreen(
                                     val customCount = settings.customCategories.size
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.SHOPPING.title,
-                                        icon = Icons.Rounded.Checklist,
+                                        icon = AppIcons.Checklist,
                                         summary = "Sort: ${settings.itemSortOrder.label} · $customCount custom categor${if (customCount == 1) "y" else "ies"}",
                                         onClick = { selectedCategory = SettingsCategoryPage.SHOPPING },
                                         testTag = "settings_header_shopping"
@@ -424,14 +419,15 @@ fun SettingsScreen(
                                         }
                                     }
                                     val backupSummary = when {
-                                        !isCloudSyncConfigured -> "Cloud Sync setup needed · Local backup active"
+                                        !isCloudSyncConfigured -> "Local account · Cloud Sync setup needed"
                                         !userEmail.isNullOrBlank() -> cloudSummary
+                                        isLocalAccount -> "Local account · Sign in with Google for Cloud Sync"
                                         settings.autoBackupEnabled -> "Sign in for Cloud Sync · Auto-backup on"
                                         else -> "Sign in for Cloud Sync"
                                     }
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.BACKUP.title,
-                                        icon = Icons.Rounded.Backup,
+                                        icon = AppIcons.Backup,
                                         summary = backupSummary,
                                         onClick = { selectedCategory = SettingsCategoryPage.BACKUP },
                                         testTag = "settings_header_backup"
@@ -455,7 +451,7 @@ fun SettingsScreen(
                                     }
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.UPDATES.title,
-                                        icon = Icons.Rounded.SystemUpdate,
+                                        icon = AppIcons.SystemUpdate,
                                         summary = updateSummary,
                                         onClick = { selectedCategory = SettingsCategoryPage.UPDATES },
                                         testTag = "settings_header_updates"
@@ -523,6 +519,7 @@ fun SettingsScreen(
                                             userDisplayName = userDisplayName,
                                             onSyncNow = onSyncNow,
                                             onSignOut = onSignOut,
+                                            isLocalAccount = isLocalAccount,
                                             isCloudSyncConfigured = isCloudSyncConfigured
                                         )
 

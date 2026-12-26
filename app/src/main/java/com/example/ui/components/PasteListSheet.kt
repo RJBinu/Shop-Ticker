@@ -23,11 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,6 +76,7 @@ import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingTextParser
 import com.example.domain.formatQuantityWithUnit
 import kotlinx.coroutines.delay
+import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -215,7 +213,7 @@ fun PasteListSheet(
                     modifier = Modifier.testTag("paste_clipboard_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentPaste,
+                        imageVector = AppIcons.ContentPaste,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -231,7 +229,7 @@ fun PasteListSheet(
                     label = { Text("List name (auto-named by day)") },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Today,
+                            imageVector = AppIcons.Today,
                             contentDescription = null
                         )
                     },
@@ -294,7 +292,7 @@ fun PasteListSheet(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = AppIcons.AutoAwesome,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)

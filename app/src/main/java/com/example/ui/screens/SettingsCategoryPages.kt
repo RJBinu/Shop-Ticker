@@ -14,24 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -80,6 +65,7 @@ import com.example.ui.components.SettingsChoiceRow
 import com.example.ui.components.SettingsDivider
 import com.example.ui.components.SettingsPageCard
 import com.example.ui.components.SettingsSwitchRow
+import com.example.ui.theme.AppIcons
 
 @Composable
 internal fun AppearanceSettingsPageContent(
@@ -472,7 +458,7 @@ internal fun ShoppingSettingsPageContent(
             } else {
                 "$customCatCount custom categor${if (customCatCount == 1) "y" else "ies"} active"
             },
-            icon = Icons.Rounded.Category,
+            icon = AppIcons.Category,
             onClick = onOpenCustomCategories,
             testTag = "setting_custom_categories"
         )
@@ -494,12 +480,13 @@ internal fun BackupSettingsPageContent(
     userDisplayName: String? = null,
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    isLocalAccount: Boolean = false,
     isCloudSyncConfigured: Boolean = false
 ) {
     val backupSubtitle = if (backupStatus.lastBackupTimestamp != null) {
-        "Once everyday • Last: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
+        "Runs when opened • Last: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
     } else {
-        "Automatically save a JSON snapshot once everyday"
+        "Save a JSON snapshot once a day when you open the app"
     }
 
     val syncStatusText = when (val status = cloudSyncState.status) {
@@ -528,10 +515,10 @@ internal fun BackupSettingsPageContent(
                 else -> userDisplayName.orEmpty()
             }
             val syncIcon = when {
-                !isCloudSyncConfigured -> Icons.Rounded.ErrorOutline
-                cloudSyncState.status is CloudSyncStatus.Syncing -> Icons.Rounded.CloudSync
-                cloudSyncState.status is CloudSyncStatus.Error -> Icons.Rounded.ErrorOutline
-                else -> Icons.Rounded.CloudDone
+                !isCloudSyncConfigured -> AppIcons.ErrorOutline
+                cloudSyncState.status is CloudSyncStatus.Syncing -> AppIcons.CloudSync
+                cloudSyncState.status is CloudSyncStatus.Error -> AppIcons.ErrorOutline
+                else -> AppIcons.CloudDone
             }
             val effectiveSubtitle = if (isCloudSyncConfigured) {
                 "$accountLabel\n$syncStatusText"
@@ -549,10 +536,27 @@ internal fun BackupSettingsPageContent(
             SettingsActionRow(
                 title = "Sign Out",
                 subtitle = "Disconnect this Google account from Cloud Sync",
-                icon = Icons.AutoMirrored.Rounded.Logout,
+                icon = AppIcons.Logout,
                 onClick = onSignOut,
                 testTag = "setting_cloud_sign_out",
                 isDestructive = true
+            )
+            SettingsDivider()
+        } else if (isLocalAccount && isCloudSyncConfigured) {
+            SettingsActionRow(
+                title = "Cloud Sync",
+                subtitle = "Local Account (stored on this device only)\nTap to sign in with Google",
+                icon = AppIcons.CloudSync,
+                onClick = onSyncNow,
+                testTag = "setting_cloud_sync_status"
+            )
+            SettingsDivider()
+            SettingsActionRow(
+                title = "Switch Account",
+                subtitle = "Return to sign-in screen to choose Google or Local",
+                icon = AppIcons.Logout,
+                onClick = onSignOut,
+                testTag = "setting_switch_account"
             )
             SettingsDivider()
         } else {
@@ -563,7 +567,7 @@ internal fun BackupSettingsPageContent(
                 } else {
                     "Firebase config (google-services.json) is missing in this build"
                 },
-                icon = if (isCloudSyncConfigured) Icons.Rounded.CloudSync else Icons.Rounded.ErrorOutline,
+                icon = if (isCloudSyncConfigured) AppIcons.CloudSync else AppIcons.ErrorOutline,
                 onClick = {
                     if (isCloudSyncConfigured) {
                         onSyncNow()
@@ -593,7 +597,7 @@ internal fun BackupSettingsPageContent(
         SettingsActionRow(
             title = "Auto-Backup Folder",
             subtitle = "$activeFolder (kept after uninstall)",
-            icon = Icons.Rounded.FolderOpen,
+            icon = AppIcons.FolderOpen,
             onClick = onChooseBackupFolder,
             testTag = "setting_choose_backup_folder"
         )
@@ -602,7 +606,7 @@ internal fun BackupSettingsPageContent(
             SettingsActionRow(
                 title = "Use Default Backup Folder",
                 subtitle = "Reset back to Documents/Shop ticker/backups",
-                icon = Icons.Rounded.Restore,
+                icon = AppIcons.Restore,
                 onClick = viewModel::clearAutoBackupFolder,
                 testTag = "setting_reset_backup_folder"
             )
@@ -611,7 +615,7 @@ internal fun BackupSettingsPageContent(
         SettingsActionRow(
             title = "Save Backup Snapshot Now",
             subtitle = "Write an updated backup to your folder immediately",
-            icon = Icons.Rounded.Save,
+            icon = AppIcons.Save,
             onClick = viewModel::runBackupSnapshotNow,
             testTag = "setting_backup_now"
         )
@@ -619,7 +623,7 @@ internal fun BackupSettingsPageContent(
         SettingsActionRow(
             title = "Export Backup File (JSON)",
             subtitle = "Save all lists and items to Downloads or Drive",
-            icon = Icons.Rounded.Download,
+            icon = AppIcons.Download,
             onClick = onExportBackup,
             testTag = "setting_export_json"
         )
@@ -627,7 +631,7 @@ internal fun BackupSettingsPageContent(
         SettingsActionRow(
             title = "Restore from Backup File",
             subtitle = "Load lists from a previously exported JSON file",
-            icon = Icons.Rounded.Upload,
+            icon = AppIcons.Upload,
             onClick = onImportBackup,
             testTag = "setting_import_json"
         )
@@ -635,7 +639,7 @@ internal fun BackupSettingsPageContent(
         SettingsActionRow(
             title = "Restore Latest Auto-Backup",
             subtitle = "Recover lists from your automatic on-device snapshot",
-            icon = Icons.Rounded.Restore,
+            icon = AppIcons.Restore,
             onClick = viewModel::restoreAutoBackup,
             testTag = "setting_restore_auto"
         )
@@ -643,7 +647,7 @@ internal fun BackupSettingsPageContent(
         SettingsActionRow(
             title = "Reset All Settings to Defaults",
             subtitle = "Restore every preference back to factory defaults",
-            icon = Icons.Rounded.RestartAlt,
+            icon = AppIcons.RestartAlt,
             onClick = onRequestResetSettings,
             testTag = "setting_reset_all"
         )
@@ -651,7 +655,7 @@ internal fun BackupSettingsPageContent(
         SettingsActionRow(
             title = "Clear All Shopping Lists",
             subtitle = "Delete all saved lists from this device",
-            icon = Icons.Rounded.DeleteForever,
+            icon = AppIcons.DeleteForever,
             onClick = onRequestClearLists,
             testTag = "setting_clear_all_lists",
             isDestructive = true
@@ -698,7 +702,7 @@ internal fun UpdatesSettingsPageContent(
                         modifier = Modifier.size(42.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
+                            imageVector = AppIcons.SystemUpdate,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(9.dp)
@@ -900,7 +904,7 @@ internal fun UpdatesSettingsPageContent(
                                                 .testTag("install_update_button")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.InstallMobile,
+                                                imageVector = AppIcons.InstallMobile,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -925,7 +929,7 @@ internal fun UpdatesSettingsPageContent(
                                                 .testTag("retry_download_button")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Download,
+                                                imageVector = AppIcons.Download,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -951,9 +955,9 @@ internal fun UpdatesSettingsPageContent(
                                     ) {
                                         Icon(
                                             imageVector = if (release.apkDownloadUrl != null) {
-                                                Icons.Rounded.Download
+                                                AppIcons.Download
                                             } else {
-                                                Icons.AutoMirrored.Rounded.OpenInNew
+                                                AppIcons.OpenInNew
                                             },
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
@@ -1024,7 +1028,7 @@ internal fun UpdatesSettingsPageContent(
                                     modifier = Modifier.testTag("open_github_release_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                        imageVector = AppIcons.OpenInNew,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )

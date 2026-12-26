@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,6 +54,7 @@ import com.example.domain.CustomCategory
 import com.example.domain.ShoppingCategory
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
+import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -257,7 +257,7 @@ fun CustomCategoriesDialog(
                                             modifier = Modifier.testTag("delete_custom_cat_${cat.code}")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                imageVector = AppIcons.DeleteOutline,
                                                 contentDescription = "Delete ${cat.label}",
                                                 tint = MaterialTheme.colorScheme.error,
                                                 modifier = Modifier.size(18.dp)

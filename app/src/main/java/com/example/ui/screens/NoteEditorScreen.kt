@@ -21,10 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -66,6 +63,7 @@ import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LiquidGlassStyle
 import com.example.ui.theme.LocalLiquidGlassEnabled
 import kotlinx.coroutines.launch
+import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -173,7 +171,7 @@ fun NoteEditorScreen(
                             modifier = Modifier.testTag("note_editor_to_list_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AddShoppingCart,
+                                imageVector = AppIcons.AddShoppingCart,
                                 contentDescription = "Create shopping list from note",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -185,7 +183,7 @@ fun NoteEditorScreen(
                             modifier = Modifier.testTag("note_delete_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = AppIcons.DeleteOutline,
                                 contentDescription = "Delete note",
                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                             )
@@ -249,7 +247,7 @@ fun NoteEditorScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Schedule,
+                            imageVector = AppIcons.Schedule,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -321,7 +319,7 @@ fun NoteEditorScreen(
                             .testTag("note_create_list_cta")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AddShoppingCart,
+                            imageVector = AppIcons.AddShoppingCart,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )

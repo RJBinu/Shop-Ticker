@@ -11,7 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -127,8 +127,9 @@ fun Modifier.liquidGlassSheen(
     cornerRadius: Dp = 18.dp
 ): Modifier {
     if (!enabled) return this
-    return this.drawBehind {
+    return this.drawWithCache {
         val radiusPx = cornerRadius.toPx()
+        val outerCorner = CornerRadius(radiusPx, radiusPx)
         val sheenBrush = Brush.verticalGradient(
             colors = if (isDark) {
                 listOf(
@@ -146,31 +147,38 @@ fun Modifier.liquidGlassSheen(
             startY = 0f,
             endY = size.height * 0.58f
         )
-        drawRoundRect(
-            brush = sheenBrush,
-            cornerRadius = CornerRadius(radiusPx, radiusPx)
-        )
         val topRimInset = 1.dp.toPx()
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (isDark) 0.20f else 0.62f),
-                    Color.Transparent
-                ),
-                startY = 0f,
-                endY = size.height * 0.22f
-            ),
-            topLeft = Offset(topRimInset, topRimInset),
-            size = Size(
-                (size.width - topRimInset * 2f).coerceAtLeast(0f),
-                (size.height - topRimInset * 2f).coerceAtLeast(0f)
-            ),
-            cornerRadius = CornerRadius(
-                (radiusPx - topRimInset).coerceAtLeast(0f),
-                (radiusPx - topRimInset).coerceAtLeast(0f)
-            ),
-            style = Stroke(width = 1.dp.toPx())
+        val rimStroke = Stroke(width = topRimInset)
+        val rimTopLeft = Offset(topRimInset, topRimInset)
+        val rimSize = Size(
+            (size.width - topRimInset * 2f).coerceAtLeast(0f),
+            (size.height - topRimInset * 2f).coerceAtLeast(0f)
         )
+        val innerCorner = CornerRadius(
+            (radiusPx - topRimInset).coerceAtLeast(0f),
+            (radiusPx - topRimInset).coerceAtLeast(0f)
+        )
+        val rimBrush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.20f else 0.62f),
+                Color.Transparent
+            ),
+            startY = 0f,
+            endY = size.height * 0.22f
+        )
+        onDrawBehind {
+            drawRoundRect(
+                brush = sheenBrush,
+                cornerRadius = outerCorner
+            )
+            drawRoundRect(
+                brush = rimBrush,
+                topLeft = rimTopLeft,
+                size = rimSize,
+                cornerRadius = innerCorner,
+                style = rimStroke
+            )
+        }
     }
 }
 
@@ -211,86 +219,86 @@ fun LiquidGlassBackdrop(
         }
     }
 
+    val orb1Colors = remember(isDark) {
+        if (isDark) {
+            listOf(
+                Color(0xFF1478A6).copy(alpha = 0.40f),
+                Color(0xFF0E4A73).copy(alpha = 0.16f),
+                Color.Transparent
+            )
+        } else {
+            listOf(
+                Color(0xFF7AD7FA).copy(alpha = 0.55f),
+                Color(0xFFA7E3FC).copy(alpha = 0.24f),
+                Color.Transparent
+            )
+        }
+    }
+    val orb2Colors = remember(isDark) {
+        if (isDark) {
+            listOf(
+                Color(0xFF3E4EB8).copy(alpha = 0.34f),
+                Color(0xFF23307A).copy(alpha = 0.14f),
+                Color.Transparent
+            )
+        } else {
+            listOf(
+                Color(0xFFB7C8FF).copy(alpha = 0.52f),
+                Color(0xFFD6E0FF).copy(alpha = 0.22f),
+                Color.Transparent
+            )
+        }
+    }
+    val orb3Colors = remember(isDark) {
+        if (isDark) {
+            listOf(
+                Color(0xFF0E8078).copy(alpha = 0.30f),
+                Color(0xFF0A4D4A).copy(alpha = 0.12f),
+                Color.Transparent
+            )
+        } else {
+            listOf(
+                Color(0xFF8BE8DC).copy(alpha = 0.46f),
+                Color(0xFFC2F5EE).copy(alpha = 0.18f),
+                Color.Transparent
+            )
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(brush = baseBrush)
-
-                // Top-left luminous aqua/cyan orb
+            .drawWithCache {
                 val orb1Center = Offset(size.width * 0.14f, size.height * 0.14f)
                 val orb1Radius = size.maxDimension * 0.48f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = if (isDark) {
-                            listOf(
-                                Color(0xFF1478A6).copy(alpha = 0.40f),
-                                Color(0xFF0E4A73).copy(alpha = 0.16f),
-                                Color.Transparent
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFF7AD7FA).copy(alpha = 0.55f),
-                                Color(0xFFA7E3FC).copy(alpha = 0.24f),
-                                Color.Transparent
-                            )
-                        },
-                        center = orb1Center,
-                        radius = orb1Radius
-                    ),
-                    radius = orb1Radius,
-                    center = orb1Center
+                val orb1Brush = Brush.radialGradient(
+                    colors = orb1Colors,
+                    center = orb1Center,
+                    radius = orb1Radius
                 )
 
-                // Mid-right iridescent sapphire/violet orb
                 val orb2Center = Offset(size.width * 0.88f, size.height * 0.42f)
                 val orb2Radius = size.maxDimension * 0.44f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = if (isDark) {
-                            listOf(
-                                Color(0xFF3E4EB8).copy(alpha = 0.34f),
-                                Color(0xFF23307A).copy(alpha = 0.14f),
-                                Color.Transparent
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFFB7C8FF).copy(alpha = 0.52f),
-                                Color(0xFFD6E0FF).copy(alpha = 0.22f),
-                                Color.Transparent
-                            )
-                        },
-                        center = orb2Center,
-                        radius = orb2Radius
-                    ),
-                    radius = orb2Radius,
-                    center = orb2Center
+                val orb2Brush = Brush.radialGradient(
+                    colors = orb2Colors,
+                    center = orb2Center,
+                    radius = orb2Radius
                 )
 
-                // Bottom-left seafoam mint orb
                 val orb3Center = Offset(size.width * 0.26f, size.height * 0.86f)
                 val orb3Radius = size.maxDimension * 0.46f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = if (isDark) {
-                            listOf(
-                                Color(0xFF0E8078).copy(alpha = 0.30f),
-                                Color(0xFF0A4D4A).copy(alpha = 0.12f),
-                                Color.Transparent
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFF8BE8DC).copy(alpha = 0.46f),
-                                Color(0xFFC2F5EE).copy(alpha = 0.18f),
-                                Color.Transparent
-                            )
-                        },
-                        center = orb3Center,
-                        radius = orb3Radius
-                    ),
-                    radius = orb3Radius,
-                    center = orb3Center
+                val orb3Brush = Brush.radialGradient(
+                    colors = orb3Colors,
+                    center = orb3Center,
+                    radius = orb3Radius
                 )
+
+                onDrawBehind {
+                    drawRect(brush = baseBrush)
+                    drawCircle(brush = orb1Brush, radius = orb1Radius, center = orb1Center)
+                    drawCircle(brush = orb2Brush, radius = orb2Radius, center = orb2Center)
+                    drawCircle(brush = orb3Brush, radius = orb3Radius, center = orb3Center)
+                }
             },
         content = content
     )
