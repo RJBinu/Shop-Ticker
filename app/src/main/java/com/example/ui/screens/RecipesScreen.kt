@@ -147,6 +147,9 @@ fun RecipesTabContent(
         if (isExtracting || uiState.extractUiState is RecipeExtractUiState.Error) {
             extractorExpanded = true
         }
+        if (uiState.extractUiState is RecipeExtractUiState.Error && pickedVideoUri == null) {
+            showCaptionField = true
+        }
     }
 
     LaunchedEffect(uiState.recipes) {
@@ -426,7 +429,12 @@ fun RecipesTabContent(
                         AnimatedVisibility(visible = showCaptionField || captionNotes.isNotBlank()) {
                             OutlinedTextField(
                                 value = captionNotes,
-                                onValueChange = { captionNotes = it },
+                                onValueChange = {
+                                    captionNotes = it
+                                    if (uiState.extractUiState is RecipeExtractUiState.Error) {
+                                        onDismissExtractFeedback()
+                                    }
+                                },
                                 label = { Text(stringResource(R.string.recipe_caption_label)) },
                                 placeholder = { Text("Paste post description, spoken recipe transcript, or ingredients…") },
                                 minLines = 2,

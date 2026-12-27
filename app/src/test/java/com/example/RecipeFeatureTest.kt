@@ -12,7 +12,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.ai.extractCanonicalUrlFromHtml
+import com.example.ai.extractDirectVideoUrlFromHtml
+import com.example.ai.extractInstagramEmbedCaption
+import com.example.ai.extractInstagramShortcode
 import com.example.ai.extractMetaContentFromHtml
+import com.example.ai.isGenericPlatformTitle
+import com.example.ai.normalizeHttpUrl
+import com.example.ai.normalizeYouTubeWatchUrl
 import com.example.ai.parseExtractedRecipeJson
 import com.example.data.AppDatabase
 import com.example.data.AppSettings
@@ -28,6 +35,7 @@ import com.example.domain.RecipeJsonCodec
 import com.example.domain.RecipeStep
 import com.example.domain.SavedRecipe
 import com.example.domain.SocialPlatform
+import com.example.ui.RecipeExtractUiState
 import com.example.ui.RecipesScreenUiState
 import com.example.ui.components.CookingModeDialog
 import com.example.ui.screens.RecipeDetailScreen
@@ -593,5 +601,127 @@ class RecipeFeatureTest {
         composeTestRule.onNodeWithTag("recipes_lazy_list").performScrollToNode(hasTestTag("recipes_combine_shop_button"))
         composeTestRule.onNodeWithText("2 recipes selected").assertIsDisplayed()
         composeTestRule.onNodeWithText("Combine 2 Recipes to List").assertIsDisplayed()
+    }
+
+    @Test
+    fun `instagram helpers normalize urls extract shortcodes filter generic titles and parse embed captions`() {
+        assertEquals("https://instagram.com/share/Dw25zCM06", normalizeHttpUrl("instagram.com/share/Dw25zCM06"))
+        assertEquals("ABC123_-x", extractInstagramShortcode("https://www.instagram.com/reel/ABC123_-x/?igsh=xyz"))
+        assertEquals("POST99", extractInstagramShortcode("https://www.instagram.com/p/POST99/"))
+        assertEquals(null, extractInstagramShortcode("https://www.instagram.com/share/Dw25zCM06"))
+
+        assertTrue(isGenericPlatformTitle("Instagram", SocialPlatform.INSTAGRAM))
+        assertTrue(isGenericPlatformTitle("Login • Instagram", SocialPlatform.INSTAGRAM))
+        assertFalse(isGenericPlatformTitle("15-Min Garlic Butter Noodles", SocialPlatform.INSTAGRAM))
+
+        val embedHtml = """
+            <html>
+              <head>
+                <title>Instagram</title>
+                <link rel="canonical" href="https://www.instagram.com/reel/Dw25zCM06/" />
+              </head>
+              <body>
+                <div class="Caption">
+                  <a class="CaptionUsername">@chef_demo</a>
+                  Garlic Butter Noodles &#x1F9C4;<br/>
+                  &frac12; lb noodles, 3 cloves garlic, 2 tbsp butter &amp; soy sauce.
+                  <div class="CaptionComments">View all 123 comments</div>
+                </div>
+              </body>
+            </html>
+        """.trimIndent()
+        assertEquals("https://www.instagram.com/reel/Dw25zCM06/", extractCanonicalUrlFromHtml(embedHtml))
+        val parsedEmbed = extractInstagramEmbedCaption(embedHtml)
+        assertEquals("", parsedEmbed.title)
+        assertEquals("@chef_demo", parsedEmbed.author)
+        assertTrue(parsedEmbed.description.contains("Garlic Butter Noodles"))
+        assertTrue(parsedEmbed.description.contains("1/2 lb noodles"))
+        assertFalse(parsedEmbed.description.contains("View all 123 comments"))
+        assertTrue(parsedEmbed.hasUsableRecipeContext())
+
+        val jsonFallbackHtml = """
+            <html>
+              <script>{"edge_media_to_caption":{"edges":[{"node":{"text":"Crispy Tofu Bowl:\n- 200g firm tofu\n- 2 tbsp soy sauce\n- 1 cup rice"}}]}}</script>
+            </html>
+        """.trimIndent()
+        val parsedJson = extractInstagramEmbedCaption(jsonFallbackHtml)
+        assertTrue(parsedJson.description.contains("200g firm tofu"))
+        assertTrue(parsedJson.hasUsableRecipeContext())
+    }
+
+    @Test
+    fun `recipes tab auto-expands caption input when link extraction fails`() {
+        composeTestRule.setContent {
+            DayCartTheme(dynamicColor = false) {
+                RecipesTabContent(
+                    uiState = RecipesScreenUiState(
+                        extractUiState = RecipeExtractUiState.Error(
+                            "Instagram did not expose this post's public caption or ingredients."
+                        )
+                    ),
+                    totalRecipeCount = 0,
+                    settings = AppSettings(),
+                    isDark = true,
+                    pendingUrl = "https://www.instagram.com/share/Dw25zCM06",
+                    pendingVideoUri = null,
+                    selectedVideoInfo = null,
+                    onConsumePendingInputs = {},
+                    onVideoPicked = {},
+                    onExtractRecipe = { _, _, _, _ -> },
+                    onDismissExtractFeedback = {},
+                    onSelectDayFilter = {},
+                    onOpenRecipe = {},
+                    onQuickShopRecipe = { _, _ -> },
+                    onDeleteRecipe = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("recipe_caption_input").assertIsDisplayed()
+    }
+
+    @Test
+    fun `youtube watch normalizer and direct video url extractor parse valid video sources`() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=abcDEF12345",
+            normalizeYouTubeWatchUrl("https://youtube.com/shorts/abcDEF12345?feature=share")
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=xyz98765432",
+            normalizeYouTubeWatchUrl("https://youtu.be/xyz98765432")
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=vid12345678",
+            normalizeYouTubeWatchUrl("https://www.youtube.com/watch?t=12s&v=vid12345678")
+        )
+        assertEquals(null, normalizeYouTubeWatchUrl("https://www.instagram.com/reel/abc123/"))
+
+        val ogVideoHtml = """
+            <meta property="og:video:secure_url" content="https://scontent.cdninstagram.com/v/t50/recipe.mp4?token=1&amp;sig=2" />
+        """.trimIndent()
+        assertEquals(
+            "https://scontent.cdninstagram.com/v/t50/recipe.mp4?token=1&sig=2",
+            extractDirectVideoUrlFromHtml(ogVideoHtml)
+        )
+
+        val jsonVideoHtml = """
+            <script>{"video_url":"https:\/\/scontent.cdninstagram.com\/clip.mp4?oh=abc\u0026oe=def"}</script>
+        """.trimIndent()
+        assertEquals(
+            "https://scontent.cdninstagram.com/clip.mp4?oh=abc&oe=def",
+            extractDirectVideoUrlFromHtml(jsonVideoHtml)
+        )
+
+        val nonVideoOgHtml = """
+            <meta property="og:video" content="https://www.instagram.com/reel/abc123/" />
+        """.trimIndent()
+        assertEquals("", extractDirectVideoUrlFromHtml(nonVideoOgHtml))
+
+        val parsed = extractInstagramEmbedCaption(ogVideoHtml)
+        assertEquals(
+            "https://scontent.cdninstagram.com/v/t50/recipe.mp4?token=1&sig=2",
+            parsed.videoUrl
+        )
     }
 }
