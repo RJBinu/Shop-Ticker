@@ -3,7 +3,6 @@ package com.example.data
 import android.content.Context
 import android.net.Uri
 import com.example.domain.DayNameFormatter
-import com.example.domain.ExtractedRecipeDraft
 import com.example.domain.ItemSuggestion
 import com.example.domain.ItemSuggestionEngine
 import com.example.domain.ParsedShoppingItem
@@ -953,32 +952,6 @@ class ShoppingRepository(
         dao.deleteTemplateItemById(itemId)
         dao.touchTemplateUpdatedAt(templateId, System.currentTimeMillis())
         triggerAutoBackupIfEnabled()
-    }
-
-    suspend fun saveExtractedRecipe(draft: ExtractedRecipeDraft): Long {
-        val now = System.currentTimeMillis()
-        val baseServings = draft.servings.coerceIn(1, 50)
-        val cleanTitle = draft.title.trim().ifEmpty { "Extracted Recipe" }.take(160)
-        val entity = RecipeEntity(
-            title = cleanTitle,
-            summary = draft.summary.trim().take(500),
-            sourceUrl = draft.sourceUrl.trim().take(500),
-            sourcePlatform = draft.sourcePlatform.code,
-            sourceCaption = draft.sourceCaption.trim().take(2000),
-            servings = baseServings,
-            desiredServings = baseServings,
-            prepTimeMinutes = draft.prepTimeMinutes.coerceIn(0, 1440),
-            cookTimeMinutes = draft.cookTimeMinutes.coerceIn(0, 1440),
-            mealPlanDay = draft.mealPlanDay.trim().take(32),
-            ingredientsJson = RecipeJsonCodec.encodeIngredients(draft.ingredients),
-            stepsJson = RecipeJsonCodec.encodeSteps(draft.steps),
-            completedStepNumbersCsv = "",
-            createdAt = now,
-            updatedAt = now
-        )
-        val newId = dao.insertRecipe(entity)
-        triggerAutoBackupIfEnabled()
-        return newId
     }
 
     suspend fun updateRecipeDesiredServings(recipeId: Long, desiredServings: Int) {

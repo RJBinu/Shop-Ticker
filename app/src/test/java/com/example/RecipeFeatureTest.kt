@@ -12,30 +12,20 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.example.ai.extractCanonicalUrlFromHtml
-import com.example.ai.extractDirectVideoUrlFromHtml
-import com.example.ai.extractInstagramEmbedCaption
-import com.example.ai.extractInstagramShortcode
-import com.example.ai.extractMetaContentFromHtml
-import com.example.ai.isGenericPlatformTitle
-import com.example.ai.normalizeHttpUrl
-import com.example.ai.normalizeYouTubeWatchUrl
-import com.example.ai.parseExtractedRecipeJson
 import com.example.data.AppDatabase
 import com.example.data.AppSettings
 import com.example.data.LocalBackupManager
+import com.example.data.RecipeEntity
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingItemEntity
 import com.example.data.ShoppingListEntity
 import com.example.data.ShoppingRepository
-import com.example.domain.ExtractedRecipeDraft
 import com.example.domain.RecipeHelpers
 import com.example.domain.RecipeIngredient
 import com.example.domain.RecipeJsonCodec
 import com.example.domain.RecipeStep
 import com.example.domain.SavedRecipe
 import com.example.domain.SocialPlatform
-import com.example.ui.RecipeExtractUiState
 import com.example.ui.RecipesScreenUiState
 import com.example.ui.components.CookingModeDialog
 import com.example.ui.screens.RecipeDetailScreen
@@ -85,19 +75,6 @@ class RecipeFeatureTest {
     }
 
     @Test
-    fun `social share detection and platform inference identify TikTok Reels and YouTube Shorts`() {
-        assertTrue(RecipeHelpers.isSocialVideoShare("Check this out https://www.tiktok.com/@chef/video/7123456"))
-        assertTrue(RecipeHelpers.isSocialVideoShare("https://www.instagram.com/reel/Cxyz123/"))
-        assertTrue(RecipeHelpers.isSocialVideoShare("https://youtube.com/shorts/abcDEF123"))
-        assertFalse(RecipeHelpers.isSocialVideoShare("Milk\nEggs\n2 kg Tomatoes"))
-
-        assertEquals(SocialPlatform.TIKTOK, RecipeHelpers.detectSocialPlatform("https://vm.tiktok.com/ZM123/", false))
-        assertEquals(SocialPlatform.INSTAGRAM, RecipeHelpers.detectSocialPlatform("https://instagram.com/reel/abc", false))
-        assertEquals(SocialPlatform.YOUTUBE, RecipeHelpers.detectSocialPlatform("https://youtu.be/xyz", false))
-        assertEquals(SocialPlatform.VIDEO_CLIP, RecipeHelpers.detectSocialPlatform(null, true))
-    }
-
-    @Test
     fun `ingredient scaling rounds cleanly across serving multipliers`() {
         assertEquals(3.0, RecipeHelpers.scaleIngredientQuantity(1.5, 2, 4), 0.001)
         assertEquals(0.75, RecipeHelpers.scaleIngredientQuantity(1.5, 4, 2), 0.001)
@@ -105,104 +82,37 @@ class RecipeFeatureTest {
     }
 
     @Test
-    fun `html metadata parser extracts OpenGraph and recipe ld+json hints`() {
-        val html = """
-            <html>
-              <head>
-                <meta property="og:title" content="Creamy Tuscan Pasta &amp; Spinach" />
-                <meta property="og:description" content="Boil 250g rigatoni, simmer garlic, sun-dried tomatoes &amp; cream." />
-                <script type="application/ld+json">{"@type":"Recipe","recipeIngredient":["250g rigatoni"]}</script>
-              </head>
-            </html>
-        """.trimIndent()
-        val parsed = extractMetaContentFromHtml(html)
-        assertEquals("Creamy Tuscan Pasta & Spinach", parsed.title)
-        assertTrue(parsed.description.contains("250g rigatoni"))
-        assertTrue(parsed.jsonLdRecipeSnippet.contains("recipeIngredient"))
-    }
-
-    @Test
-    fun `structured Gemini JSON parser parses OK recipe and rejects NEEDS_MORE_CONTEXT`() {
-        val okJson = """
-            {
-              "status": "OK",
-              "recipeTitle": "Spicy Vodka Rigatoni",
-              "summary": "20-minute weeknight tomato cream pasta.",
-              "servings": 2,
-              "prepTimeMinutes": 5,
-              "cookTimeMinutes": 15,
-              "ingredients": [
-                {"name": "Rigatoni", "quantity": 250, "unit": "grams", "category": "PANTRY", "prepNote": ""},
-                {"name": "Heavy cream", "quantity": 0.5, "unit": "cups", "category": "DAIRY", "prepNote": "room temp"}
-              ],
-              "steps": [
-                {"stepNumber": 1, "title": "Boil pasta", "instruction": "Cook rigatoni in salted water.", "durationMinutes": 10},
-                {"stepNumber": 2, "title": "Simmer sauce", "instruction": "Stir cream into tomato paste and toss.", "durationMinutes": 5}
-              ]
-            }
-        """.trimIndent()
-
-        val okResult = parseExtractedRecipeJson(
-            rawJson = okJson,
-            sourceUrl = "https://www.instagram.com/reel/abc",
-            sourcePlatform = SocialPlatform.INSTAGRAM,
-            sourceCaption = "Caption text",
-            mealPlanDay = "Friday"
-        )
-        assertTrue(okResult.isSuccess)
-        val draft = okResult.getOrThrow()
-        assertEquals("Spicy Vodka Rigatoni", draft.title)
-        assertEquals("Friday", draft.mealPlanDay)
-        assertEquals(2, draft.ingredients.size)
-        assertEquals("g", draft.ingredients[0].unit)
-        assertEquals("cup", draft.ingredients[1].unit)
-        assertEquals(2, draft.steps.size)
-
-        val missingJson = """
-            {
-              "status": "NEEDS_MORE_CONTEXT",
-              "errorReason": "The video caption did not list any ingredients.",
-              "recipeTitle": "",
-              "summary": "",
-              "servings": 1,
-              "ingredients": [],
-              "steps": []
-            }
-        """.trimIndent()
-        val failResult = parseExtractedRecipeJson(
-            rawJson = missingJson,
-            sourceUrl = "https://www.tiktok.com/@user/video/123",
-            sourcePlatform = SocialPlatform.TIKTOK,
-            sourceCaption = "",
-            mealPlanDay = ""
-        )
-        assertTrue(failResult.isFailure)
-        assertTrue(failResult.exceptionOrNull()?.message?.contains("ingredients") == true)
-    }
-
-    @Test
     fun `saving recipe, scaling servings, toggling steps, and adding ingredients to new and existing lists works`() = runBlocking {
-        val draft = ExtractedRecipeDraft(
-            title = "Garlic Butter Salmon",
-            summary = "Pan-seared salmon with lemon garlic butter.",
-            sourceUrl = "https://www.tiktok.com/@cook/video/99",
-            sourcePlatform = SocialPlatform.TIKTOK,
-            sourceCaption = "Sear salmon fillets",
-            servings = 2,
-            prepTimeMinutes = 5,
-            cookTimeMinutes = 12,
-            ingredients = listOf(
-                RecipeIngredient("ing_1", "Salmon fillets", 2.0, "pcs", "MEAT_SEAFOOD", "skin-on"),
-                RecipeIngredient("ing_2", "Garlic", 3.0, "cloves", "PRODUCE", "minced")
-            ),
-            steps = listOf(
-                RecipeStep(1, "Season", "Pat salmon dry and season.", 2),
-                RecipeStep(2, "Sear", "Cook 4 minutes per side.", 8)
-            ),
-            mealPlanDay = "Wednesday"
+        val nowTs = System.currentTimeMillis()
+        val recipeId = db.shoppingDao().insertRecipe(
+            RecipeEntity(
+                title = "Garlic Butter Salmon",
+                summary = "Pan-seared salmon with lemon garlic butter.",
+                sourceUrl = "https://www.tiktok.com/@cook/video/99",
+                sourcePlatform = SocialPlatform.TIKTOK.code,
+                sourceCaption = "Sear salmon fillets",
+                servings = 2,
+                desiredServings = 2,
+                prepTimeMinutes = 5,
+                cookTimeMinutes = 12,
+                mealPlanDay = "Wednesday",
+                ingredientsJson = RecipeJsonCodec.encodeIngredients(
+                    listOf(
+                        RecipeIngredient("ing_1", "Salmon fillets", 2.0, "pcs", "MEAT_SEAFOOD", "skin-on"),
+                        RecipeIngredient("ing_2", "Garlic", 3.0, "cloves", "PRODUCE", "minced")
+                    )
+                ),
+                stepsJson = RecipeJsonCodec.encodeSteps(
+                    listOf(
+                        RecipeStep(1, "Season", "Pat salmon dry and season.", 2),
+                        RecipeStep(2, "Sear", "Cook 4 minutes per side.", 8)
+                    )
+                ),
+                completedStepNumbersCsv = "",
+                createdAt = nowTs,
+                updatedAt = nowTs
+            )
         )
-
-        val recipeId = repository.saveExtractedRecipe(draft)
         repository.updateRecipeDesiredServings(recipeId, 4)
         repository.toggleRecipeStepCompleted(recipeId, 1)
 
@@ -256,25 +166,33 @@ class RecipeFeatureTest {
 
     @Test
     fun `updateRecipeDetails edits metadata ingredients steps and prunes stale completed steps`() = runBlocking {
-        val draft = ExtractedRecipeDraft(
-            title = "Simple Oats",
-            summary = "Warm oats",
-            sourceUrl = "https://tiktok.com/@cook/video/11",
-            sourcePlatform = SocialPlatform.TIKTOK,
-            sourceCaption = "",
-            servings = 1,
-            prepTimeMinutes = 2,
-            cookTimeMinutes = 5,
-            ingredients = listOf(
-                RecipeIngredient("ing_1", "Oats", 50.0, "g", "PANTRY")
-            ),
-            steps = listOf(
-                RecipeStep(1, "Boil", "Boil water.", 3),
-                RecipeStep(2, "Simmer", "Simmer oats.", 5)
-            ),
-            mealPlanDay = "Monday"
+        val nowTs = System.currentTimeMillis()
+        val recipeId = db.shoppingDao().insertRecipe(
+            RecipeEntity(
+                title = "Simple Oats",
+                summary = "Warm oats",
+                sourceUrl = "https://tiktok.com/@cook/video/11",
+                sourcePlatform = SocialPlatform.TIKTOK.code,
+                sourceCaption = "",
+                servings = 1,
+                desiredServings = 1,
+                prepTimeMinutes = 2,
+                cookTimeMinutes = 5,
+                mealPlanDay = "Monday",
+                ingredientsJson = RecipeJsonCodec.encodeIngredients(
+                    listOf(RecipeIngredient("ing_1", "Oats", 50.0, "g", "PANTRY"))
+                ),
+                stepsJson = RecipeJsonCodec.encodeSteps(
+                    listOf(
+                        RecipeStep(1, "Boil", "Boil water.", 3),
+                        RecipeStep(2, "Simmer", "Simmer oats.", 5)
+                    )
+                ),
+                completedStepNumbersCsv = "",
+                createdAt = nowTs,
+                updatedAt = nowTs
+            )
         )
-        val recipeId = repository.saveExtractedRecipe(draft)
         repository.toggleRecipeStepCompleted(recipeId, 2)
 
         repository.updateRecipeDetails(
@@ -541,7 +459,7 @@ class RecipeFeatureTest {
     }
 
     @Test
-    fun `RecipesTabContent collapses extractor card when recipes exist and supports multi-select combine`() {
+    fun `RecipesTabContent supports multi-select combine`() {
         val r1 = SavedRecipe(
             id = 1L,
             title = "Pasta",
@@ -569,13 +487,6 @@ class RecipeFeatureTest {
                     totalRecipeCount = 2,
                     settings = AppSettings(),
                     isDark = false,
-                    pendingUrl = null,
-                    pendingVideoUri = null,
-                    selectedVideoInfo = null,
-                    onConsumePendingInputs = {},
-                    onVideoPicked = {},
-                    onExtractRecipe = { _, _, _, _ -> },
-                    onDismissExtractFeedback = {},
                     onSelectDayFilter = {},
                     onOpenRecipe = {},
                     onQuickShopRecipe = { _, _ -> },
@@ -583,13 +494,6 @@ class RecipeFeatureTest {
                 )
             }
         }
-
-        // Extractor starts collapsed when recipes exist, toggle expands and collapses it
-        composeTestRule.onNodeWithTag("recipe_extractor_toggle").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("recipe_url_input").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("recipe_extractor_toggle").performClick()
-        composeTestRule.onNodeWithTag("recipe_url_input").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("recipe_extractor_toggle").performClick()
 
         // Multi-select Combine mode
         composeTestRule.onNodeWithTag("recipes_lazy_list").performScrollToNode(hasTestTag("recipes_toggle_multi_select"))
@@ -601,127 +505,5 @@ class RecipeFeatureTest {
         composeTestRule.onNodeWithTag("recipes_lazy_list").performScrollToNode(hasTestTag("recipes_combine_shop_button"))
         composeTestRule.onNodeWithText("2 recipes selected").assertIsDisplayed()
         composeTestRule.onNodeWithText("Combine 2 Recipes to List").assertIsDisplayed()
-    }
-
-    @Test
-    fun `instagram helpers normalize urls extract shortcodes filter generic titles and parse embed captions`() {
-        assertEquals("https://instagram.com/share/Dw25zCM06", normalizeHttpUrl("instagram.com/share/Dw25zCM06"))
-        assertEquals("ABC123_-x", extractInstagramShortcode("https://www.instagram.com/reel/ABC123_-x/?igsh=xyz"))
-        assertEquals("POST99", extractInstagramShortcode("https://www.instagram.com/p/POST99/"))
-        assertEquals(null, extractInstagramShortcode("https://www.instagram.com/share/Dw25zCM06"))
-
-        assertTrue(isGenericPlatformTitle("Instagram", SocialPlatform.INSTAGRAM))
-        assertTrue(isGenericPlatformTitle("Login • Instagram", SocialPlatform.INSTAGRAM))
-        assertFalse(isGenericPlatformTitle("15-Min Garlic Butter Noodles", SocialPlatform.INSTAGRAM))
-
-        val embedHtml = """
-            <html>
-              <head>
-                <title>Instagram</title>
-                <link rel="canonical" href="https://www.instagram.com/reel/Dw25zCM06/" />
-              </head>
-              <body>
-                <div class="Caption">
-                  <a class="CaptionUsername">@chef_demo</a>
-                  Garlic Butter Noodles &#x1F9C4;<br/>
-                  &frac12; lb noodles, 3 cloves garlic, 2 tbsp butter &amp; soy sauce.
-                  <div class="CaptionComments">View all 123 comments</div>
-                </div>
-              </body>
-            </html>
-        """.trimIndent()
-        assertEquals("https://www.instagram.com/reel/Dw25zCM06/", extractCanonicalUrlFromHtml(embedHtml))
-        val parsedEmbed = extractInstagramEmbedCaption(embedHtml)
-        assertEquals("", parsedEmbed.title)
-        assertEquals("@chef_demo", parsedEmbed.author)
-        assertTrue(parsedEmbed.description.contains("Garlic Butter Noodles"))
-        assertTrue(parsedEmbed.description.contains("1/2 lb noodles"))
-        assertFalse(parsedEmbed.description.contains("View all 123 comments"))
-        assertTrue(parsedEmbed.hasUsableRecipeContext())
-
-        val jsonFallbackHtml = """
-            <html>
-              <script>{"edge_media_to_caption":{"edges":[{"node":{"text":"Crispy Tofu Bowl:\n- 200g firm tofu\n- 2 tbsp soy sauce\n- 1 cup rice"}}]}}</script>
-            </html>
-        """.trimIndent()
-        val parsedJson = extractInstagramEmbedCaption(jsonFallbackHtml)
-        assertTrue(parsedJson.description.contains("200g firm tofu"))
-        assertTrue(parsedJson.hasUsableRecipeContext())
-    }
-
-    @Test
-    fun `recipes tab auto-expands caption input when link extraction fails`() {
-        composeTestRule.setContent {
-            DayCartTheme(dynamicColor = false) {
-                RecipesTabContent(
-                    uiState = RecipesScreenUiState(
-                        extractUiState = RecipeExtractUiState.Error(
-                            "Instagram did not expose this post's public caption or ingredients."
-                        )
-                    ),
-                    totalRecipeCount = 0,
-                    settings = AppSettings(),
-                    isDark = true,
-                    pendingUrl = "https://www.instagram.com/share/Dw25zCM06",
-                    pendingVideoUri = null,
-                    selectedVideoInfo = null,
-                    onConsumePendingInputs = {},
-                    onVideoPicked = {},
-                    onExtractRecipe = { _, _, _, _ -> },
-                    onDismissExtractFeedback = {},
-                    onSelectDayFilter = {},
-                    onOpenRecipe = {},
-                    onQuickShopRecipe = { _, _ -> },
-                    onDeleteRecipe = {}
-                )
-            }
-        }
-
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("recipe_caption_input").assertIsDisplayed()
-    }
-
-    @Test
-    fun `youtube watch normalizer and direct video url extractor parse valid video sources`() {
-        assertEquals(
-            "https://www.youtube.com/watch?v=abcDEF12345",
-            normalizeYouTubeWatchUrl("https://youtube.com/shorts/abcDEF12345?feature=share")
-        )
-        assertEquals(
-            "https://www.youtube.com/watch?v=xyz98765432",
-            normalizeYouTubeWatchUrl("https://youtu.be/xyz98765432")
-        )
-        assertEquals(
-            "https://www.youtube.com/watch?v=vid12345678",
-            normalizeYouTubeWatchUrl("https://www.youtube.com/watch?t=12s&v=vid12345678")
-        )
-        assertEquals(null, normalizeYouTubeWatchUrl("https://www.instagram.com/reel/abc123/"))
-
-        val ogVideoHtml = """
-            <meta property="og:video:secure_url" content="https://scontent.cdninstagram.com/v/t50/recipe.mp4?token=1&amp;sig=2" />
-        """.trimIndent()
-        assertEquals(
-            "https://scontent.cdninstagram.com/v/t50/recipe.mp4?token=1&sig=2",
-            extractDirectVideoUrlFromHtml(ogVideoHtml)
-        )
-
-        val jsonVideoHtml = """
-            <script>{"video_url":"https:\/\/scontent.cdninstagram.com\/clip.mp4?oh=abc\u0026oe=def"}</script>
-        """.trimIndent()
-        assertEquals(
-            "https://scontent.cdninstagram.com/clip.mp4?oh=abc&oe=def",
-            extractDirectVideoUrlFromHtml(jsonVideoHtml)
-        )
-
-        val nonVideoOgHtml = """
-            <meta property="og:video" content="https://www.instagram.com/reel/abc123/" />
-        """.trimIndent()
-        assertEquals("", extractDirectVideoUrlFromHtml(nonVideoOgHtml))
-
-        val parsed = extractInstagramEmbedCaption(ogVideoHtml)
-        assertEquals(
-            "https://scontent.cdninstagram.com/v/t50/recipe.mp4?token=1&sig=2",
-            parsed.videoUrl
-        )
     }
 }

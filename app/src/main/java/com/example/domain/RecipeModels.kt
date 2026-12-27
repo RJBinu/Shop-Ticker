@@ -42,21 +42,6 @@ data class RecipeStep(
 )
 
 @Immutable
-data class ExtractedRecipeDraft(
-    val title: String,
-    val summary: String,
-    val sourceUrl: String,
-    val sourcePlatform: SocialPlatform,
-    val sourceCaption: String,
-    val servings: Int,
-    val prepTimeMinutes: Int,
-    val cookTimeMinutes: Int,
-    val ingredients: List<RecipeIngredient>,
-    val steps: List<RecipeStep>,
-    val mealPlanDay: String = ""
-)
-
-@Immutable
 data class SavedRecipe(
     val id: Long,
     val title: String,
@@ -95,46 +80,6 @@ object MealPlanDays {
 }
 
 object RecipeHelpers {
-    private val URL_REGEX = Regex("""https?://[^\s<>"{}|\\^`\[\]]+""", RegexOption.IGNORE_CASE)
-    private val SOCIAL_HOSTS = listOf(
-        "tiktok.com",
-        "vm.tiktok.com",
-        "vt.tiktok.com",
-        "instagram.com",
-        "instagr.am",
-        "youtube.com",
-        "youtu.be",
-        "facebook.com",
-        "fb.watch",
-        "pinterest.com",
-        "pin.it",
-        "threads.net"
-    )
-
-    fun extractFirstUrl(text: String?): String? {
-        if (text.isNullOrBlank()) return null
-        return URL_REGEX.find(text)?.value?.trimEnd('.', ',', ';', ')', ']')
-    }
-
-    fun isSocialVideoShare(text: String?): Boolean {
-        val url = extractFirstUrl(text)?.lowercase(Locale.ROOT) ?: return false
-        return SOCIAL_HOSTS.any { host -> url.contains(host) }
-    }
-
-    fun detectSocialPlatform(url: String?, hasVideoFile: Boolean): SocialPlatform {
-        if (hasVideoFile && url.isNullOrBlank()) return SocialPlatform.VIDEO_CLIP
-        val lower = url.orEmpty().lowercase(Locale.ROOT)
-        return when {
-            lower.contains("tiktok.com") -> SocialPlatform.TIKTOK
-            lower.contains("instagram.com") || lower.contains("instagr.am") -> SocialPlatform.INSTAGRAM
-            lower.contains("youtube.com") || lower.contains("youtu.be") -> SocialPlatform.YOUTUBE
-            lower.contains("facebook.com") || lower.contains("fb.watch") -> SocialPlatform.FACEBOOK
-            lower.contains("pinterest.com") || lower.contains("pin.it") -> SocialPlatform.PINTEREST
-            hasVideoFile -> SocialPlatform.VIDEO_CLIP
-            else -> SocialPlatform.WEB
-        }
-    }
-
     fun scaleIngredientQuantity(
         baseQuantity: Double,
         baseServings: Int,

@@ -2,9 +2,7 @@ package com.example
 
 import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.net.Uri
 import android.os.Bundle
-import androidx.core.content.IntentCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -86,7 +84,6 @@ private const val ROUTE_SETTINGS = "settings"
 class MainActivity : ComponentActivity() {
 
     private var sharedTextState by mutableStateOf<String?>(null)
-    private var sharedVideoUriState by mutableStateOf<Uri?>(null)
 
     private val refreshRateController: HighRefreshRateController by lazy {
         HighRefreshRateController(this)
@@ -167,8 +164,6 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         pendingSharedText = sharedTextState,
                         onClearPendingSharedText = { sharedTextState = null },
-                        pendingSharedVideoUri = sharedVideoUriState,
-                        onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                         isLocalAccount = true,
                         isCloudSyncConfigured = false
                     )
@@ -202,8 +197,6 @@ class MainActivity : ComponentActivity() {
                                 settings = settings,
                                 pendingSharedText = sharedTextState,
                                 onClearPendingSharedText = { sharedTextState = null },
-                                pendingSharedVideoUri = sharedVideoUriState,
-                                onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                                 onSyncNow = {
                                     appScope.launch {
                                         when (val result = signInWithGoogleButton(this@MainActivity, firebaseAuth)) {
@@ -253,8 +246,6 @@ class MainActivity : ComponentActivity() {
                                     settings = settings,
                                     pendingSharedText = sharedTextState,
                                     onClearPendingSharedText = { sharedTextState = null },
-                                    pendingSharedVideoUri = sharedVideoUriState,
-                                    onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                                     userEmail = signedInUser.email,
                                     userDisplayName = signedInUser.displayName,
                                     onSignOut = {
@@ -291,8 +282,6 @@ class MainActivity : ComponentActivity() {
                                     settings = settings,
                                     pendingSharedText = sharedTextState,
                                     onClearPendingSharedText = { sharedTextState = null },
-                                    pendingSharedVideoUri = sharedVideoUriState,
-                                    onClearPendingSharedVideoUri = { sharedVideoUriState = null },
                                     cloudSyncState = cloudSyncState,
                                     userEmail = signedInUser.email,
                                     userDisplayName = signedInUser.displayName,
@@ -356,17 +345,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractSharedText(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND) {
-            if (intent.type == "text/plain") {
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (!text.isNullOrBlank()) {
-                    sharedTextState = text
-                }
-            } else if (intent.type?.startsWith("video/") == true) {
-                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                if (uri != null) {
-                    sharedVideoUriState = uri
-                }
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!text.isNullOrBlank()) {
+                sharedTextState = text
             }
         }
     }
@@ -379,8 +361,6 @@ private fun DayCartApp(
     settings: AppSettings,
     pendingSharedText: String?,
     onClearPendingSharedText: () -> Unit,
-    pendingSharedVideoUri: Uri? = null,
-    onClearPendingSharedVideoUri: () -> Unit = {},
     cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
     userEmail: String? = null,
     userDisplayName: String? = null,
@@ -464,9 +444,6 @@ private fun DayCartApp(
             val notesViewModel: NotesViewModel = viewModel(
                 factory = NotesViewModel.Factory(repository)
             )
-            val recipesViewModel: RecipesViewModel = viewModel(
-                factory = RecipesViewModel.Factory(repository)
-            )
             val lists by homeViewModel.lists.collectAsStateWithLifecycle()
             val trashedLists by homeViewModel.trashedLists.collectAsStateWithLifecycle()
             val totalListCount by homeViewModel.totalListCount.collectAsStateWithLifecycle()
@@ -482,9 +459,6 @@ private fun DayCartApp(
             val trashedNotes by notesViewModel.trashedNotes.collectAsStateWithLifecycle()
             val totalNotesCount by notesViewModel.totalNoteCount.collectAsStateWithLifecycle()
             val notesSearchQuery by notesViewModel.searchQuery.collectAsStateWithLifecycle()
-            val recipesUiState by recipesViewModel.uiState.collectAsStateWithLifecycle()
-            val allRecipes by recipesViewModel.allRecipes.collectAsStateWithLifecycle()
-            val selectedRecipeVideoInfo by recipesViewModel.selectedVideoInfo.collectAsStateWithLifecycle()
 
             HomeScreen(
                 lists = lists,
@@ -615,51 +589,6 @@ private fun DayCartApp(
                 },
                 onClearStatusMessage = {
                     homeViewModel.clearStatusMessage()
-                },
-                pendingSharedVideoUri = pendingSharedVideoUri,
-                recipesUiState = recipesUiState,
-                totalRecipesCount = allRecipes.size,
-                selectedRecipeVideoInfo = selectedRecipeVideoInfo,
-                onClearPendingSharedVideoUri = onClearPendingSharedVideoUri,
-                onRecipeVideoPicked = { uri ->
-                    recipesViewModel.inspectPickedVideo(context, uri)
-                },
-                onExtractRecipe = { videoUri, url, caption, mealPlanDay ->
-                    recipesViewModel.extractRecipe(
-                        context = context,
-                        videoUri = videoUri,
-                        socialUrl = url,
-                        pastedCaption = caption,
-                        mealPlanDay = mealPlanDay,
-                        onSavedAndOpen = { newRecipeId ->
-                            navController.navigate("recipe/$newRecipeId")
-                        }
-                    )
-                },
-                onDismissRecipeFeedback = {
-                    recipesViewModel.clearExtractFeedback()
-                },
-                onSelectRecipeDayFilter = recipesViewModel::setDayFilter,
-                onOpenRecipe = { recipeId ->
-                    navController.navigate("recipe/$recipeId")
-                },
-                onQuickShopRecipe = { recipe, targetListId, onDone ->
-                    recipesViewModel.addIngredientsToShoppingList(
-                        recipe = recipe,
-                        ingredientsToAdd = recipe.ingredients,
-                        targetListId = targetListId,
-                        onCompleted = onDone
-                    )
-                },
-                onQuickShopMultipleRecipes = { recipes, targetListId, onDone ->
-                    recipesViewModel.addMultipleRecipesToShoppingList(
-                        recipes = recipes,
-                        targetListId = targetListId,
-                        onCompleted = onDone
-                    )
-                },
-                onDeleteRecipe = { recipeId ->
-                    recipesViewModel.deleteRecipe(recipeId)
                 }
             )
         }

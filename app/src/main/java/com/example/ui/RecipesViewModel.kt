@@ -1,15 +1,9 @@
 package com.example.ui
 
-import android.content.Context
-import android.net.Uri
-import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.ai.RecipeExtractProgress
-import com.example.ai.RecipeExtractorRepository
-import com.example.ai.VideoMediaInfo
 import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
 import com.example.domain.MealPlanDays
@@ -17,43 +11,25 @@ import com.example.domain.RecipeHelpers
 import com.example.domain.RecipeIngredient
 import com.example.domain.RecipeStep
 import com.example.domain.SavedRecipe
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-private const val TAG = "RecipesViewModel"
-
-sealed interface RecipeExtractUiState {
-    data object Idle : RecipeExtractUiState
-    data class Loading(val statusLabel: String) : RecipeExtractUiState
-    data class Streaming(val charsReceived: Int) : RecipeExtractUiState
-    data class Success(val recipeId: Long, val recipeTitle: String) : RecipeExtractUiState
-    data class Error(val message: String) : RecipeExtractUiState
-}
 
 @Immutable
 data class RecipesScreenUiState(
     val recipes: List<SavedRecipe> = emptyList(),
     val dayFilter: String? = null,
-    val extractUiState: RecipeExtractUiState = RecipeExtractUiState.Idle,
     val targetLists: List<ShoppingListWithItems> = emptyList()
 )
 
 class RecipesViewModel(
-    private val repository: ShoppingRepository,
-    private val extractorRepository: RecipeExtractorRepository = RecipeExtractorRepository()
+    private val repository: ShoppingRepository
 ) : ViewModel() {
 
     private val _dayFilter = MutableStateFlow<String?>(null)
-    private val _extractUiState = MutableStateFlow<RecipeExtractUiState>(RecipeExtractUiState.Idle)
-    private val _selectedVideoInfo = MutableStateFlow<VideoMediaInfo?>(null)
-    val selectedVideoInfo: StateFlow<VideoMediaInfo?> = _selectedVideoInfo.asStateFlow()
 
     val targetLists: StateFlow<List<ShoppingListWithItems>> = repository.allLists
         .stateIn(
@@ -72,9 +48,8 @@ class RecipesViewModel(
     val uiState: StateFlow<RecipesScreenUiState> = combine(
         repository.allRecipes,
         _dayFilter,
-        _extractUiState,
         repository.allLists
-    ) { recipes, filter, extractState, lists ->
+    ) { recipes, filter, lists ->
         val filtered = when {
             filter == null -> recipes
             filter.isEmpty() -> recipes.filter { it.mealPlanDay.isBlank() }
@@ -83,7 +58,6 @@ class RecipesViewModel(
         RecipesScreenUiState(
             recipes = filtered,
             dayFilter = filter,
-            extractUiState = extractState,
             targetLists = lists
         )
     }.stateIn(
@@ -96,85 +70,6 @@ class RecipesViewModel(
 
     fun setDayFilter(day: String?) {
         _dayFilter.value = day
-    }
-
-    fun inspectPickedVideo(context: Context, uri: Uri?) {
-        if (uri == null) {
-            _selectedVideoInfo.value = null
-            return
-        }
-        viewModelScope.launch {
-            _selectedVideoInfo.value = runCatching {
-                extractorRepository.inspectVideoUri(context, uri)
-            }.getOrNull()
-        }
-    }
-
-    fun clearExtractFeedback() {
-        if (_extractUiState.value !is RecipeExtractUiState.Loading &&
-            _extractUiState.value !is RecipeExtractUiState.Streaming
-        ) {
-            _extractUiState.value = RecipeExtractUiState.Idle
-        }
-    }
-
-    fun extractRecipe(
-        context: Context,
-        videoUri: Uri?,
-        socialUrl: String,
-        pastedCaption: String,
-        mealPlanDay: String,
-        onSavedAndOpen: (Long) -> Unit = {}
-    ) {
-        if (_extractUiState.value is RecipeExtractUiState.Loading ||
-            _extractUiState.value is RecipeExtractUiState.Streaming
-        ) {
-            return
-        }
-        viewModelScope.launch {
-            _extractUiState.value = RecipeExtractUiState.Loading("Starting AI recipe extraction…")
-            try {
-                val result = extractorRepository.extractRecipe(
-                    context = context,
-                    videoUri = videoUri,
-                    socialUrl = socialUrl,
-                    pastedCaption = pastedCaption,
-                    mealPlanDay = mealPlanDay,
-                    onProgress = { progress ->
-                        _extractUiState.value = when (progress) {
-                            is RecipeExtractProgress.ReadingVideo -> RecipeExtractUiState.Loading(progress.label)
-                            is RecipeExtractProgress.FetchingLink -> RecipeExtractUiState.Loading(progress.label)
-                            is RecipeExtractProgress.Generating -> RecipeExtractUiState.Streaming(progress.charsReceived)
-                        }
-                    }
-                )
-                result.fold(
-                    onSuccess = { draft ->
-                        val savedId = repository.saveExtractedRecipe(draft)
-                        _selectedVideoInfo.value = null
-                        _extractUiState.value = RecipeExtractUiState.Success(savedId, draft.title)
-                        onSavedAndOpen(savedId)
-                    },
-                    onFailure = { error ->
-                        val message = error.message ?: "Could not extract recipe."
-                        Log.e(TAG, "Recipe extraction error: $message", error)
-                        _extractUiState.value = RecipeExtractUiState.Error(message)
-                    }
-                )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Recipe extraction timed out", e)
-                _extractUiState.value = RecipeExtractUiState.Error(
-                    "Recipe extraction timed out. Please try again with a shorter clip or caption."
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Unexpected recipe extraction failure", e)
-                _extractUiState.value = RecipeExtractUiState.Error(
-                    e.localizedMessage ?: "Failed to extract recipe."
-                )
-            }
-        }
     }
 
     fun adjustDesiredServings(recipe: SavedRecipe, delta: Int) {

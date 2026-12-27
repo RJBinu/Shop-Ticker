@@ -20,12 +20,6 @@
     <string name="tab_lists">Shopping</string>
     <string name="tab_audit">Audit</string>
     <string name="tab_notes">Notes</string>
-    <string name="tab_recipes">Recipes</string>
-    <string name="recipes_title">Recipe Planner</string>
-    <string name="recipe_extract_cta">Extract Recipe</string>
-    <string name="recipe_pick_video_cta">Pick Video</string>
-    <string name="recipe_video_url_label">Social video link (TikTok, Reels, Shorts, Web)</string>
-    <string name="recipe_caption_label">Optional video caption or notes</string>
     <string name="more_options_cd">More options</string>
     <string name="delete_item_cd">Remove item</string>
     <string name="empty_illustration_cd">Shopping tote bag and checklist illustration</string>

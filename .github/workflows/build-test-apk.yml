@@ -1,0 +1,133 @@
+name: Build Test APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "Optional notes for this test build"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-36.1 build-tools;36.0.0"
+          accept-android-sdk-licenses: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Restore fixed debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > ~/.android/debug.keystore
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f "debug.keystore.base64" ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > ~/.android/debug.keystore
+            echo "Restored debug.keystore from committed debug.keystore.base64."
+          else
+            echo "::error::Neither DEBUG_KEYSTORE_BASE64 secret nor debug.keystore.base64 file is available."
+            exit 1
+          fi
+          if [ ! -s ~/.android/debug.keystore ]; then
+            echo "::error::Decoded debug.keystore is empty."
+            exit 1
+          fi
+          cp ~/.android/debug.keystore debug.keystore
+          ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | awk '{print $2}')
+          echo "Test APK signing SHA-1: $ACTUAL_SHA1"
+
+      - name: Check Firebase config for test package ID
+        id: firebase_check
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -f "app/google-services.json" ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            trimmed="${GOOGLE_SERVICES_JSON_BASE64#"${GOOGLE_SERVICES_JSON_BASE64%%[![:space:]]*}"}"
+            case "$trimmed" in
+              "{"*)
+                printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" > app/google-services.json
+                echo "Restored app/google-services.json from raw JSON secret."
+                ;;
+              *)
+                printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > app/google-services.json
+                echo "Restored app/google-services.json from base64 secret."
+                ;;
+            esac
+          fi
+
+          if [ -f "app/google-services.json" ] && grep -q '"com.rj.shopticker.test"' app/google-services.json; then
+            echo "Firebase config includes com.rj.shopticker.test — Cloud Sync enabled in test build."
+            echo "mode=cloud" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::app/google-services.json does not include com.rj.shopticker.test. Test APK will build in local-only mode. To enable Cloud Sync in test builds, register com.rj.shopticker.test with the same debug SHA-1 in Firebase and update google-services.json."
+            echo "mode=local" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Side-by-Side Test APK
+        run: ./gradlew assembleDebug -PtestBuild=true -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}-test --no-daemon --stacktrace
+
+      - name: Rename Test APK
+        run: |
+          cp "app/build/outputs/apk/debug/app-debug.apk" "app/build/outputs/apk/debug/shopticker-test 1.0.${{ github.run_number }}.apk"
+
+      - name: Prepare pre-release notes
+        env:
+          INPUT_NOTES: ${{ inputs.notes }}
+          FIREBASE_MODE: ${{ steps.firebase_check.outputs.mode }}
+        run: |
+          {
+            echo "Side-by-side test build (**Shop Ticker Test**, package \`com.rj.shopticker.test\`, amber icon)."
+            echo ""
+            if [ "$FIREBASE_MODE" = "cloud" ]; then
+              echo "- **Cloud Sync**: Enabled (\`com.rj.shopticker.test\` found in Firebase config)."
+            else
+              echo "- **Cloud Sync**: Local-only mode (\`com.rj.shopticker.test\` is not yet registered in Firebase)."
+            fi
+            if [ -n "$INPUT_NOTES" ]; then
+              echo ""
+              echo "**Test notes:** $INPUT_NOTES"
+            fi
+          } > release-notes.md
+
+      - name: Upload Test APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shopticker-test-apk
+          path: app/build/outputs/apk/debug/shopticker-test 1.0.${{ github.run_number }}.apk
+
+      - name: Publish GitHub Pre-release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: test-1.0.${{ github.run_number }}
+          name: Test 1.0.${{ github.run_number }}
+          body_path: release-notes.md
+          prerelease: true
+          make_latest: "false"
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            app/build/outputs/apk/debug/shopticker-test 1.0.${{ github.run_number }}.apk
