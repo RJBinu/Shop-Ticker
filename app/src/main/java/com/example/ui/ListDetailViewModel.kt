@@ -70,12 +70,13 @@ class ListDetailViewModel(
             ListDetailUiState(isLoading = false, settings = currentSettings)
         } else {
             val customCategories = currentSettings.customCategories
+            val categoryOrder = currentSettings.categoryOrder
             val sorted = when (currentSettings.itemSortOrder) {
                 ItemSortOrder.ORIGINAL -> relation.items.sortedWith(compareBy({ it.sortOrder }, { it.id }))
                 ItemSortOrder.NAME_ASC -> relation.items.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
                 ItemSortOrder.CATEGORY -> relation.items.sortedWith(
                     compareBy(
-                        { ShoppingCategory.sortOrderIndex(it.category, customCategories) },
+                        { ShoppingCategory.sortOrderIndex(it.category, customCategories, categoryOrder) },
                         { it.sortOrder },
                         { it.id }
                     )
@@ -84,7 +85,7 @@ class ListDetailViewModel(
             val presentCategories = sorted
                 .map { ShoppingCategory.resolve(it.category, customCategories) }
                 .distinctBy { it.code }
-                .sortedBy { ShoppingCategory.sortOrderIndex(it.code, customCategories) }
+                .sortedBy { ShoppingCategory.sortOrderIndex(it.code, customCategories, categoryOrder) }
 
             val effectiveFilter = if (filterCode != null) {
                 presentCategories.firstOrNull { it.code.equals(filterCode, ignoreCase = true) }
@@ -239,6 +240,18 @@ class ListDetailViewModel(
             if (created != null) {
                 onCreated(created.code)
             }
+        }
+    }
+
+    fun updateCategoryOrder(order: List<String>) {
+        viewModelScope.launch {
+            settingsRepository.setCategoryOrder(order)
+        }
+    }
+
+    fun resetCategoryOrder() {
+        viewModelScope.launch {
+            settingsRepository.resetCategoryOrder()
         }
     }
 

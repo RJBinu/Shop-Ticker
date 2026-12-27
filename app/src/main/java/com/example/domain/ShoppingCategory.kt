@@ -222,10 +222,15 @@ enum class ShoppingCategory(
             )
         }
 
-        fun allCategories(customCategories: List<CustomCategory> = emptyList()): List<CategoryInfo> {
+        fun allCategories(
+            customCategories: List<CustomCategory> = emptyList(),
+            categoryOrder: List<String> = emptyList()
+        ): List<CategoryInfo> {
             val builtIns = entries.filter { it != OTHER }.map { it.toInfo() }
             val customs = customCategories.map { customInfo(it) }
-            return builtIns + customs + OTHER.toInfo()
+            val combined = builtIns + customs + OTHER.toInfo()
+            if (categoryOrder.isEmpty()) return combined
+            return combined.sortedBy { sortOrderIndex(it.code, customCategories, categoryOrder) }
         }
 
         fun resolve(code: String?, customCategories: List<CustomCategory> = emptyList()): CategoryInfo {
@@ -240,15 +245,24 @@ enum class ShoppingCategory(
             return OTHER.toInfo()
         }
 
-        fun sortOrderIndex(code: String?, customCategories: List<CustomCategory>): Int {
+        fun sortOrderIndex(
+            code: String?,
+            customCategories: List<CustomCategory>,
+            categoryOrder: List<String> = emptyList()
+        ): Int {
             if (code.isNullOrBlank()) return Int.MAX_VALUE
             val trimmed = code.trim()
+            if (categoryOrder.isNotEmpty()) {
+                val customOrderIdx = categoryOrder.indexOfFirst { it.equals(trimmed, ignoreCase = true) }
+                if (customOrderIdx >= 0) return customOrderIdx
+            }
+            val defaultOffset = if (categoryOrder.isEmpty()) 0 else 10_000
             val builtIn = entries.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }
             if (builtIn != null) {
-                return if (builtIn == OTHER) 10_000 else builtIn.ordinal
+                return if (builtIn == OTHER) defaultOffset + 10_000 else defaultOffset + builtIn.ordinal
             }
             val customIdx = customCategories.indexOfFirst { it.code.equals(trimmed, ignoreCase = true) }
-            return if (customIdx >= 0) 1_000 + customIdx else 10_000
+            return if (customIdx >= 0) defaultOffset + 1_000 + customIdx else defaultOffset + 10_000
         }
 
         fun sanitizeCode(code: String?, customCategories: List<CustomCategory>): String {

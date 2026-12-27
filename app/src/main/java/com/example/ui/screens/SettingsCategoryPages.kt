@@ -364,7 +364,8 @@ internal fun ParserSettingsPageContent(
 internal fun ShoppingSettingsPageContent(
     settings: AppSettings,
     viewModel: SettingsViewModel,
-    onOpenCustomCategories: () -> Unit
+    onOpenCustomCategories: () -> Unit,
+    onOpenAisleOrder: () -> Unit = {}
 ) {
     SettingsPageCard(modifier = Modifier.testTag("settings_page_shopping")) {
         SettingsSwitchRow(
@@ -461,6 +462,18 @@ internal fun ShoppingSettingsPageContent(
             icon = AppIcons.Category,
             onClick = onOpenCustomCategories,
             testTag = "setting_custom_categories"
+        )
+        SettingsDivider()
+        SettingsActionRow(
+            title = "Store Aisle Order",
+            subtitle = if (settings.categoryOrder.isEmpty()) {
+                "Customize category order to match your store"
+            } else {
+                "Custom aisle sequence active"
+            },
+            icon = AppIcons.Sort,
+            onClick = onOpenAisleOrder,
+            testTag = "setting_aisle_order"
         )
     }
 }
@@ -675,6 +688,7 @@ internal fun UpdatesSettingsPageContent(
 ) {
     val isChecking = updateState is UpdateCheckState.Checking
     val isDownloading = downloadState is UpdateDownloadState.Downloading
+    val isTestChannel = AppUpdateManager.isTestBuild()
 
     SettingsPageCard(modifier = Modifier.testTag("settings_page_updates")) {
         Column(
@@ -698,23 +712,51 @@ internal fun UpdatesSettingsPageContent(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = if (isTestChannel) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
                         modifier = Modifier.size(42.dp)
                     ) {
                         Icon(
                             imageVector = AppIcons.SystemUpdate,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = if (isTestChannel) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            },
                             modifier = Modifier.padding(9.dp)
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Shop Ticker",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (isTestChannel) "Shop Ticker Test" else "Shop Ticker",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isTestChannel) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    modifier = Modifier.testTag("test_channel_badge")
+                                ) {
+                                    Text(
+                                        text = "Pre-release",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.bodySmall,
@@ -751,7 +793,11 @@ internal fun UpdatesSettingsPageContent(
             when (updateState) {
                 UpdateCheckState.Idle -> {
                     Text(
-                        text = "Check for a newer version of Shop Ticker.",
+                        text = if (isTestChannel) {
+                            "Checks GitHub pre-releases for newer test builds."
+                        } else {
+                            "Check for a newer version of Shop Ticker."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -767,7 +813,11 @@ internal fun UpdatesSettingsPageContent(
                                 .testTag("update_check_progress")
                         )
                         Text(
-                            text = "Checking for updates...",
+                            text = if (isTestChannel) {
+                                "Checking GitHub pre-releases..."
+                            } else {
+                                "Checking for updates..."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -796,12 +846,32 @@ internal fun UpdatesSettingsPageContent(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Update ${release.tagName}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Text(
+                                        text = "Update ${release.tagName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    if (release.isPreRelease) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.tertiaryContainer
+                                        ) {
+                                            Text(
+                                                text = "Pre-release",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 release.apkSizeBytes?.let { bytes ->
                                     Text(
                                         text = AppUpdateManager.formatByteSize(bytes),
@@ -997,7 +1067,11 @@ internal fun UpdatesSettingsPageContent(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "You are on the latest version already",
+                                text = if (isTestChannel) {
+                                    "You are on the latest test build already"
+                                } else {
+                                    "You are on the latest version already"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )

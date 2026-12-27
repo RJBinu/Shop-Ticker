@@ -30,6 +30,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -149,6 +151,7 @@ import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.ListDetailUiState
+import com.example.ui.components.AisleOrderDialog
 import com.example.ui.components.BulkCategoryPickerDialog
 import com.example.ui.components.CategoryTag
 import com.example.ui.components.ItemQuantityDialog
@@ -205,7 +208,9 @@ fun ListDetailScreen(
     onBulkMoveItemsToList: (Set<Long>, Long) -> Unit = { _, _ -> },
     onBulkMoveItemsToNewList: (Set<Long>) -> Unit = {},
     onBuildCopyText: () -> String,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onUpdateCategoryOrder: (List<String>) -> Unit = {},
+    onResetCategoryOrder: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -230,6 +235,7 @@ fun ListDetailScreen(
     var showTemplatesSheet by remember { mutableStateOf(false) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var showMergeDialog by remember { mutableStateOf(false) }
+    var showAisleOrderDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedItemIds by remember { mutableStateOf(setOf<Long>()) }
@@ -345,6 +351,16 @@ fun ListDetailScreen(
             existingUncheckedNames = existingUncheckedNames,
             limit = 8
         )
+    }
+    val smartRebuyPicks = remember(itemSuggestions, existingUncheckedNames) {
+        ItemSuggestionEngine.smartRebuyPicks(
+            allSuggestions = itemSuggestions,
+            existingUncheckedNames = existingUncheckedNames,
+            limit = 8
+        )
+    }
+    val orderedCategories = remember(s.customCategories, s.categoryOrder) {
+        ShoppingCategory.allCategories(s.customCategories, s.categoryOrder)
     }
 
     fun resetQuickAddFields() {
@@ -683,6 +699,17 @@ fun ListDetailScreen(
                                 )
                                 HorizontalDivider()
                                 DropdownMenuItem(
+                                    text = { Text("Store aisle order") },
+                                    leadingIcon = {
+                                        Icon(AppIcons.Sort, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showAisleOrderDialog = true
+                                    },
+                                    modifier = Modifier.testTag("detail_aisle_order")
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Keep screen awake") },
                                     leadingIcon = {
                                         Icon(
@@ -811,6 +838,7 @@ fun ListDetailScreen(
                     note = quickNote,
                     onNoteChange = { quickNote = it.take(160) },
                     suggestions = matchingSuggestions,
+                    smartRebuyPicks = smartRebuyPicks,
                     customCategories = s.customCategories,
                     onApplySuggestion = ::applyQuickSuggestion,
                     onPopulateSuggestion = ::populateQuickSuggestion,
@@ -818,7 +846,7 @@ fun ListDetailScreen(
                     onSelectUnit = { unit ->
                         selectedUnitOverride = if (selectedUnitOverride == unit) null else unit
                     },
-                    allCategories = ShoppingCategory.allCategories(s.customCategories),
+                    allCategories = orderedCategories,
                     selectedCategoryCode = selectedCategoryCodeOverride,
                     onSelectCategory = { code ->
                         selectedCategoryCodeOverride =
@@ -1022,6 +1050,61 @@ fun ListDetailScreen(
                                 }
                             }
                         }
+                        if (smartRebuyPicks.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(22.dp))
+                            Text(
+                                text = "Smart Re-buy Picks",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.widthIn(max = 420.dp)
+                            ) {
+                                smartRebuyPicks.take(6).forEach { pick ->
+                                    val category = remember(pick.category, s.customCategories) {
+                                        ShoppingCategory.resolve(pick.category, s.customCategories)
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        border = if (isDark) {
+                                            null
+                                        } else {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { applyQuickSuggestion(pick) }
+                                            .testTag("empty_rebuy_chip_${pick.name}")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(category.dotColor)
+                                            )
+                                            Text(
+                                                text = "${pick.name} · ${formatQuantityWithUnit(pick.quantity, pick.unit)}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
                     val rowSpacing = when (s.cardDensity) {
@@ -1032,14 +1115,19 @@ fun ListDetailScreen(
                     val groupedByCategory = remember(
                         uiState.uncheckedItems,
                         uiState.groupByCategory,
-                        s.customCategories
+                        s.customCategories,
+                        s.categoryOrder
                     ) {
                         if (uiState.groupByCategory && uiState.uncheckedItems.isNotEmpty()) {
                             uiState.uncheckedItems
                                 .groupBy { ShoppingCategory.resolve(it.category, s.customCategories) }
                                 .toSortedMap(
                                     compareBy<CategoryInfo> {
-                                        ShoppingCategory.sortOrderIndex(it.code, s.customCategories)
+                                        ShoppingCategory.sortOrderIndex(
+                                            it.code,
+                                            s.customCategories,
+                                            s.categoryOrder
+                                        )
                                     }.thenBy { it.label.lowercase() }
                                 )
                         } else {
@@ -1296,6 +1384,7 @@ fun ListDetailScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                         .animateItem(
                                             fadeInSpec = ChecklistFadeInSpec,
                                             placementSpec = ChecklistPlacementSpec,
@@ -1473,7 +1562,7 @@ fun ListDetailScreen(
         val selectedCount = selectedItemIds.size
         BulkCategoryPickerDialog(
             selectedCount = selectedCount,
-            categories = ShoppingCategory.allCategories(s.customCategories),
+            categories = orderedCategories,
             onSelectCategory = { category ->
                 val ids = selectedItemIds
                 showBulkCategoryDialog = false
@@ -1615,6 +1704,26 @@ fun ListDetailScreen(
             } else {
                 null
             }
+        )
+    }
+
+    if (showAisleOrderDialog) {
+        AisleOrderDialog(
+            customCategories = s.customCategories,
+            currentOrder = s.categoryOrder,
+            onSaveOrder = { order ->
+                onUpdateCategoryOrder(order)
+                scope.launch {
+                    snackbarHostState.showSnackbar("Saved custom aisle order")
+                }
+            },
+            onResetOrder = {
+                onResetCategoryOrder()
+                scope.launch {
+                    snackbarHostState.showSnackbar("Aisle order reset to default")
+                }
+            },
+            onDismiss = { showAisleOrderDialog = false }
         )
     }
 }
@@ -2373,6 +2482,7 @@ private fun QuickAddItemBar(
     note: String,
     onNoteChange: (String) -> Unit,
     suggestions: List<ItemSuggestion>,
+    smartRebuyPicks: List<ItemSuggestion>,
     customCategories: List<com.example.domain.CustomCategory>,
     onApplySuggestion: (ItemSuggestion) -> Unit,
     onPopulateSuggestion: (ItemSuggestion) -> Unit,
@@ -2395,6 +2505,10 @@ private fun QuickAddItemBar(
         focusRequester.requestFocus()
         keyboardController?.show()
     }
+
+    val showTypingSuggestions = suggestions.isNotEmpty()
+    val showRebuyStrip = !showTypingSuggestions && input.isBlank() && smartRebuyPicks.isNotEmpty()
+    val displayedPicks = if (showTypingSuggestions) suggestions else smartRebuyPicks
 
     Surface(
         tonalElevation = if (isDark && !isLiquidGlass) 3.dp else 0.dp,
@@ -2422,10 +2536,14 @@ private fun QuickAddItemBar(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AnimatedVisibility(visible = suggestions.isNotEmpty()) {
+            AnimatedVisibility(visible = showTypingSuggestions || showRebuyStrip) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Tap to add · Hold to edit",
+                        text = if (showRebuyStrip) {
+                            "Smart Re-buy Picks · Tap to add · Hold to edit"
+                        } else {
+                            "Tap to add · Hold to edit"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 2.dp)
@@ -2437,7 +2555,7 @@ private fun QuickAddItemBar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        suggestions.forEach { suggestion ->
+                        displayedPicks.forEach { suggestion ->
                             val category = remember(suggestion.category, customCategories) {
                                 ShoppingCategory.resolve(suggestion.category, customCategories)
                             }
@@ -2457,7 +2575,13 @@ private fun QuickAddItemBar(
                                         onLongClick = { onPopulateSuggestion(suggestion) },
                                         onLongClickLabel = "Edit ${suggestion.name} before adding"
                                     )
-                                    .testTag("quick_add_suggestion_${suggestion.name}")
+                                    .testTag(
+                                        if (showRebuyStrip) {
+                                            "smart_rebuy_chip_${suggestion.name}"
+                                        } else {
+                                            "quick_add_suggestion_${suggestion.name}"
+                                        }
+                                    )
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

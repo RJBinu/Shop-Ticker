@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,7 +42,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -73,7 +69,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -88,12 +83,10 @@ import com.example.R
 import com.example.data.AuditRecordEntity
 import com.example.data.ShoppingListWithItems
 import com.example.data.ThemeMode
-import com.example.domain.AuditBucket
 import com.example.domain.AuditComputationResult
 import com.example.domain.AuditPeriod
 import com.example.domain.AuditSortField
 import com.example.domain.AuditViewMode
-import com.example.domain.CategoryAuditStat
 import com.example.domain.CustomCategory
 import com.example.domain.DayNameFormatter
 import com.example.domain.GroupedAuditItem
@@ -101,7 +94,9 @@ import com.example.domain.ShoppingCategory
 import com.example.domain.SortDirection
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
+import com.example.ui.components.CategoryDonutBreakdownCard
 import com.example.ui.components.CategoryTag
+import com.example.ui.components.InteractiveTimelineChart
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.TargetListPickerDialog
 import com.example.ui.theme.LiquidGlassBackdrop
@@ -400,6 +395,7 @@ fun AuditTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .testTag("audit_lazy_column")
             ) {
                 // 1. Timeframe switcher: Week | Month | Year | All
                 item(key = "period_selector") {
@@ -500,24 +496,28 @@ fun AuditTabContent(
                     }
                 }
 
-                // 3. Analytics Overview Card + Bar Chart
+                // 3. Analytics Overview Card + Interactive Timeline Chart
                 if (!isSearching) {
                     item(key = "summary_card") {
                         AuditOverviewCard(
                             analytics = analytics,
                             period = controls.period,
+                            periodOffset = controls.periodOffset,
+                            hapticsEnabled = settings.hapticFeedback,
                             isDark = isDark
                         )
                     }
                 }
 
-                // 4. Category Breakdown (clickable to filter)
+                // 4. Interactive Aisle Donut + Ranked Legend (tap slice or row to filter)
                 if (!isSearching && analytics.categoryBreakdown.isNotEmpty()) {
                     item(key = "category_breakdown") {
-                        CategoryBreakdownCard(
+                        CategoryDonutBreakdownCard(
                             stats = analytics.categoryBreakdown,
+                            totalCount = analytics.totalEntries,
                             selectedCategoryCode = controls.categoryCodeFilter,
                             onSelectCategory = onSelectCategoryFilter,
+                            hapticsEnabled = settings.hapticFeedback,
                             isDark = isDark
                         )
                     }
@@ -787,6 +787,92 @@ fun AuditTabContent(
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // Inline active filter summary chips (visible even when filter drawer is closed)
+                        if (controls.hasActiveDropdownFilters) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .testTag("audit_active_filters_strip"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                controls.categoryCodeFilter?.let { catCode ->
+                                    val catInfo = remember(catCode, settings.customCategories) {
+                                        ShoppingCategory.resolve(catCode, settings.customCategories)
+                                    }
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { onSelectCategoryFilter(catCode) },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(catInfo.dotColor)
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove aisle filter",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = { Text("Aisle: ${catInfo.label}") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = catInfo.containerColor(isDark),
+                                            selectedLabelColor = catInfo.contentColor(isDark),
+                                            selectedTrailingIconColor = catInfo.contentColor(isDark)
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("audit_active_filter_category")
+                                    )
+                                }
+                                controls.unitFilter?.let { activeUnit ->
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { onSelectUnitFilter(null) },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove unit filter",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = { Text("Unit: $activeUnit") },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("audit_active_filter_unit")
+                                    )
+                                }
+                                controls.listTitleFilter?.let { activeList ->
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { onSelectListFilter(null) },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove list filter",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "List: $activeList",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("audit_active_filter_list")
+                                    )
                                 }
                             }
                         }
@@ -1069,9 +1155,15 @@ fun AuditTabContent(
 private fun AuditOverviewCard(
     analytics: AuditComputationResult,
     period: AuditPeriod,
+    periodOffset: Int,
+    hapticsEnabled: Boolean,
     isDark: Boolean
 ) {
     val isLiquidGlass = LocalLiquidGlassEnabled.current
+    var selectedBucketIndex by remember(period, periodOffset, analytics.timelineBuckets) {
+        mutableStateOf<Int?>(null)
+    }
+
     val gradientColors = if (isLiquidGlass) {
         listOf(
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.56f),
@@ -1083,6 +1175,10 @@ private fun AuditOverviewCard(
             if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest
         )
     }
+
+    val topCategoryStat = analytics.categoryBreakdown.firstOrNull()
+    val comparison = analytics.periodComparison
+
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = Color.Transparent,
@@ -1095,13 +1191,14 @@ private fun AuditOverviewCard(
         } else {
             BorderStroke(
                 1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.2f else 0.38f)
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.38f)
             )
         },
         shadowElevation = if (isDark || isLiquidGlass) 0.dp else 1.5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .liquidGlassSheen(isLiquidGlass, isDark, 22.dp)
+            .testTag("audit_overview_card")
     ) {
         Column(
             modifier = Modifier
@@ -1112,23 +1209,95 @@ private fun AuditOverviewCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AuditStatTile(
                     label = "Shopped",
                     value = "${analytics.totalEntries}",
+                    icon = AppIcons.Checklist,
+                    delta = comparison?.entriesDelta,
+                    deltaPercent = comparison?.entriesDeltaPercent,
+                    deltaContext = comparison?.previousLabel,
                     modifier = Modifier.weight(1f)
                 )
                 AuditStatTile(
-                    label = "Unique Items",
+                    label = "Unique",
                     value = "${analytics.uniqueItemCount}",
+                    icon = AppIcons.Category,
+                    delta = comparison?.uniqueItemsDelta,
+                    deltaPercent = null,
+                    deltaContext = comparison?.previousLabel,
                     modifier = Modifier.weight(1f)
                 )
-                AuditStatTile(
-                    label = "Top Category",
-                    value = analytics.categoryBreakdown.firstOrNull()?.category?.label ?: "—",
+                AuditTopAisleTile(
+                    label = "Top Aisle",
+                    value = topCategoryStat?.category?.label ?: "—",
+                    sharePercent = topCategoryStat?.let { (it.share * 100f).toInt() },
+                    dotColor = topCategoryStat?.category?.dotColor,
+                    accentBg = topCategoryStat?.category?.containerColor(isDark),
+                    accentFg = topCategoryStat?.category?.contentColor(isDark),
+                    isDark = isDark,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            analytics.topStaple?.let { staple ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isLiquidGlass) {
+                        LiquidGlassStyle.innerCardColor(isDark)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (isDark) 0.52f else 0.85f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        staple.category.dotColor.copy(alpha = if (isDark) 0.30f else 0.42f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("audit_top_staple_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Bookmarks,
+                            contentDescription = null,
+                            tint = staple.category.dotColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Top staple",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = staple.itemName,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = staple.category.containerColor(isDark)
+                        ) {
+                            Text(
+                                text = "${staple.purchaseCount}× · ${formatQuantityWithUnit(staple.totalQuantity, staple.unit)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = staple.category.contentColor(isDark),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             if (analytics.unitTotals.isNotEmpty()) {
@@ -1145,7 +1314,11 @@ private fun AuditOverviewCard(
                         analytics.unitTotals.take(8).forEach { unitStat ->
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.45f)
+                                )
                             ) {
                                 Text(
                                     text = formatQuantityWithUnit(
@@ -1171,12 +1344,32 @@ private fun AuditOverviewCard(
                         AuditPeriod.YEAR -> "Monthly breakdown"
                         AuditPeriod.ALL -> "Recent months"
                     }
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = caption,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (analytics.timelineBuckets.any { it.count > 0 }) {
+                            Text(
+                                text = "Tap bar to inspect",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    InteractiveTimelineChart(
+                        buckets = analytics.timelineBuckets,
+                        selectedBucketIndex = selectedBucketIndex,
+                        onSelectBucket = { selectedBucketIndex = it },
+                        hapticsEnabled = hapticsEnabled,
+                        isDark = isDark
                     )
-                    TimelineBarChart(buckets = analytics.timelineBuckets)
                 }
             }
         }
@@ -1187,6 +1380,10 @@ private fun AuditOverviewCard(
 private fun AuditStatTile(
     label: String,
     value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    delta: Int?,
+    deltaPercent: Int?,
+    deltaContext: String?,
     modifier: Modifier = Modifier
 ) {
     val isLiquidGlass = LocalLiquidGlassEnabled.current
@@ -1196,7 +1393,7 @@ private fun AuditStatTile(
         color = if (isLiquidGlass) {
             LiquidGlassStyle.surfaceColor(isDark, elevated = true)
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f)
+            MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
         },
         border = if (isLiquidGlass) {
             LiquidGlassStyle.borderStroke(isDark)
@@ -1206,83 +1403,109 @@ private fun AuditStatTile(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (delta != null) {
+                DeltaTrendBadge(
+                    delta = delta,
+                    deltaPercent = deltaPercent,
+                    contextHint = deltaContext
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TimelineBarChart(buckets: List<AuditBucket>) {
-    val maxCount = (buckets.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(92.dp)
-            .padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.Bottom
+private fun AuditTopAisleTile(
+    label: String,
+    value: String,
+    sharePercent: Int?,
+    dotColor: Color?,
+    accentBg: Color?,
+    accentFg: Color?,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+    val surfaceBg = when {
+        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
+        accentBg != null -> androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.surfaceContainerLowest,
+            accentBg,
+            if (isDark) 0.42f else 0.35f
+        )
+        else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = surfaceBg,
+        border = when {
+            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark, accent = dotColor)
+            dotColor != null -> BorderStroke(1.dp, dotColor.copy(alpha = if (isDark) 0.35f else 0.45f))
+            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        },
+        modifier = modifier
     ) {
-        buckets.forEach { bucket ->
-            val targetFraction = (bucket.count.toFloat() / maxCount.toFloat())
-                .let { if (bucket.count > 0) it.coerceAtLeast(0.12f) else 0.04f }
-            val animatedFraction by animateFloatAsState(
-                targetValue = targetFraction,
-                animationSpec = tween(200),
-                label = "bar_${bucket.label}"
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Bottom
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                if (bucket.count > 0) {
-                    Text(
-                        text = "${bucket.count}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.55f)
-                            .fillMaxHeight(animatedFraction)
-                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                            .background(
-                                if (bucket.count > 0) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                }
-                            )
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor ?: MaterialTheme.colorScheme.outline)
+                )
                 Text(
-                    text = bucket.label,
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = accentFg ?: MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (sharePercent != null) {
+                Text(
+                    text = "$sharePercent% share",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -1293,93 +1516,47 @@ private fun TimelineBarChart(buckets: List<AuditBucket>) {
 }
 
 @Composable
-private fun CategoryBreakdownCard(
-    stats: List<CategoryAuditStat>,
-    selectedCategoryCode: String?,
-    onSelectCategory: (String?) -> Unit,
-    isDark: Boolean
+private fun DeltaTrendBadge(
+    delta: Int,
+    deltaPercent: Int?,
+    contextHint: String?
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = when {
-            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-            isDark -> null
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        },
-        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlassSheen(isLiquidGlass, isDark, 18.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "By category (tap to filter)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            stats.take(5).forEach { stat ->
-                val isSelected = selectedCategoryCode != null &&
-                    stat.category.code.equals(selectedCategoryCode, ignoreCase = true)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelectCategory(stat.category.code) }
-                        .background(
-                            if (isSelected) {
-                                stat.category.containerColor(isDark).copy(alpha = if (isDark) 0.55f else 0.85f)
-                            } else if (isLiquidGlass) {
-                                Color.Transparent
-                            } else if (isDark) {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLowest
-                            }
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(stat.category.dotColor)
-                    )
-                    Text(
-                        text = stat.category.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.width(88.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    LinearProgressIndicator(
-                        progress = { stat.share },
-                        strokeCap = StrokeCap.Round,
-                        color = stat.category.dotColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(7.dp)
-                    )
-                    Text(
-                        text = "${stat.count}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    val isUp = delta > 0
+    val isDown = delta < 0
+    val fgColor = when {
+        isUp -> MaterialTheme.colorScheme.primary
+        isDown -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val deltaPrefix = if (isUp) "+" else ""
+    val text = buildString {
+        append("$deltaPrefix$delta")
+        if (deltaPercent != null && delta != 0) {
+            append(" (${if (deltaPercent > 0) "+" else ""}$deltaPercent%)")
+        } else if (!contextHint.isNullOrBlank()) {
+            append(" vs prev")
         }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        if (isUp || isDown) {
+            Icon(
+                imageVector = if (isUp) AppIcons.TrendingUp else AppIcons.TrendingDown,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = fgColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1418,7 +1595,7 @@ private fun AuditEntryRow(
                 baseSurface = baseRowSurface,
                 tone = tone,
                 isDark = isDark,
-                ratio = 0.35f
+                ratio = 0.30f
             )
         }
     }
@@ -1434,11 +1611,11 @@ private fun AuditEntryRow(
         shape = RoundedCornerShape(16.dp),
         color = cardColor,
         border = if (isLiquidGlass) {
-            LiquidGlassStyle.borderStroke(isDark = isDark, accent = tone.accent)
+            LiquidGlassStyle.borderStroke(isDark = isDark, accent = category.dotColor)
         } else {
             BorderStroke(
                 1.dp,
-                tone.accent.copy(alpha = if (isDark) 0.2f else 0.42f)
+                category.dotColor.copy(alpha = if (isDark) 0.22f else 0.38f)
             )
         },
         shadowElevation = 0.dp,
@@ -1450,9 +1627,18 @@ private fun AuditEntryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(category.dotColor)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1549,7 +1735,7 @@ private fun GroupedAuditRow(
             androidx.compose.ui.graphics.lerp(
                 lowestSurface,
                 grouped.category.containerColor(false),
-                0.45f
+                0.42f
             )
         }
     }
@@ -1581,9 +1767,18 @@ private fun GroupedAuditRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(start = 10.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(grouped.category.dotColor)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)

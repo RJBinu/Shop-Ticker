@@ -140,6 +140,16 @@ class SettingsViewModel(
         _statusMessage.value = "Deleted custom category"
     }
 
+    fun setCategoryOrder(order: List<String>) = launch {
+        settingsRepository.setCategoryOrder(order)
+        _statusMessage.value = "Saved custom aisle order"
+    }
+
+    fun resetCategoryOrder() = launch {
+        settingsRepository.resetCategoryOrder()
+        _statusMessage.value = "Aisle order reset to default"
+    }
+
     fun setAutoBackupEnabled(enabled: Boolean) = launch {
         settingsRepository.setAutoBackupEnabled(enabled)
         if (enabled) {
@@ -192,7 +202,10 @@ class SettingsViewModel(
 
         val slug = AppUpdateManager.DEFAULT_REPO_SLUG
         _updateState.value = UpdateCheckState.Checking
-        AppUpdateManager.fetchLatestRelease(slug)
+        AppUpdateManager.fetchLatestRelease(
+            repoSlug = slug,
+            includePreReleases = AppUpdateManager.isTestBuild()
+        )
             .onSuccess { release ->
                 val currentVersion = BuildConfig.VERSION_NAME
                 if (AppUpdateManager.isNewerVersion(release.tagName, currentVersion)) {

@@ -61,6 +61,7 @@ class SettingsRepository(private val context: Context) {
         val SWIPE_TO_DELETE_ENABLED = booleanPreferencesKey("swipe_to_delete_enabled")
         val CONFIRM_BEFORE_CLEAR_TICKED = booleanPreferencesKey("confirm_before_clear_ticked")
         val CUSTOM_CATEGORIES = stringPreferencesKey("custom_categories_json")
+        val CATEGORY_ORDER = stringPreferencesKey("category_order_json")
 
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
@@ -115,6 +116,7 @@ class SettingsRepository(private val context: Context) {
             swipeToDeleteEnabled = prefs[Keys.SWIPE_TO_DELETE_ENABLED] ?: true,
             confirmBeforeClearTicked = prefs[Keys.CONFIRM_BEFORE_CLEAR_TICKED] ?: false,
             customCategories = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES]),
+            categoryOrder = decodeStringList(prefs[Keys.CATEGORY_ORDER]),
 
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             autoBackupFolderUri = prefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
@@ -222,6 +224,30 @@ class SettingsRepository(private val context: Context) {
             val remaining = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES])
                 .filterNot { it.code.equals(code, ignoreCase = true) }
             prefs[Keys.CUSTOM_CATEGORIES] = encodeCustomCategories(remaining)
+            val currentOrder = decodeStringList(prefs[Keys.CATEGORY_ORDER])
+            if (currentOrder.isNotEmpty()) {
+                val filteredOrder = currentOrder.filterNot { it.equals(code, ignoreCase = true) }
+                prefs[Keys.CATEGORY_ORDER] = encodeStringList(filteredOrder)
+            }
+        }
+    }
+
+    suspend fun setCategoryOrder(order: List<String>) {
+        val cleaned = order.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.uppercase() }
+        update { prefs ->
+            if (cleaned.isEmpty()) {
+                prefs.remove(Keys.CATEGORY_ORDER)
+            } else {
+                prefs[Keys.CATEGORY_ORDER] = encodeStringList(cleaned)
+            }
+        }
+    }
+
+    suspend fun resetCategoryOrder() {
+        update { prefs ->
+            prefs.remove(Keys.CATEGORY_ORDER)
         }
     }
 
@@ -294,6 +320,27 @@ class SettingsRepository(private val context: Context) {
                     put("colorIndex", cat.colorIndex)
                 }
             )
+        }
+        return array.toString()
+    }
+
+    private fun decodeStringList(rawJson: String?): List<String> {
+        if (rawJson.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(rawJson)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i, "").trim()
+                    if (value.isNotEmpty()) add(value)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStringList(values: List<String>): String {
+        val array = JSONArray()
+        for (value in values) {
+            array.put(value)
         }
         return array.toString()
     }

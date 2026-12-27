@@ -124,6 +124,7 @@ data class AppSettings(
     val swipeToDeleteEnabled: Boolean = true,
     val confirmBeforeClearTicked: Boolean = false,
     val customCategories: List<CustomCategory> = emptyList(),
+    val categoryOrder: List<String> = emptyList(),
 
     // Backup & Storage
     val autoBackupEnabled: Boolean = true,

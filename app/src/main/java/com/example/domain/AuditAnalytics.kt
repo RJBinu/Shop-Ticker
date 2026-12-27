@@ -7,6 +7,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+import kotlin.math.roundToInt
+
 enum class AuditPeriod(val label: String) {
     WEEK("Week"),
     MONTH("Month"),
@@ -46,7 +48,9 @@ data class PeriodWindow(
 @Immutable
 data class AuditBucket(
     val label: String,
-    val count: Int
+    val count: Int,
+    val topCategory: CategoryInfo? = null,
+    val topCategoryCount: Int = 0
 )
 
 @Immutable
@@ -60,6 +64,25 @@ data class CategoryAuditStat(
 data class UnitTotalStat(
     val unit: String,
     val totalQuantity: Double
+)
+
+@Immutable
+data class TopStapleStat(
+    val itemName: String,
+    val purchaseCount: Int,
+    val totalQuantity: Double,
+    val unit: String,
+    val category: CategoryInfo
+)
+
+@Immutable
+data class AuditPeriodComparison(
+    val previousEntries: Int,
+    val previousUniqueItems: Int,
+    val entriesDelta: Int,
+    val entriesDeltaPercent: Int?,
+    val uniqueItemsDelta: Int,
+    val previousLabel: String
 )
 
 @Immutable
@@ -93,7 +116,9 @@ data class AuditComputationResult(
     val timelineBuckets: List<AuditBucket>,
     val availableUnits: List<String>,
     val availableLists: List<String>,
-    val availableCategories: List<CategoryInfo>
+    val availableCategories: List<CategoryInfo>,
+    val topStaple: TopStapleStat? = null,
+    val periodComparison: AuditPeriodComparison? = null
 )
 
 object AuditAnalytics {
@@ -201,6 +226,7 @@ object AuditAnalytics {
         categoryFilter: ShoppingCategory? = null,
         categoryCodeFilter: String? = categoryFilter?.code,
         customCategories: List<CustomCategory> = emptyList(),
+        categoryOrder: List<String> = emptyList(),
         unitFilter: String? = null,
         listTitleFilter: String? = null,
         nowMillis: Long = System.currentTimeMillis(),
@@ -227,7 +253,7 @@ object AuditAnalytics {
         val availableCategories = inPeriod
             .map { ShoppingCategory.resolve(it.category, customCategories) }
             .distinctBy { it.code }
-            .sortedBy { ShoppingCategory.sortOrderIndex(it.code, customCategories) }
+            .sortedBy { ShoppingCategory.sortOrderIndex(it.code, customCategories, categoryOrder) }
 
         val query = searchQuery.trim().lowercase(locale)
         val filtered = inPeriod.filter { record ->
@@ -305,8 +331,71 @@ object AuditAnalytics {
             records = filtered,
             period = period,
             window = window,
+            customCategories = customCategories,
             locale = locale
         )
+
+        val topStaple = groupedRaw
+            .maxWithOrNull(
+                compareBy<GroupedAuditItem> { it.purchaseCount }
+                    .thenBy { it.latestShoppedAt }
+                    .thenBy { it.totalQuantity }
+            )
+            ?.let { top ->
+                TopStapleStat(
+                    itemName = top.itemName,
+                    purchaseCount = top.purchaseCount,
+                    totalQuantity = top.totalQuantity,
+                    unit = top.unit,
+                    category = top.category
+                )
+            }
+
+        val periodComparison = if (period != AuditPeriod.ALL) {
+            val prevWindow = computePeriodWindow(period, periodOffset - 1, nowMillis, locale)
+            val prevFiltered = allRecords.filter { record ->
+                if (record.shoppedAt < prevWindow.startMillis || record.shoppedAt >= prevWindow.endMillis) {
+                    return@filter false
+                }
+                val category = ShoppingCategory.resolve(record.category, customCategories)
+                val matchesCategory = categoryCodeFilter == null ||
+                    category.code.equals(categoryCodeFilter, ignoreCase = true)
+                val matchesUnit = unitFilter == null || record.unit.equals(unitFilter, ignoreCase = true)
+                val matchesList = listTitleFilter == null ||
+                    record.listTitle.equals(listTitleFilter, ignoreCase = true)
+                val matchesQuery = query.isEmpty() ||
+                    record.itemName.lowercase(locale).contains(query) ||
+                    record.listTitle.lowercase(locale).contains(query) ||
+                    record.unit.lowercase(locale).contains(query) ||
+                    category.label.lowercase(locale).contains(query)
+                matchesCategory && matchesUnit && matchesList && matchesQuery
+            }
+            val prevEntries = prevFiltered.size
+            if (totalCount == 0 && prevEntries == 0) {
+                null
+            } else {
+                val prevUnique = prevFiltered
+                    .map { it.itemName.trim().lowercase(locale) }
+                    .distinct()
+                    .size
+                val delta = totalCount - prevEntries
+                val deltaPct = if (prevEntries > 0) {
+                    ((delta.toDouble() / prevEntries.toDouble()) * 100.0).roundToInt()
+                } else {
+                    null
+                }
+                AuditPeriodComparison(
+                    previousEntries = prevEntries,
+                    previousUniqueItems = prevUnique,
+                    entriesDelta = delta,
+                    entriesDeltaPercent = deltaPct,
+                    uniqueItemsDelta = uniqueItems - prevUnique,
+                    previousLabel = prevWindow.relativeHint
+                )
+            }
+        } else {
+            null
+        }
 
         return AuditComputationResult(
             periodWindow = window,
@@ -319,7 +408,9 @@ object AuditAnalytics {
             timelineBuckets = timelineBuckets,
             availableUnits = availableUnits,
             availableLists = availableLists,
-            availableCategories = availableCategories
+            availableCategories = availableCategories,
+            topStaple = topStaple,
+            periodComparison = periodComparison
         )
     }
 
@@ -458,10 +549,23 @@ object AuditAnalytics {
         return (cal.get(Calendar.DAY_OF_WEEK) - firstDay + 7) % 7
     }
 
+    private fun topCategoryForBucket(
+        records: List<AuditRecordEntity>,
+        customCategories: List<CustomCategory>
+    ): Pair<CategoryInfo?, Int> {
+        if (records.isEmpty()) return null to 0
+        val top = records
+            .groupBy { ShoppingCategory.resolve(it.category, customCategories) }
+            .maxByOrNull { it.value.size }
+            ?: return null to 0
+        return top.key to top.value.size
+    }
+
     private fun buildTimelineBuckets(
         records: List<AuditRecordEntity>,
         period: AuditPeriod,
         window: PeriodWindow,
+        customCategories: List<CustomCategory>,
         locale: Locale
     ): List<AuditBucket> {
         val cal = if (locale == Locale.getDefault()) {
@@ -471,20 +575,24 @@ object AuditAnalytics {
         }
         return when (period) {
             AuditPeriod.WEEK -> {
-                val counts = IntArray(7)
+                val grouped = Array(7) { mutableListOf<AuditRecordEntity>() }
                 val firstDay = cal.firstDayOfWeek
                 records.forEach { rec ->
                     cal.timeInMillis = rec.shoppedAt
                     val idx = (cal.get(Calendar.DAY_OF_WEEK) - firstDay + 7) % 7
-                    if (idx in 0..6) counts[idx]++
+                    if (idx in 0..6) grouped[idx].add(rec)
                 }
                 val fmt = SimpleDateFormat("EEE", locale)
                 (0..6).map { offset ->
                     cal.timeInMillis = window.startMillis
                     cal.add(Calendar.DAY_OF_MONTH, offset)
+                    val bucketRecords = grouped[offset]
+                    val (topCat, topCatCount) = topCategoryForBucket(bucketRecords, customCategories)
                     AuditBucket(
                         label = fmt.format(Date(cal.timeInMillis)),
-                        count = counts[offset]
+                        count = bucketRecords.size,
+                        topCategory = topCat,
+                        topCategoryCount = topCatCount
                     )
                 }
             }
@@ -493,32 +601,43 @@ object AuditAnalytics {
                 cal.timeInMillis = window.startMillis
                 val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
                 val bucketCount = ((maxDay - 1) / 7) + 1
-                val counts = IntArray(bucketCount)
+                val grouped = Array(bucketCount) { mutableListOf<AuditRecordEntity>() }
                 records.forEach { rec ->
                     cal.timeInMillis = rec.shoppedAt
                     val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
                     val weekIndex = ((dayOfMonth - 1) / 7).coerceIn(0, bucketCount - 1)
-                    counts[weekIndex]++
+                    grouped[weekIndex].add(rec)
                 }
                 (0 until bucketCount).map { idx ->
-                    AuditBucket(label = "W${idx + 1}", count = counts[idx])
+                    val bucketRecords = grouped[idx]
+                    val (topCat, topCatCount) = topCategoryForBucket(bucketRecords, customCategories)
+                    AuditBucket(
+                        label = "W${idx + 1}",
+                        count = bucketRecords.size,
+                        topCategory = topCat,
+                        topCategoryCount = topCatCount
+                    )
                 }
             }
 
             AuditPeriod.YEAR -> {
-                val counts = IntArray(12)
+                val grouped = Array(12) { mutableListOf<AuditRecordEntity>() }
                 records.forEach { rec ->
                     cal.timeInMillis = rec.shoppedAt
                     val month = cal.get(Calendar.MONTH).coerceIn(0, 11)
-                    counts[month]++
+                    grouped[month].add(rec)
                 }
                 val fmt = SimpleDateFormat("MMM", locale)
                 (0..11).map { monthIdx ->
                     cal.timeInMillis = window.startMillis
                     cal.set(Calendar.MONTH, monthIdx)
+                    val bucketRecords = grouped[monthIdx]
+                    val (topCat, topCatCount) = topCategoryForBucket(bucketRecords, customCategories)
                     AuditBucket(
                         label = fmt.format(Date(cal.timeInMillis)).take(1),
-                        count = counts[monthIdx]
+                        count = bucketRecords.size,
+                        topCategory = topCat,
+                        topCategoryCount = topCatCount
                     )
                 }
             }
@@ -538,9 +657,12 @@ object AuditAnalytics {
                         .toList()
                         .takeLast(8)
                         .map { (_, group) ->
+                            val (topCat, topCatCount) = topCategoryForBucket(group, customCategories)
                             AuditBucket(
                                 label = fmt.format(Date(group.first().shoppedAt)),
-                                count = group.size
+                                count = group.size,
+                                topCategory = topCat,
+                                topCategoryCount = topCatCount
                             )
                         }
                 }

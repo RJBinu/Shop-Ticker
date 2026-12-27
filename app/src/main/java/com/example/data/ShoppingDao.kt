@@ -254,34 +254,6 @@ interface ShoppingDao {
     @Query("DELETE FROM staple_template_items WHERE id = :itemId")
     suspend fun deleteTemplateItemById(itemId: Long)
 
-    // Saved Recipes
-    @Query("SELECT * FROM saved_recipes ORDER BY updatedAt DESC, id DESC")
-    fun observeAllRecipes(): Flow<List<RecipeEntity>>
-
-    @Query("SELECT * FROM saved_recipes WHERE id = :recipeId LIMIT 1")
-    fun observeRecipeById(recipeId: Long): Flow<RecipeEntity?>
-
-    @Query("SELECT * FROM saved_recipes ORDER BY updatedAt DESC, id DESC")
-    suspend fun getAllRecipesOnce(): List<RecipeEntity>
-
-    @Query("SELECT * FROM saved_recipes WHERE id = :recipeId LIMIT 1")
-    suspend fun getRecipeByIdOnce(recipeId: Long): RecipeEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertRecipe(recipe: RecipeEntity): Long
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertRecipes(recipes: List<RecipeEntity>)
-
-    @Update
-    suspend fun updateRecipe(recipe: RecipeEntity)
-
-    @Query("DELETE FROM saved_recipes WHERE id = :recipeId")
-    suspend fun deleteRecipeById(recipeId: Long)
-
-    @Query("DELETE FROM saved_recipes")
-    suspend fun deleteAllRecipes()
-
     @Transaction
     suspend fun insertTemplateWithItems(
         template: StapleTemplateEntity,
@@ -311,8 +283,7 @@ interface ShoppingDao {
         entries: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>,
         auditEntries: List<AuditRecordEntity>? = null,
         notes: List<NoteEntity>? = null,
-        templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null,
-        recipes: List<RecipeEntity>? = null
+        templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null
     ) {
         deleteAllLists()
         val insertedAudit = mutableListOf<AuditRecordEntity>()
@@ -364,12 +335,6 @@ interface ShoppingDao {
                 }
             }
         }
-        if (recipes != null) {
-            deleteAllRecipes()
-            if (recipes.isNotEmpty()) {
-                insertRecipes(recipes.map { it.copy(id = 0L) })
-            }
-        }
     }
 
     @Transaction
@@ -391,10 +356,7 @@ interface ShoppingDao {
         templateItemIdsToDelete: List<Long>,
         existingListSyncToLocal: Map<String, Long>,
         existingItemSyncToLocal: Map<String, Long>,
-        existingTemplateSyncToLocal: Map<String, Long>,
-        recipesToInsert: List<Pair<String, RecipeEntity>> = emptyList(),
-        recipesToUpdate: List<RecipeEntity> = emptyList(),
-        recipeIdsToDelete: List<Long> = emptyList()
+        existingTemplateSyncToLocal: Map<String, Long>
     ): CloudUpsertResult {
         val listSyncMap = existingListSyncToLocal.toMutableMap()
         val itemSyncMap = existingItemSyncToLocal.toMutableMap()
@@ -402,7 +364,6 @@ interface ShoppingDao {
         val auditSyncMap = mutableMapOf<String, Long>()
         val templateSyncMap = existingTemplateSyncToLocal.toMutableMap()
         val templateItemSyncMap = mutableMapOf<String, Long>()
-        val recipeSyncMap = mutableMapOf<String, Long>()
 
         if (itemIdsToDelete.isNotEmpty()) {
             deleteItemsByIds(itemIdsToDelete)
@@ -486,25 +447,13 @@ interface ShoppingDao {
             templateItemSyncMap[tiSyncId] = savedId
         }
 
-        for (recipeId in recipeIdsToDelete) {
-            deleteRecipeById(recipeId)
-        }
-        for (recipe in recipesToUpdate) {
-            updateRecipe(recipe)
-        }
-        for ((recipeSyncId, recipeEntity) in recipesToInsert) {
-            val newRecipeId = insertRecipe(recipeEntity.copy(id = 0L))
-            recipeSyncMap[recipeSyncId] = newRecipeId
-        }
-
         return CloudUpsertResult(
             newListIds = listSyncMap,
             newItemIds = itemSyncMap,
             newNoteIds = noteSyncMap,
             newAuditIds = auditSyncMap,
             newTemplateIds = templateSyncMap,
-            newTemplateItemIds = templateItemSyncMap,
-            newRecipeIds = recipeSyncMap
+            newTemplateItemIds = templateItemSyncMap
         )
     }
 }
@@ -515,6 +464,5 @@ data class CloudUpsertResult(
     val newNoteIds: Map<String, Long>,
     val newAuditIds: Map<String, Long>,
     val newTemplateIds: Map<String, Long>,
-    val newTemplateItemIds: Map<String, Long>,
-    val newRecipeIds: Map<String, Long> = emptyMap()
+    val newTemplateItemIds: Map<String, Long>
 )

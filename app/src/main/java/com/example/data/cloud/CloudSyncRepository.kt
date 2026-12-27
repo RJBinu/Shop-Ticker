@@ -4,7 +4,6 @@ import android.content.Context
 import com.example.R
 import com.example.data.AuditRecordEntity
 import com.example.data.NoteEntity
-import com.example.data.RecipeEntity
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingDao
 import com.example.data.ShoppingItemEntity
@@ -78,7 +77,6 @@ class CloudSyncRepository(
     private fun templatesCol(uid: String): CollectionReference = userDoc(uid).collection("templates")
     private fun templateItemsCol(uid: String): CollectionReference = userDoc(uid).collection("templateItems")
     private fun categoriesCol(uid: String): CollectionReference = userDoc(uid).collection("customCategories")
-    private fun recipesCol(uid: String): CollectionReference = userDoc(uid).collection("recipes")
 
     fun getLastSyncedAtMs(uid: String): Long = CloudSyncIdStore(appContext, uid).lastSyncedAtMs
 
@@ -101,12 +99,10 @@ class CloudSyncRepository(
             combine(
                 shoppingDao.observeAllAuditRecords(),
                 shoppingDao.observeAllTemplatesWithItems(),
-                shoppingDao.observeAllRecipes(),
                 settingsRepository.settings.map { it.customCategories }
-            ) { audits, templates, recipes, categories ->
+            ) { audits, templates, categories ->
                 var subHash = audits.hashCode()
                 subHash = 31 * subHash + templates.hashCode()
-                subHash = 31 * subHash + recipes.hashCode()
                 subHash = 31 * subHash + categories.hashCode()
                 subHash
             }
@@ -162,7 +158,6 @@ class CloudSyncRepository(
         val remoteTemplates = fetchCollection(templatesCol(uid), "users/$uid/templates", CloudTemplate::class.java)
         val remoteTemplateItems = fetchCollection(templateItemsCol(uid), "users/$uid/templateItems", CloudTemplateItem::class.java)
         val remoteCategories = fetchCollection(categoriesCol(uid), "users/$uid/customCategories", CloudCustomCategory::class.java)
-        val remoteRecipes = fetchCollection(recipesCol(uid), "users/$uid/recipes", CloudSavedRecipe::class.java)
 
         // Read current local snapshot
         val localListsWithItems = shoppingDao.getAllListsIncludingTrashOnce()
@@ -170,7 +165,6 @@ class CloudSyncRepository(
         val localAudits = shoppingDao.getAllAuditRecordsOnce()
         val localTemplatesWithItems = shoppingDao.getAllTemplatesWithItemsOnce()
         val localCategories = settingsRepository.settings.first().customCategories
-        val localRecipes = shoppingDao.getAllRecipesOnce()
 
         // Load ID maps
         val listMap = store.loadMap(CloudSyncIdStore.BUCKET_LISTS)
@@ -179,7 +173,6 @@ class CloudSyncRepository(
         val auditMap = store.loadMap(CloudSyncIdStore.BUCKET_AUDITS)
         val templateMap = store.loadMap(CloudSyncIdStore.BUCKET_TEMPLATES)
         val templateItemMap = store.loadMap(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS)
-        val recipeMap = store.loadMap(CloudSyncIdStore.BUCKET_RECIPES)
 
         // Clean stale local ID mappings that no longer exist locally
         val localListIds = localListsWithItems.map { it.list.id }.toSet()
@@ -192,7 +185,6 @@ class CloudSyncRepository(
         templateMap.keys.retainAll(localTemplatesWithItems.map { it.template.id }.toSet())
         val localTplItemsAll = localTemplatesWithItems.flatMap { it.items }
         templateItemMap.keys.retainAll(localTplItemsAll.map { it.id }.toSet())
-        recipeMap.keys.retainAll(localRecipes.map { it.id }.toSet())
 
         // Assign sync IDs to any new local records
         for (lwi in localListsWithItems) {
@@ -213,9 +205,6 @@ class CloudSyncRepository(
                 store.getOrAssign(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS, "ti", ti.id, templateItemMap)
             }
         }
-        for (recipe in localRecipes) {
-            store.getOrAssign(CloudSyncIdStore.BUCKET_RECIPES, "r", recipe.id, recipeMap)
-        }
 
         val knownLists = store.loadKnownSet(CloudSyncIdStore.BUCKET_LISTS)
         val knownItems = store.loadKnownSet(CloudSyncIdStore.BUCKET_ITEMS)
@@ -224,7 +213,6 @@ class CloudSyncRepository(
         val knownTemplates = store.loadKnownSet(CloudSyncIdStore.BUCKET_TEMPLATES)
         val knownTemplateItems = store.loadKnownSet(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS)
         val knownCategories = store.loadKnownSet(CloudSyncIdStore.BUCKET_CATEGORIES)
-        val knownRecipes = store.loadKnownSet(CloudSyncIdStore.BUCKET_RECIPES)
 
         val localListBySync = localListsWithItems.associateBy { listMap[it.list.id]!! }
         val localItemBySync = localItemsAll.associateBy { itemMap[it.id]!! }
@@ -233,7 +221,6 @@ class CloudSyncRepository(
         val localTemplateBySync = localTemplatesWithItems.associateBy { templateMap[it.template.id]!! }
         val localTplItemBySync = localTplItemsAll.associateBy { templateItemMap[it.id]!! }
         val localCatByCode = localCategories.associateBy { sanitizeDocId(it.code) }
-        val localRecipeBySync = localRecipes.associateBy { recipeMap[it.id]!! }
 
         val ops = mutableListOf<BatchOp>()
         var uploaded = 0
@@ -258,10 +245,6 @@ class CloudSyncRepository(
         val templateIdsToDelete = mutableListOf<Long>()
         val tplItemUpsertsForExisting = mutableListOf<Pair<String, StapleTemplateItemEntity>>()
         val tplItemIdsToDelete = mutableListOf<Long>()
-
-        val recipesToInsert = mutableListOf<Pair<String, RecipeEntity>>()
-        val recipesToUpdate = mutableListOf<RecipeEntity>()
-        val recipeIdsToDelete = mutableListOf<Long>()
 
         val existingListSyncToLocal = store.reverseMap(listMap).toMutableMap()
         val existingItemSyncToLocal = store.reverseMap(itemMap).toMutableMap()
@@ -573,42 +556,6 @@ class CloudSyncRepository(
             }
         }
 
-        // 7. Reconcile Saved Recipes
-        for (syncId in (localRecipeBySync.keys + remoteRecipes.keys)) {
-            val local = localRecipeBySync[syncId]
-            val remote = remoteRecipes[syncId]
-            when {
-                local != null && remote == null -> {
-                    if (syncId in knownRecipes && store.hasCompletedInitialSync && remoteRevision > store.lastKnownRevision) {
-                        recipeIdsToDelete.add(local.id)
-                        downloaded++
-                    } else {
-                        ops.add(BatchOp.Set(recipesCol(uid).document(syncId), local.toCloudRecipe().toCreateMap()))
-                        uploaded++
-                    }
-                }
-                local == null && remote != null -> {
-                    recipesToInsert.add(syncId to remote.toEntity())
-                    downloaded++
-                }
-                local != null && remote != null -> {
-                    if (remote.clientUpdatedAt > local.updatedAt) {
-                        recipesToUpdate.add(remote.toEntity(existingId = local.id))
-                        downloaded++
-                    } else if (local.updatedAt > remote.clientUpdatedAt || !remoteMatchesLocal(remote, local)) {
-                        ops.add(BatchOp.Update(recipesCol(uid).document(syncId), local.toCloudRecipe().toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
-        for (remoteId in remoteRecipes.keys) {
-            if (remoteId !in localRecipeBySync && remoteId in knownRecipes) {
-                ops.add(BatchOp.Delete(recipesCol(uid).document(remoteId)))
-                uploaded++
-            }
-        }
-
         // Apply remote changes locally in a single Room transaction
         if (downloaded > 0) {
             isApplyingRemoteChanges = true
@@ -631,10 +578,7 @@ class CloudSyncRepository(
                     templateItemIdsToDelete = tplItemIdsToDelete,
                     existingListSyncToLocal = existingListSyncToLocal,
                     existingItemSyncToLocal = existingItemSyncToLocal,
-                    existingTemplateSyncToLocal = existingTemplateSyncToLocal,
-                    recipesToInsert = recipesToInsert,
-                    recipesToUpdate = recipesToUpdate,
-                    recipeIdsToDelete = recipeIdsToDelete
+                    existingTemplateSyncToLocal = existingTemplateSyncToLocal
                 )
                 upsertResult.newListIds.forEach { (s, l) -> listMap[l] = s }
                 upsertResult.newItemIds.forEach { (s, l) -> itemMap[l] = s }
@@ -642,7 +586,6 @@ class CloudSyncRepository(
                 upsertResult.newAuditIds.forEach { (s, l) -> auditMap[l] = s }
                 upsertResult.newTemplateIds.forEach { (s, l) -> templateMap[l] = s }
                 upsertResult.newTemplateItemIds.forEach { (s, l) -> templateItemMap[l] = s }
-                upsertResult.newRecipeIds.forEach { (s, l) -> recipeMap[l] = s }
 
                 listIdsToDelete.forEach { listMap.remove(it) }
                 itemIdsToDelete.forEach { itemMap.remove(it) }
@@ -650,7 +593,6 @@ class CloudSyncRepository(
                 auditIdsToDelete.forEach { auditMap.remove(it) }
                 templateIdsToDelete.forEach { templateMap.remove(it) }
                 tplItemIdsToDelete.forEach { templateItemMap.remove(it) }
-                recipeIdsToDelete.forEach { recipeMap.remove(it) }
 
                 if (categoriesToMerge.isNotEmpty()) {
                     settingsRepository.mergeCustomCategories(categoriesToMerge)
@@ -686,7 +628,6 @@ class CloudSyncRepository(
         store.saveMap(CloudSyncIdStore.BUCKET_AUDITS, auditMap)
         store.saveMap(CloudSyncIdStore.BUCKET_TEMPLATES, templateMap)
         store.saveMap(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS, templateItemMap)
-        store.saveMap(CloudSyncIdStore.BUCKET_RECIPES, recipeMap)
 
         store.saveKnownSet(CloudSyncIdStore.BUCKET_LISTS, listMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_ITEMS, itemMap.values.toSet())
@@ -695,7 +636,6 @@ class CloudSyncRepository(
         store.saveKnownSet(CloudSyncIdStore.BUCKET_TEMPLATES, templateMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS, templateItemMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_CATEGORIES, finalCatKnown + knownCategories)
-        store.saveKnownSet(CloudSyncIdStore.BUCKET_RECIPES, recipeMap.values.toSet())
 
         val now = System.currentTimeMillis()
         store.lastKnownRevision = nextRevision
@@ -896,48 +836,4 @@ class CloudSyncRepository(
     private fun remoteMatchesLocal(r: CloudTemplateItem, l: StapleTemplateItemEntity): Boolean =
         r.name == l.name && r.note == l.note && r.quantity == l.quantity &&
             r.unit == l.unit && r.category == l.category && r.sortOrder == l.sortOrder
-
-    private fun RecipeEntity.toCloudRecipe() = CloudSavedRecipe(
-        title = title,
-        summary = summary,
-        sourceUrl = sourceUrl,
-        sourcePlatform = sourcePlatform,
-        sourceCaption = sourceCaption,
-        servings = servings,
-        desiredServings = desiredServings,
-        prepTimeMinutes = prepTimeMinutes,
-        cookTimeMinutes = cookTimeMinutes,
-        mealPlanDay = mealPlanDay,
-        ingredientsJson = ingredientsJson,
-        stepsJson = stepsJson,
-        completedStepNumbersCsv = completedStepNumbersCsv,
-        clientCreatedAt = createdAt,
-        clientUpdatedAt = updatedAt
-    )
-
-    private fun CloudSavedRecipe.toEntity(existingId: Long = 0L) = RecipeEntity(
-        id = existingId,
-        title = title,
-        summary = summary,
-        sourceUrl = sourceUrl,
-        sourcePlatform = sourcePlatform,
-        sourceCaption = sourceCaption,
-        servings = servings.coerceAtLeast(1),
-        desiredServings = desiredServings.coerceAtLeast(1),
-        prepTimeMinutes = prepTimeMinutes.coerceAtLeast(0),
-        cookTimeMinutes = cookTimeMinutes.coerceAtLeast(0),
-        mealPlanDay = mealPlanDay,
-        ingredientsJson = ingredientsJson,
-        stepsJson = stepsJson,
-        completedStepNumbersCsv = completedStepNumbersCsv,
-        createdAt = clientCreatedAt,
-        updatedAt = clientUpdatedAt
-    )
-
-    private fun remoteMatchesLocal(r: CloudSavedRecipe, l: RecipeEntity): Boolean =
-        r.title == l.title && r.summary == l.summary && r.sourceUrl == l.sourceUrl &&
-            r.sourcePlatform == l.sourcePlatform && r.servings == l.servings &&
-            r.desiredServings == l.desiredServings && r.mealPlanDay == l.mealPlanDay &&
-            r.ingredientsJson == l.ingredientsJson && r.stepsJson == l.stepsJson &&
-            r.completedStepNumbersCsv == l.completedStepNumbersCsv
 }

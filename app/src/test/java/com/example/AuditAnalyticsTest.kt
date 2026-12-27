@@ -235,4 +235,40 @@ class AuditAnalyticsTest {
         )
         assertEquals(2, byList.totalEntries)
     }
+
+    @Test
+    fun computesPeriodComparisonTopStapleAndBucketTopCategory() {
+        val now = timestamp(2026, Calendar.DECEMBER, 16, 18)
+        val records = sampleRecords()
+
+        val month = AuditAnalytics.analyze(
+            allRecords = records,
+            period = AuditPeriod.MONTH,
+            periodOffset = 0,
+            sortField = AuditSortField.SHOPPED_AT,
+            sortDirection = SortDirection.DESCENDING,
+            nowMillis = now,
+            locale = Locale.US
+        )
+
+        // Dec 2026 has 3 entries (2 Tomatoes, 1 Sourdough Bread); Nov 2026 has 1 entry (Milk)
+        val comparison = month.periodComparison!!
+        assertEquals(1, comparison.previousEntries)
+        assertEquals(2, comparison.entriesDelta)
+        assertEquals(200, comparison.entriesDeltaPercent)
+        assertEquals(1, comparison.uniqueItemsDelta)
+
+        val topStaple = month.topStaple!!
+        assertEquals("Tomatoes", topStaple.itemName)
+        assertEquals(2, topStaple.purchaseCount)
+        assertEquals(3.5, topStaple.totalQuantity, 0.001)
+
+        val week2Bucket = month.timelineBuckets.first { it.label == "W2" }
+        assertEquals(1, week2Bucket.count)
+        assertEquals(ShoppingCategory.PRODUCE.code, week2Bucket.topCategory?.code)
+        assertEquals(1, week2Bucket.topCategoryCount)
+
+        val week3Bucket = month.timelineBuckets.first { it.label == "W3" }
+        assertEquals(2, week3Bucket.count)
+    }
 }

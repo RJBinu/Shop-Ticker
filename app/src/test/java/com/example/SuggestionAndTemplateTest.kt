@@ -158,4 +158,28 @@ class SuggestionAndTemplateTest {
         assertNull(legacyBundle.templates)
         assertTrue(legacyBundle.lists.first().second.first().name == "Bread")
     }
+
+    @Test
+    fun `smartRebuyPicks excludes items already unchecked on list and caps results`() {
+        val listItems = listOf(
+            ShoppingItemEntity(id = 1L, listId = 1L, name = "Milk", quantity = 2.0, unit = "L", createdAt = 3_000L),
+            ShoppingItemEntity(id = 2L, listId = 1L, name = "Eggs", quantity = 12.0, unit = "pcs", createdAt = 4_000L)
+        )
+        val audits = listOf(
+            AuditRecordEntity(id = 10L, listId = 1L, listTitle = "Mon", itemName = "Milk", quantity = 2.0, unit = "L", category = "DAIRY", shoppedAt = 5_000L),
+            AuditRecordEntity(id = 11L, listId = 1L, listTitle = "Tue", itemName = "Bananas", quantity = 6.0, unit = "pcs", category = "PRODUCE", shoppedAt = 6_000L)
+        )
+        val staples = listOf(
+            StapleTemplateItemEntity(id = 20L, templateId = 1L, name = "OneOffUnused", quantity = 1.0, unit = "pcs")
+        )
+
+        val suggestions = ItemSuggestionEngine.buildSuggestions(listItems, audits, staples)
+        val picks = ItemSuggestionEngine.smartRebuyPicks(
+            allSuggestions = suggestions,
+            existingUncheckedNames = setOf("milk"),
+            limit = 5
+        )
+
+        assertEquals(listOf("Bananas", "OneOffUnused", "Eggs"), picks.map { it.name })
+    }
 }

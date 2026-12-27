@@ -6,10 +6,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -23,7 +25,8 @@ data class GitHubReleaseInfo(
     val releasePageUrl: String,
     val apkDownloadUrl: String?,
     val apkFileName: String?,
-    val apkSizeBytes: Long?
+    val apkSizeBytes: Long?,
+    val isPreRelease: Boolean = false
 )
 
 sealed interface UpdateCheckState {
@@ -102,26 +105,37 @@ object AppUpdateManager {
         return "https://github.com/$repoSlug/releases"
     }
 
-    fun isNewerVersion(latestTag: String, currentVersionName: String): Boolean {
-        val latestParts = parseNumericParts(latestTag)
-        val currentParts = parseNumericParts(currentVersionName)
-        if (latestParts.isEmpty() || currentParts.isEmpty()) return false
+    fun isTestBuild(): Boolean {
+        return BuildConfig.IS_TEST_BUILD ||
+            BuildConfig.VERSION_NAME.contains("test", ignoreCase = true)
+    }
 
-        val maxLen = maxOf(latestParts.size, currentParts.size)
+    fun isNewerVersion(latestTag: String, currentVersionName: String): Boolean {
+        val cmp = compareVersionTags(latestTag, currentVersionName) ?: return false
+        return cmp > 0
+    }
+
+    internal fun compareVersionTags(a: String, b: String): Int? {
+        val aParts = parseNumericParts(a)
+        val bParts = parseNumericParts(b)
+        if (aParts.isEmpty() || bParts.isEmpty()) return null
+
+        val maxLen = maxOf(aParts.size, bParts.size)
         for (i in 0 until maxLen) {
-            val latestVal = latestParts.getOrElse(i) { 0 }
-            val currentVal = currentParts.getOrElse(i) { 0 }
-            if (latestVal != currentVal) {
-                return latestVal > currentVal
+            val aVal = aParts.getOrElse(i) { 0 }
+            val bVal = bParts.getOrElse(i) { 0 }
+            if (aVal != bVal) {
+                return aVal.compareTo(bVal)
             }
         }
-        return false
+        return 0
     }
 
     private fun parseNumericParts(version: String): List<Int> {
-        val cleaned = version.trim()
-            .removePrefix("v")
-            .removePrefix("V")
+        val strippedPrefix = version.trim()
+            .replace(Regex("^(?:test|beta|alpha|rc)[-_ .]*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^v(?:er)?[-_ .]*", RegexOption.IGNORE_CASE), "")
+        val cleaned = strippedPrefix
             .substringBefore('-')
             .substringBefore('+')
             .trim()
@@ -131,15 +145,32 @@ object AppUpdateManager {
         }
     }
 
-    suspend fun fetchLatestRelease(repoSlug: String): Result<GitHubReleaseInfo> =
+    suspend fun fetchLatestRelease(
+        repoSlug: String,
+        includePreReleases: Boolean = isTestBuild()
+    ): Result<GitHubReleaseInfo> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val apiResult = fetchLatestReleaseFromApi(repoSlug)
+                val apiResult = if (includePreReleases) {
+                    fetchLatestTestPreReleaseFromApi(repoSlug)
+                } else {
+                    fetchLatestReleaseFromApi(repoSlug)
+                }
                 when (apiResult) {
                     is ApiFetchOutcome.Success -> apiResult.release
-                    is ApiFetchOutcome.NotFound -> error("No published releases found for $repoSlug.")
+                    is ApiFetchOutcome.NotFound -> error(
+                        if (includePreReleases) {
+                            "No published test pre-releases found for $repoSlug."
+                        } else {
+                            "No published releases found for $repoSlug."
+                        }
+                    )
                     is ApiFetchOutcome.RetryWithWebFallback -> {
-                        val fallbackResult = fetchLatestReleaseFromWeb(repoSlug)
+                        val fallbackResult = if (includePreReleases) {
+                            fetchLatestTestPreReleaseFromWeb(repoSlug)
+                        } else {
+                            fetchLatestReleaseFromWeb(repoSlug)
+                        }
                         fallbackResult.getOrElse { fallbackErr ->
                             val detail = fallbackErr.message
                             if (!detail.isNullOrBlank() && !detail.startsWith("GitHub returned")) {
@@ -192,6 +223,73 @@ object AppUpdateManager {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun fetchLatestTestPreReleaseFromApi(repoSlug: String): ApiFetchOutcome {
+        val apiUrl = URL("https://api.github.com/repos/$repoSlug/releases?per_page=20")
+        val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "ShopTicker-Android")
+        }
+
+        return try {
+            val code = conn.responseCode
+            when {
+                code in 200..299 -> {
+                    val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
+                    val selected = selectLatestTestPreReleaseFromJsonArray(bodyText, repoSlug)
+                    if (selected != null) {
+                        ApiFetchOutcome.Success(selected)
+                    } else {
+                        ApiFetchOutcome.NotFound
+                    }
+                }
+                code == HttpURLConnection.HTTP_NOT_FOUND -> ApiFetchOutcome.NotFound
+                code == HttpURLConnection.HTTP_FORBIDDEN || code == 429 -> {
+                    ApiFetchOutcome.RetryWithWebFallback(
+                        formatRateLimitOrForbiddenMessage(code)
+                    )
+                }
+                else -> ApiFetchOutcome.HttpFailure(
+                    "GitHub returned HTTP $code while checking updates."
+                )
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun selectLatestTestPreReleaseFromJsonArray(
+        jsonArrayString: String,
+        repoSlug: String
+    ): GitHubReleaseInfo? {
+        val array = JSONArray(jsonArrayString)
+        val candidates = mutableListOf<Pair<Int, GitHubReleaseInfo>>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            val tagName = obj.optString("tag_name", "").ifBlank { obj.optString("name", "") }
+            val isPre = obj.optBoolean("prerelease", false) ||
+                tagName.startsWith("test", ignoreCase = true)
+            if (!isPre) continue
+            val parsed = parseReleaseJson(obj.toString(), repoSlug, preferTestApk = true)
+                .copy(isPreRelease = true)
+            candidates.add(i to parsed)
+        }
+        if (candidates.isEmpty()) return null
+
+        return candidates.sortedWith { (idxA, relA), (idxB, relB) ->
+            val hasApkA = relA.apkDownloadUrl != null
+            val hasApkB = relB.apkDownloadUrl != null
+            if (hasApkA != hasApkB) return@sortedWith if (hasApkA) -1 else 1
+            val versionCmp = compareVersionTags(relB.tagName, relA.tagName)
+            if (versionCmp != null && versionCmp != 0) return@sortedWith versionCmp
+            idxA.compareTo(idxB)
+        }.first().second
     }
 
     private fun fetchLatestReleaseFromWeb(repoSlug: String): Result<GitHubReleaseInfo> = runCatching {
@@ -251,11 +349,67 @@ object AppUpdateManager {
             releasePageUrl = releasePageUrl,
             apkDownloadUrl = apkAsset?.downloadUrl,
             apkFileName = apkAsset?.fileName,
-            apkSizeBytes = null
+            apkSizeBytes = null,
+            isPreRelease = false
         )
     }
 
-    private fun fetchApkAssetFromExpandedAssets(repoSlug: String, tagName: String): ApkAssetLink? {
+    private fun fetchLatestTestPreReleaseFromWeb(repoSlug: String): Result<GitHubReleaseInfo> = runCatching {
+        val releasesUrl = URL("https://github.com/$repoSlug/releases")
+        val conn = (releasesUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("User-Agent", "ShopTicker-Android")
+            setRequestProperty("Accept", "text/html")
+        }
+
+        val html = try {
+            val code = conn.responseCode
+            when {
+                code in 200..299 -> {
+                    if (conn.url.toString().contains("/login", ignoreCase = true)) {
+                        error("This GitHub repository requires sign-in to check updates.")
+                    }
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                }
+                code == HttpURLConnection.HTTP_NOT_FOUND -> {
+                    error("No published test pre-releases found for $repoSlug.")
+                }
+                code == HttpURLConnection.HTTP_FORBIDDEN || code == 429 -> {
+                    error(formatRateLimitOrForbiddenMessage(code))
+                }
+                else -> error("GitHub returned HTTP $code while checking updates.")
+            }
+        } finally {
+            conn.disconnect()
+        }
+
+        val tagName = parseLatestTestTagFromReleasesHtml(html, repoSlug)
+            ?: error("No published test pre-releases found for $repoSlug.")
+        val releasePageUrl = "https://github.com/$repoSlug/releases/tag/$tagName"
+
+        val apkAsset = runCatching {
+            fetchApkAssetFromExpandedAssets(repoSlug, tagName, preferTestApk = true)
+        }.getOrNull()
+
+        GitHubReleaseInfo(
+            tagName = tagName,
+            releaseName = tagName,
+            releaseNotes = "",
+            releasePageUrl = releasePageUrl,
+            apkDownloadUrl = apkAsset?.downloadUrl,
+            apkFileName = apkAsset?.fileName,
+            apkSizeBytes = null,
+            isPreRelease = true
+        )
+    }
+
+    private fun fetchApkAssetFromExpandedAssets(
+        repoSlug: String,
+        tagName: String,
+        preferTestApk: Boolean = false
+    ): ApkAssetLink? {
         val encodedTag = java.net.URLEncoder.encode(tagName, "UTF-8").replace("+", "%20")
         val assetsUrl = URL("https://github.com/$repoSlug/releases/expanded_assets/$encodedTag")
         val conn = (assetsUrl.openConnection() as HttpURLConnection).apply {
@@ -268,7 +422,7 @@ object AppUpdateManager {
         return try {
             if (conn.responseCode !in 200..299) return null
             val html = conn.inputStream.bufferedReader().use { it.readText() }
-            parseApkAssetFromExpandedAssetsHtml(html, repoSlug)
+            parseApkAssetFromExpandedAssetsHtml(html, repoSlug, preferTestApk = preferTestApk)
         } finally {
             conn.disconnect()
         }
@@ -278,6 +432,31 @@ object AppUpdateManager {
         val fileName: String,
         val downloadUrl: String
     )
+
+    internal fun parseLatestTestTagFromReleasesHtml(
+        html: String,
+        repoSlug: String
+    ): String? {
+        val escapedSlug = Regex.escape(repoSlug)
+        val tagRegex = Regex(
+            """href=["']/$escapedSlug/releases/tag/([^"'?#]+)["']""",
+            RegexOption.IGNORE_CASE
+        )
+        val tags = tagRegex.findAll(html)
+            .mapNotNull { match ->
+                val rawTag = match.groupValues[1].trim('/').trim()
+                runCatching {
+                    java.net.URLDecoder.decode(rawTag, "UTF-8")
+                }.getOrDefault(rawTag).takeIf { it.isNotBlank() }
+            }
+            .distinct()
+            .filter { it.startsWith("test", ignoreCase = true) }
+            .toList()
+        if (tags.isEmpty()) return null
+        return tags.sortedWith { a, b ->
+            compareVersionTags(b, a) ?: 0
+        }.first()
+    }
 
     internal fun parseTagFromReleaseUrl(url: String): String? {
         val marker = "/releases/tag/"
@@ -296,25 +475,28 @@ object AppUpdateManager {
 
     internal fun parseApkAssetFromExpandedAssetsHtml(
         html: String,
-        repoSlug: String
+        repoSlug: String,
+        preferTestApk: Boolean = false
     ): ApkAssetLink? {
         val escapedSlug = Regex.escape(repoSlug)
         val hrefRegex = Regex(
             """href=["'](/$escapedSlug/releases/download/[^"']+\.apk)["']""",
             RegexOption.IGNORE_CASE
         )
-        val match = hrefRegex.find(html) ?: return null
-        val relativePath = match.groupValues[1]
-        val fullUrl = "https://github.com$relativePath"
-        val rawFileName = relativePath.substringAfterLast('/')
-        val decodedName = runCatching {
-            java.net.URLDecoder.decode(rawFileName, "UTF-8")
-        }.getOrDefault(rawFileName)
-        if (decodedName.isBlank()) return null
-        return ApkAssetLink(
-            fileName = decodedName,
-            downloadUrl = fullUrl
-        )
+        val matches = hrefRegex.findAll(html).mapNotNull { match ->
+            val relativePath = match.groupValues[1]
+            val fullUrl = "https://github.com$relativePath"
+            val rawFileName = relativePath.substringAfterLast('/')
+            val decodedName = runCatching {
+                java.net.URLDecoder.decode(rawFileName, "UTF-8")
+            }.getOrDefault(rawFileName)
+            if (decodedName.isBlank()) null else ApkAssetLink(decodedName, fullUrl)
+        }.toList()
+        if (matches.isEmpty()) return null
+        if (preferTestApk) {
+            matches.firstOrNull { it.fileName.contains("test", ignoreCase = true) }?.let { return it }
+        }
+        return matches.first()
     }
 
     internal fun formatRateLimitOrForbiddenMessage(httpCode: Int): String {
@@ -326,17 +508,21 @@ object AppUpdateManager {
         }
     }
 
-    internal fun parseReleaseJson(jsonString: String, repoSlug: String): GitHubReleaseInfo {
+    internal fun parseReleaseJson(
+        jsonString: String,
+        repoSlug: String,
+        preferTestApk: Boolean = false
+    ): GitHubReleaseInfo {
         val json = JSONObject(jsonString)
         val tagName = json.optString("tag_name", "").ifBlank { json.optString("name", "") }
         val releaseName = json.optString("name", tagName).ifBlank { tagName }
         val body = json.optString("body", "").trim()
         val htmlUrl = json.optString("html_url", "").ifBlank { releasesPageUrl(repoSlug) }
+        val isPreRelease = json.optBoolean("prerelease", false) ||
+            tagName.startsWith("test", ignoreCase = true)
 
         val assetsArray = json.optJSONArray("assets")
-        var apkUrl: String? = null
-        var apkName: String? = null
-        var apkSize: Long? = null
+        val apkCandidates = mutableListOf<Triple<String, String, Long?>>()
 
         if (assetsArray != null) {
             for (i in 0 until assetsArray.length()) {
@@ -344,12 +530,17 @@ object AppUpdateManager {
                 val name = asset.optString("name", "")
                 val downloadUrl = asset.optString("browser_download_url", "")
                 if (name.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotBlank()) {
-                    apkUrl = downloadUrl
-                    apkName = name
-                    apkSize = asset.optLong("size", 0L).takeIf { it > 0L }
-                    break
+                    val size = asset.optLong("size", 0L).takeIf { it > 0L }
+                    apkCandidates.add(Triple(name, downloadUrl, size))
                 }
             }
+        }
+
+        val chosenApk = if (preferTestApk || isPreRelease) {
+            apkCandidates.firstOrNull { it.first.contains("test", ignoreCase = true) }
+                ?: apkCandidates.firstOrNull()
+        } else {
+            apkCandidates.firstOrNull()
         }
 
         return GitHubReleaseInfo(
@@ -357,9 +548,10 @@ object AppUpdateManager {
             releaseName = releaseName,
             releaseNotes = body,
             releasePageUrl = htmlUrl,
-            apkDownloadUrl = apkUrl,
-            apkFileName = apkName,
-            apkSizeBytes = apkSize
+            apkDownloadUrl = chosenApk?.second,
+            apkFileName = chosenApk?.first,
+            apkSizeBytes = chosenApk?.third,
+            isPreRelease = isPreRelease
         )
     }
 
@@ -547,7 +739,8 @@ object AppUpdateManager {
                 context.startActivity(permIntent)
                 InstallLaunchResult.NeedsPermission
             }.getOrElse {
-                InstallLaunchResult.Failed("Allow installing unknown apps for Shop Ticker in Settings.")
+                val appTitle = if (isTestBuild()) "Shop Ticker Test" else "Shop Ticker"
+                InstallLaunchResult.Failed("Allow installing unknown apps for $appTitle in Settings.")
             }
         }
 

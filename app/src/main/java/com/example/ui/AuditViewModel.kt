@@ -72,8 +72,8 @@ class AuditViewModel(
         repository.allAuditRecords,
         controls,
         _searchQuery,
-        settingsFlow.map { it.customCategories }.distinctUntilChanged()
-    ) { allRecords, currentControls, query, customCategories ->
+        settingsFlow.map { it.customCategories to it.categoryOrder }.distinctUntilChanged()
+    ) { allRecords, currentControls, query, (customCategories, categoryOrder) ->
         val effectiveControls = currentControls.copy(searchQuery = query)
         val result = AuditAnalytics.analyze(
             allRecords = allRecords,
@@ -84,6 +84,7 @@ class AuditViewModel(
             searchQuery = query,
             categoryCodeFilter = effectiveControls.categoryCodeFilter,
             customCategories = customCategories,
+            categoryOrder = categoryOrder,
             unitFilter = effectiveControls.unitFilter,
             listTitleFilter = effectiveControls.listTitleFilter
         )

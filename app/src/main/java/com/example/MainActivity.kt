@@ -60,14 +60,12 @@ import com.example.ui.HighRefreshRateController
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
 import com.example.ui.NotesViewModel
-import com.example.ui.RecipesViewModel
 import com.example.ui.SettingsViewModel
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListDetailScreen
 import com.example.ui.screens.NoteEditorScreen
-import com.example.ui.screens.RecipeDetailScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.DayCartTheme
 import java.text.SimpleDateFormat
@@ -78,7 +76,6 @@ private const val ROUTE_HOME = "home"
 private const val ROUTE_DETAIL = "detail/{listId}"
 private const val ROUTE_AUDIT = "audit"
 private const val ROUTE_NOTE_EDITOR = "note/{noteId}"
-private const val ROUTE_RECIPE_DETAIL = "recipe/{recipeId}"
 private const val ROUTE_SETTINGS = "settings"
 
 class MainActivity : ComponentActivity() {
@@ -620,6 +617,8 @@ private fun DayCartApp(
                 onStepItemQuantity = detailViewModel::stepItemQuantity,
                 onReorderUncheckedItems = detailViewModel::reorderUncheckedItems,
                 onAddCustomCategory = detailViewModel::addCustomCategory,
+                onUpdateCategoryOrder = detailViewModel::updateCategoryOrder,
+                onResetCategoryOrder = detailViewModel::resetCategoryOrder,
                 onDeleteItem = detailViewModel::deleteItem,
                 onRestoreItem = detailViewModel::restoreItem,
                 onRenameList = detailViewModel::renameList,
@@ -755,44 +754,6 @@ private fun DayCartApp(
                         popUpTo(ROUTE_HOME)
                     }
                 }
-            )
-        }
-
-        composable(
-            route = ROUTE_RECIPE_DETAIL,
-            arguments = listOf(navArgument("recipeId") { type = NavType.LongType })
-        ) { backStackEntry ->
-            val recipeId = backStackEntry.arguments?.getLong("recipeId") ?: return@composable
-            val recipesViewModel: RecipesViewModel = viewModel(
-                factory = RecipesViewModel.Factory(repository)
-            )
-            val recipe by recipesViewModel.observeRecipe(recipeId).collectAsStateWithLifecycle(initialValue = null)
-            val targetLists by recipesViewModel.targetLists.collectAsStateWithLifecycle()
-
-            RecipeDetailScreen(
-                recipe = recipe,
-                settings = settings,
-                targetLists = targetLists,
-                onBack = { navController.popBackStack() },
-                onAdjustServings = recipesViewModel::adjustDesiredServings,
-                onSetMealPlanDay = recipesViewModel::setMealPlanDay,
-                onToggleStepCompleted = recipesViewModel::toggleStepCompleted,
-                onResetProgress = recipesViewModel::resetRecipeProgress,
-                onDeleteRecipe = { id ->
-                    recipesViewModel.deleteRecipe(id) {
-                        navController.popBackStack()
-                    }
-                },
-                onAddIngredientsToList = recipesViewModel::addIngredientsToShoppingList,
-                onOpenShoppingList = { newListId ->
-                    navController.navigate("detail/$newListId")
-                },
-                onUpdateMetadata = recipesViewModel::updateRecipeMetadata,
-                onUpsertIngredient = recipesViewModel::upsertIngredient,
-                onDeleteIngredient = recipesViewModel::deleteIngredient,
-                onUpsertStep = recipesViewModel::upsertStep,
-                onDeleteStep = recipesViewModel::deleteStep,
-                onSetStepCompleted = recipesViewModel::setStepCompleted
             )
         }
     }

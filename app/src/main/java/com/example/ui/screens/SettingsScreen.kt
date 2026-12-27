@@ -71,6 +71,7 @@ import com.example.domain.formatQuantity
 import com.example.ui.CloudSyncStatus
 import com.example.ui.CloudSyncUiState
 import com.example.ui.SettingsViewModel
+import com.example.ui.components.AisleOrderDialog
 import com.example.ui.components.CustomCategoriesDialog
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.SettingsCategoryNavCard
@@ -117,6 +118,7 @@ fun SettingsScreen(
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearListsDialog by remember { mutableStateOf(false) }
     var showCustomCategoriesDialog by remember { mutableStateOf(false) }
+    var showAisleOrderDialog by remember { mutableStateOf(false) }
     var prefixInput by remember(settings.listNamePrefix) {
         mutableStateOf(settings.listNamePrefix)
     }
@@ -164,8 +166,8 @@ fun SettingsScreen(
         "space", "bullet", "category", "infer", "copy", "clipboard"
     )
     val shoppingVisible = matches(
-        "shopping", "item", "category", "categories", "custom", "tag", "filter", "group",
-        "sort", "tick", "ticked", "collapse", "strikethrough", "haptic", "vibration",
+        "shopping", "item", "category", "categories", "custom", "aisle", "route", "tag", "filter",
+        "group", "sort", "tick", "ticked", "collapse", "strikethrough", "haptic", "vibration",
         "swipe", "delete", "confirm"
     )
     val backupVisible = matches(
@@ -393,10 +395,11 @@ fun SettingsScreen(
                             if (shoppingVisible) {
                                 item(key = "nav_shopping") {
                                     val customCount = settings.customCategories.size
+                                    val aisleSuffix = if (settings.categoryOrder.isNotEmpty()) " · Custom aisles" else ""
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.SHOPPING.title,
                                         icon = AppIcons.Checklist,
-                                        summary = "Sort: ${settings.itemSortOrder.label} · $customCount custom categor${if (customCount == 1) "y" else "ies"}",
+                                        summary = "Sort: ${settings.itemSortOrder.label} · $customCount custom categor${if (customCount == 1) "y" else "ies"}$aisleSuffix",
                                         onClick = { selectedCategory = SettingsCategoryPage.SHOPPING },
                                         testTag = "settings_header_shopping"
                                     )
@@ -438,6 +441,7 @@ fun SettingsScreen(
 
                             if (updatesVisible) {
                                 item(key = "nav_updates") {
+                                    val isTestChannel = com.example.data.AppUpdateManager.isTestBuild()
                                     val updateSummary = when (val dl = updateDownloadState) {
                                         is UpdateDownloadState.Downloading -> {
                                             val pct = dl.progress?.let { "${(it * 100).toInt()}%" }
@@ -446,8 +450,16 @@ fun SettingsScreen(
                                         is UpdateDownloadState.ReadyToInstall -> "Ready to install"
                                         else -> when (val state = updateState) {
                                             is UpdateCheckState.UpdateAvailable -> "Update available · ${state.release.tagName}"
-                                            is UpdateCheckState.UpToDate -> "Up to date · v${BuildConfig.VERSION_NAME}"
-                                            else -> "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                            is UpdateCheckState.UpToDate -> if (isTestChannel) {
+                                                "Pre-release up to date · v${BuildConfig.VERSION_NAME}"
+                                            } else {
+                                                "Up to date · v${BuildConfig.VERSION_NAME}"
+                                            }
+                                            else -> if (isTestChannel) {
+                                                "Test pre-release channel · v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                            } else {
+                                                "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                            }
                                         }
                                     }
                                     SettingsCategoryNavCard(
@@ -503,7 +515,8 @@ fun SettingsScreen(
                                         SettingsCategoryPage.SHOPPING -> ShoppingSettingsPageContent(
                                             settings = settings,
                                             viewModel = viewModel,
-                                            onOpenCustomCategories = { showCustomCategoriesDialog = true }
+                                            onOpenCustomCategories = { showCustomCategoriesDialog = true },
+                                            onOpenAisleOrder = { showAisleOrderDialog = true }
                                         )
 
                                         SettingsCategoryPage.BACKUP -> BackupSettingsPageContent(
@@ -599,6 +612,16 @@ fun SettingsScreen(
             onUpdateCategory = viewModel::updateCustomCategory,
             onDeleteCategory = viewModel::deleteCustomCategory,
             onDismiss = { showCustomCategoriesDialog = false }
+        )
+    }
+
+    if (showAisleOrderDialog) {
+        AisleOrderDialog(
+            customCategories = settings.customCategories,
+            currentOrder = settings.categoryOrder,
+            onSaveOrder = viewModel::setCategoryOrder,
+            onResetOrder = viewModel::resetCategoryOrder,
+            onDismiss = { showAisleOrderDialog = false }
         )
     }
 }

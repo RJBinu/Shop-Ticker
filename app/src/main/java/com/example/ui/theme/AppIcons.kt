@@ -2403,6 +2403,89 @@ object AppIcons {
             }
         }.also { _upload = it }
 
+    private var _barChart: ImageVector? = null
+    val BarChart: ImageVector
+        get() = _barChart ?: icon("Rounded.BarChart") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6f, 20f)
+                curveToRelative(-1.1f, 0f, -2f, -0.9f, -2f, -2f)
+                verticalLineToRelative(-7f)
+                curveToRelative(0f, -1.1f, 0.9f, -2f, 2f, -2f)
+                reflectiveCurveToRelative(2f, 0.9f, 2f, 2f)
+                verticalLineToRelative(7f)
+                curveToRelative(0f, 1.1f, -0.9f, 2f, -2f, 2f)
+                close()
+                moveTo(12f, 20f)
+                curveToRelative(-1.1f, 0f, -2f, -0.9f, -2f, -2f)
+                verticalLineTo(6f)
+                curveToRelative(0f, -1.1f, 0.9f, -2f, 2f, -2f)
+                reflectiveCurveToRelative(2f, 0.9f, 2f, 2f)
+                verticalLineToRelative(12f)
+                curveToRelative(0f, 1.1f, -0.9f, 2f, -2f, 2f)
+                close()
+                moveTo(18f, 20f)
+                curveToRelative(-1.1f, 0f, -2f, -0.9f, -2f, -2f)
+                verticalLineToRelative(-4f)
+                curveToRelative(0f, -1.1f, 0.9f, -2f, 2f, -2f)
+                reflectiveCurveToRelative(2f, 0.9f, 2f, 2f)
+                verticalLineToRelative(4f)
+                curveToRelative(0f, 1.1f, -0.9f, 2f, -2f, 2f)
+                close()
+            }
+        }.also { _barChart = it }
+
+    private var _trendingUp: ImageVector? = null
+    val TrendingUp: ImageVector
+        get() = _trendingUp ?: icon("Rounded.TrendingUp", autoMirror = true) {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16.85f, 6.85f)
+                lineToRelative(1.44f, 1.44f)
+                lineToRelative(-4.88f, 4.88f)
+                lineToRelative(-3.29f, -3.29f)
+                curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.41f, 0f)
+                lineToRelative(-6f, 6.01f)
+                curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0f, 1.41f)
+                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0f)
+                lineTo(9.41f, 12f)
+                lineToRelative(3.29f, 3.29f)
+                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0f)
+                lineToRelative(5.59f, -5.58f)
+                lineToRelative(1.44f, 1.44f)
+                curveToRelative(0.31f, 0.31f, 0.85f, 0.09f, 0.85f, -0.35f)
+                verticalLineTo(6.5f)
+                curveToRelative(0f, -0.28f, -0.22f, -0.5f, -0.5f, -0.5f)
+                horizontalLineTo(17.2f)
+                curveToRelative(-0.44f, 0f, -0.67f, 0.54f, -0.35f, 0.85f)
+                close()
+            }
+        }.also { _trendingUp = it }
+
+    private var _trendingDown: ImageVector? = null
+    val TrendingDown: ImageVector
+        get() = _trendingDown ?: icon("Rounded.TrendingDown", autoMirror = true) {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16.85f, 17.15f)
+                lineToRelative(1.44f, -1.44f)
+                lineToRelative(-4.88f, -4.88f)
+                lineToRelative(-3.29f, 3.29f)
+                curveToRelative(-0.39f, 0.39f, -1.02f, 0.39f, -1.41f, 0f)
+                lineToRelative(-6f, -6.01f)
+                curveToRelative(-0.39f, -0.39f, -0.39f, -1.02f, 0f, -1.41f)
+                curveToRelative(0.39f, -0.39f, 1.02f, -0.39f, 1.41f, 0f)
+                lineTo(9.41f, 12f)
+                lineToRelative(3.29f, -3.29f)
+                curveToRelative(0.39f, -0.39f, 1.02f, -0.39f, 1.41f, 0f)
+                lineToRelative(5.59f, 5.58f)
+                lineToRelative(1.44f, -1.44f)
+                curveToRelative(0.31f, -0.31f, 0.85f, -0.09f, 0.85f, 0.35f)
+                verticalLineToRelative(4.3f)
+                curveToRelative(0f, 0.28f, -0.22f, 0.5f, -0.5f, 0.5f)
+                horizontalLineTo(17.2f)
+                curveToRelative(-0.44f, 0f, -0.67f, -0.54f, -0.35f, -0.85f)
+                close()
+            }
+        }.also { _trendingDown = it }
+
     private var _warningAmber: ImageVector? = null
     val WarningAmber: ImageVector
         get() = _warningAmber ?: icon("Rounded.WarningAmber") {
@@ -2434,189 +2517,5 @@ object AppIcons {
                 close()
             }
         }.also { _warningAmber = it }
-
-    private var _restaurantMenu: ImageVector? = null
-    val RestaurantMenu: ImageVector
-        get() = _restaurantMenu ?: icon("Rounded.RestaurantMenu") {
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(8.1f, 13.34f)
-                lineToRelative(2.83f, -2.83f)
-                lineTo(3.91f, 3.5f)
-                curveToRelative(-1.56f, 1.56f, -1.56f, 4.09f, 0f, 5.66f)
-                lineToRelative(4.19f, 4.18f)
-                close()
-                moveTo(14.88f, 11.53f)
-                curveToRelative(1.53f, 0.71f, 3.68f, 0.21f, 5.27f, -1.38f)
-                curveToRelative(1.91f, -1.91f, 2.28f, -4.65f, 0.81f, -6.12f)
-                curveToRelative(-1.46f, -1.46f, -4.2f, -1.1f, -6.12f, 0.81f)
-                curveToRelative(-1.59f, 1.59f, -2.09f, 3.74f, -1.38f, 5.27f)
-                lineTo(3.7f, 19.87f)
-                lineToRelative(1.41f, 1.41f)
-                lineTo(12f, 14.41f)
-                lineToRelative(6.88f, 6.88f)
-                lineToRelative(1.41f, -1.41f)
-                lineTo(13.41f, 13f)
-                lineToRelative(1.47f, -1.47f)
-                close()
-            }
-        }.also { _restaurantMenu = it }
-
-    private var _videoLibrary: ImageVector? = null
-    val VideoLibrary: ImageVector
-        get() = _videoLibrary ?: icon("Rounded.VideoLibrary") {
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(3f, 6f)
-                curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
-                verticalLineToRelative(13f)
-                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
-                horizontalLineToRelative(13f)
-                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
-                reflectiveCurveToRelative(-0.45f, -1f, -1f, -1f)
-                lineTo(5f, 20f)
-                curveToRelative(-0.55f, 0f, -1f, -0.45f, -1f, -1f)
-                lineTo(4f, 7f)
-                curveToRelative(0f, -0.55f, -0.45f, -1f, -1f, -1f)
-                close()
-                moveTo(20f, 2f)
-                lineTo(8f, 2f)
-                curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
-                verticalLineToRelative(12f)
-                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
-                horizontalLineToRelative(12f)
-                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
-                lineTo(22f, 4f)
-                curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
-                close()
-                moveTo(12f, 14.5f)
-                lineTo(12f, 5.5f)
-                curveToRelative(0f, -0.41f, 0.47f, -0.65f, 0.8f, -0.4f)
-                lineToRelative(5.33f, 4f)
-                curveToRelative(0.27f, 0.2f, 0.27f, 0.6f, 0f, 0.8f)
-                lineToRelative(-5.33f, 4f)
-                curveToRelative(-0.33f, 0.25f, -0.8f, 0.01f, -0.8f, -0.4f)
-                close()
-            }
-        }.also { _videoLibrary = it }
-
-    private var _link: ImageVector? = null
-    val Link: ImageVector
-        get() = _link ?: icon("Rounded.Link") {
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(17f, 7f)
-                horizontalLineToRelative(-3f)
-                curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
-                reflectiveCurveToRelative(0.45f, 1f, 1f, 1f)
-                horizontalLineToRelative(3f)
-                curveToRelative(1.65f, 0f, 3f, 1.35f, 3f, 3f)
-                reflectiveCurveToRelative(-1.35f, 3f, -3f, 3f)
-                horizontalLineToRelative(-3f)
-                curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
-                reflectiveCurveToRelative(0.45f, 1f, 1f, 1f)
-                horizontalLineToRelative(3f)
-                curveToRelative(2.76f, 0f, 5f, -2.24f, 5f, -5f)
-                reflectiveCurveToRelative(-2.24f, -5f, -5f, -5f)
-                close()
-                moveTo(8f, 12f)
-                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
-                horizontalLineToRelative(6f)
-                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
-                reflectiveCurveToRelative(-0.45f, -1f, -1f, -1f)
-                lineTo(9f, 11f)
-                curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
-                close()
-                moveTo(10f, 15f)
-                lineTo(7f, 15f)
-                curveToRelative(-1.65f, 0f, -3f, -1.35f, -3f, -3f)
-                reflectiveCurveToRelative(1.35f, -3f, 3f, -3f)
-                horizontalLineToRelative(3f)
-                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
-                reflectiveCurveToRelative(-0.45f, -1f, -1f, -1f)
-                lineTo(7f, 7f)
-                curveToRelative(-2.76f, 0f, -5f, 2.24f, -5f, 5f)
-                reflectiveCurveToRelative(2.24f, 5f, 5f, 5f)
-                horizontalLineToRelative(3f)
-                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
-                reflectiveCurveToRelative(-0.45f, -1f, -1f, -1f)
-                close()
-            }
-        }.also { _link = it }
-
-    private var _playArrow: ImageVector? = null
-    val PlayArrow: ImageVector
-        get() = _playArrow ?: icon("Rounded.PlayArrow") {
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(8f, 6.82f)
-                verticalLineToRelative(10.36f)
-                curveToRelative(0f, 0.79f, 0.87f, 1.27f, 1.54f, 0.84f)
-                lineToRelative(8.14f, -5.18f)
-                curveToRelative(0.62f, -0.39f, 0.62f, -1.29f, 0f, -1.69f)
-                lineTo(9.54f, 5.98f)
-                curveTo(8.87f, 5.55f, 8f, 6.03f, 8f, 6.82f)
-                close()
-            }
-        }.also { _playArrow = it }
-
-    private var _pause: ImageVector? = null
-    val Pause: ImageVector
-        get() = _pause ?: icon("Rounded.Pause") {
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(8f, 19f)
-                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
-                lineTo(10f, 7f)
-                curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
-                reflectiveCurveToRelative(-2f, 0.9f, -2f, 2f)
-                verticalLineToRelative(10f)
-                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
-                close()
-                moveTo(14f, 7f)
-                verticalLineToRelative(10f)
-                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
-                reflectiveCurveToRelative(2f, -0.9f, 2f, -2f)
-                lineTo(18f, 7f)
-                curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
-                reflectiveCurveToRelative(-2f, 0.9f, -2f, 2f)
-                close()
-            }
-        }.also { _pause = it }
-
-    private var _timer: ImageVector? = null
-    val Timer: ImageVector
-        get() = _timer ?: icon("Rounded.Timer") {
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(10f, 3f)
-                horizontalLineToRelative(4f)
-                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
-                reflectiveCurveToRelative(-0.45f, -1f, -1f, -1f)
-                horizontalLineToRelative(-4f)
-                curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
-                reflectiveCurveToRelative(0.45f, 1f, 1f, 1f)
-                close()
-                moveTo(12f, 14f)
-                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
-                lineTo(13f, 9f)
-                curveToRelative(0f, -0.55f, -0.45f, -1f, -1f, -1f)
-                reflectiveCurveToRelative(-1f, 0.45f, -1f, 1f)
-                verticalLineToRelative(4f)
-                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
-                close()
-                moveTo(19.03f, 7.39f)
-                lineToRelative(0.75f, -0.75f)
-                curveToRelative(0.38f, -0.38f, 0.39f, -1.01f, 0f, -1.4f)
-                curveToRelative(-0.39f, -0.39f, -1.01f, -0.38f, -1.4f, 0f)
-                lineToRelative(-0.75f, 0.75f)
-                curveTo(16.07f, 4.74f, 14.12f, 4f, 12f, 4f)
-                curveToRelative(-4.8f, 0f, -8.88f, 3.96f, -9f, 8.76f)
-                curveTo(2.87f, 17.84f, 6.94f, 22f, 12f, 22f)
-                curveToRelative(4.98f, 0f, 9f, -4.03f, 9f, -9f)
-                curveToRelative(0f, -2.12f, -0.74f, -4.07f, -1.97f, -5.61f)
-                close()
-                moveTo(12f, 20f)
-                curveToRelative(-3.87f, 0f, -7f, -3.13f, -7f, -7f)
-                reflectiveCurveToRelative(3.13f, -7f, 7f, -7f)
-                reflectiveCurveToRelative(7f, 3.13f, 7f, 7f)
-                reflectiveCurveToRelative(-3.13f, 7f, -7f, 7f)
-                close()
-            }
-        }.also { _timer = it }
 
 }

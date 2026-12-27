@@ -158,4 +158,19 @@ object ItemSuggestionEngine {
 
         return (prefixMatches + substringMatches).take(limit)
     }
+
+    fun smartRebuyPicks(
+        allSuggestions: List<ItemSuggestion>,
+        existingUncheckedNames: Set<String> = emptySet(),
+        limit: Int = 8
+    ): List<ItemSuggestion> {
+        if (allSuggestions.isEmpty() || limit <= 0) return emptyList()
+        val normalizedExisting = existingUncheckedNames.mapTo(HashSet()) { it.trim().lowercase() }
+        return allSuggestions
+            .asSequence()
+            .filter { it.name.trim().lowercase() !in normalizedExisting }
+            .filter { it.frequency >= 2 || it.lastUsedAt > 0L }
+            .take(limit)
+            .toList()
+    }
 }

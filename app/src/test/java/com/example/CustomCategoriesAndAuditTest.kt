@@ -101,4 +101,26 @@ class CustomCategoriesAndAuditTest {
         assertEquals("Cat Litter", result.filteredEntries.first().itemName)
         assertEquals("Pet Care", result.categoryBreakdown.first().category.label)
     }
+
+    @Test
+    fun `allCategories and sortOrderIndex honor custom aisle order`() {
+        val customs = listOf(petCare, pharmacy)
+        val customOrder = listOf(
+            ShoppingCategory.DAIRY.code,
+            pharmacy.code,
+            ShoppingCategory.PRODUCE.code,
+            ShoppingCategory.OTHER.code
+        )
+
+        val ordered = ShoppingCategory.allCategories(customs, customOrder)
+        assertEquals(ShoppingCategory.DAIRY.code, ordered[0].code)
+        assertEquals(pharmacy.code, ordered[1].code)
+        assertEquals(ShoppingCategory.PRODUCE.code, ordered[2].code)
+        assertEquals(ShoppingCategory.OTHER.code, ordered[3].code)
+        // Unpositioned built-ins and newly added custom categories follow in default relative order
+        assertTrue(
+            ordered.indexOfFirst { it.code == ShoppingCategory.BAKERY.code } <
+                ordered.indexOfFirst { it.code == petCare.code }
+        )
+    }
 }

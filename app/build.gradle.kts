@@ -9,19 +9,20 @@ plugins {
 }
 
 val isTestBuild = providers.gradleProperty("testBuild").orNull?.toBooleanStrictOrNull() ?: false
-val testApplicationId = "com.rj.shopticker.test"
+val resolvedTestApplicationId = "com.rj.shopticker.test"
+val resolvedApplicationId = if (isTestBuild) resolvedTestApplicationId else "com.rj.shopticker"
 val googleServicesJsonText = providers.fileContents(
   layout.projectDirectory.file("google-services.json")
 ).asText.orNull
 val hasTestFirebaseClient = isTestBuild &&
-  googleServicesJsonText?.contains("\"$testApplicationId\"") == true
+  googleServicesJsonText?.contains("\"$resolvedTestApplicationId\"") == true
 
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = if (isTestBuild) testApplicationId else "com.rj.shopticker"
+    applicationId = resolvedApplicationId
     manifestPlaceholders["appLabel"] = if (isTestBuild) "Shop Ticker Test" else "@string/app_name"
     manifestPlaceholders["appIcon"] = if (isTestBuild) "@mipmap/ic_launcher_test" else "@mipmap/ic_launcher"
     manifestPlaceholders["appRoundIcon"] = if (isTestBuild) "@mipmap/ic_launcher_test_round" else "@mipmap/ic_launcher_round"
@@ -29,6 +30,7 @@ android {
     targetSdk = 36
     versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
     versionName = providers.gradleProperty("versionName").orNull?.takeIf { it.isNotBlank() } ?: "1.0"
+    buildConfigField("boolean", "IS_TEST_BUILD", isTestBuild.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -97,7 +99,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 
 if (isTestBuild && !hasTestFirebaseClient) {
   logger.warn(
-    "google-services.json does not register $testApplicationId; skipping Google Services processing so the test build launches in local-only mode."
+    "google-services.json does not register $resolvedTestApplicationId; skipping Google Services processing so the test build launches in local-only mode."
   )
   tasks.configureEach {
     if (name == "processDebugGoogleServices" || name == "processReleaseGoogleServices") {
