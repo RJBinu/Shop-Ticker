@@ -118,7 +118,7 @@ class TrashAndNoteToListTest {
         var emptied = false
 
         composeTestRule.setContent {
-            DayCartTheme(themeMode = ThemeMode.LIQUID_GLASS, dynamicColor = false) {
+            DayCartTheme(themeMode = ThemeMode.SYSTEM, dynamicColor = false) {
                 TrashBinSheet(
                     trashedLists = listOf(sample),
                     onRestoreList = { restoredId = it.list.id },
@@ -158,12 +158,12 @@ class TrashAndNoteToListTest {
         var convertedId: Long? = null
 
         composeTestRule.setContent {
-            DayCartTheme(themeMode = ThemeMode.LIQUID_GLASS, dynamicColor = false) {
+            DayCartTheme(themeMode = ThemeMode.SYSTEM, dynamicColor = false) {
                 NotesTabContent(
                     notes = listOf(noteWithBody, emptyNote),
                     totalCount = 2,
                     searchQuery = "",
-                    settings = AppSettings(themeMode = ThemeMode.LIQUID_GLASS),
+                    settings = AppSettings(themeMode = ThemeMode.SYSTEM),
                     isDark = false,
                     onSearchQueryChange = {},
                     onOpenNote = {},

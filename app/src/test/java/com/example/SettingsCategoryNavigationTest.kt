@@ -76,7 +76,7 @@ class SettingsCategoryNavigationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(SettingsCategoryPage.APPEARANCE.title).assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_page_appearance").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("setting_theme_mode_4").assertExists()
+        composeTestRule.onNodeWithTag("setting_theme_mode_3").assertExists()
 
         // Header back returns to hub without exiting SettingsScreen
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
@@ -123,7 +123,7 @@ class SettingsCategoryNavigationTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("settings_search_input").performTextInput("liquid")
+        composeTestRule.onNodeWithTag("settings_search_input").performTextInput("theme")
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("settings_header_appearance").assertIsDisplayed()

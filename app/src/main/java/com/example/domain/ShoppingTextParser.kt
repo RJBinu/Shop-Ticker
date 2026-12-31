@@ -6,7 +6,8 @@ import androidx.compose.runtime.Immutable
 data class ParsedShoppingItem(
     val name: String,
     val quantity: Double,
-    val unit: String
+    val unit: String,
+    val unitPrice: Double? = null
 )
 
 @Immutable
@@ -88,6 +89,13 @@ object ShoppingTextParser {
     // Leading bullets, checkboxes, or numbered list prefixes like "1.", "2)", "- ", "• ", "[ ] "
     private val bulletPrefixRegex = Regex(
         """^\s*(?:\[\s*[xX✓✔]?\s*\]\s*|[-*•◦▪▸▹✓✔]+\s*|\d+[.)]\s+)"""
+    )
+
+    // Explicit trailing price only when clearly marked with currency symbol, '@', or '='
+    // e.g. "2 kg Apples $4.50", "Milk @ 3.25", "Bread = €2.80", "Eggs £3.50/ea"
+    private val trailingExplicitPriceRegex = Regex(
+        """\s*(?:[@=]\s*(?:[$€£₹¥]|CHF|A\$|C\$)?\s*(\d+(?:[.,]\d{1,2})?)|(?:[$€£₹¥]|CHF|A\$|C\$)\s*(\d+(?:[.,]\d{1,2})?))(?:\s*(?:each|ea|/ea))?\s*$""",
+        RegexOption.IGNORE_CASE
     )
 
     // Leading bare number without unit: e.g. "4 Apples", "2 Bread"
@@ -280,13 +288,26 @@ object ShoppingTextParser {
         val fallbackUnit = options.defaultUnit.trim().ifEmpty { "pcs" }
         val fallbackQty = options.defaultQuantity.takeIf { it > 0.0 } ?: 1.0
 
+        // Extract explicit trailing unit price (only when marked with currency symbol, '@', or '=')
+        // so plain trailing numbers like "Tomatoes 2" continue parsing as quantities.
+        var extractedUnitPrice: Double? = null
+        trailingExplicitPriceRegex.find(line)?.let { match ->
+            val rawPrice = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            val parsedPrice = CurrencyFormatter.parsePrice(rawPrice)
+            val before = line.substring(0, match.range.first).trim()
+            if (parsedPrice != null && before.isNotEmpty()) {
+                extractedUnitPrice = parsedPrice
+                line = before
+            }
+        }
+
         // 1. Leading attached unit: "500g Sugar", "1.5L Milk", "2kg rice"
         leadingAttachedUnitRegex.matchEntire(line)?.let { m ->
             val qty = parseNumber(m.groupValues[1])
             val unit = normalizeUnit(m.groupValues[2])
             val name = cleanItemName(leadingOfRegex.replaceFirst(m.groupValues[3].trim(), ""))
             if (qty != null && qty > 0 && name.isNotEmpty()) {
-                return ParsedShoppingItem(name = name, quantity = qty, unit = unit)
+                return ParsedShoppingItem(name = name, quantity = qty, unit = unit, unitPrice = extractedUnitPrice)
             }
         }
 
@@ -296,7 +317,7 @@ object ShoppingTextParser {
             val qty = parseNumber(rawNum)
             val name = cleanItemName(m.groupValues[3])
             if (qty != null && qty > 0 && name.isNotEmpty()) {
-                return ParsedShoppingItem(name = name, quantity = qty, unit = fallbackUnit)
+                return ParsedShoppingItem(name = name, quantity = qty, unit = fallbackUnit, unitPrice = extractedUnitPrice)
             }
         }
 
@@ -311,7 +332,8 @@ object ShoppingTextParser {
                     return ParsedShoppingItem(
                         name = name,
                         quantity = qty,
-                        unit = normalizeUnit(rawUnit)
+                        unit = normalizeUnit(rawUnit),
+                        unitPrice = extractedUnitPrice
                     )
                 }
             }
@@ -323,7 +345,7 @@ object ShoppingTextParser {
             val qty = parseNumber(m.groupValues[2])
             val unit = normalizeUnit(m.groupValues[3])
             if (qty != null && qty > 0 && name.isNotEmpty()) {
-                return ParsedShoppingItem(name = name, quantity = qty, unit = unit)
+                return ParsedShoppingItem(name = name, quantity = qty, unit = unit, unitPrice = extractedUnitPrice)
             }
         }
 
@@ -333,7 +355,7 @@ object ShoppingTextParser {
             val qty = parseNumber(m.groupValues[2])
             val unit = normalizeUnit(m.groupValues[3])
             if (qty != null && qty > 0 && name.isNotEmpty()) {
-                return ParsedShoppingItem(name = name, quantity = qty, unit = unit)
+                return ParsedShoppingItem(name = name, quantity = qty, unit = unit, unitPrice = extractedUnitPrice)
             }
         }
 
@@ -351,7 +373,7 @@ object ShoppingTextParser {
                 .ifEmpty { if (m.groupValues.size > 5) m.groupValues[5] else "" }
             val qty = parseNumber(rawNum)
             if (qty != null && qty > 0 && name.isNotEmpty()) {
-                return ParsedShoppingItem(name = name, quantity = qty, unit = fallbackUnit)
+                return ParsedShoppingItem(name = name, quantity = qty, unit = fallbackUnit, unitPrice = extractedUnitPrice)
             }
         }
 
@@ -360,14 +382,14 @@ object ShoppingTextParser {
             val qty = parseNumber(m.groupValues[1])
             val name = cleanItemName(m.groupValues[2])
             if (qty != null && qty > 0 && name.isNotEmpty()) {
-                return ParsedShoppingItem(name = name, quantity = qty, unit = fallbackUnit)
+                return ParsedShoppingItem(name = name, quantity = qty, unit = fallbackUnit, unitPrice = extractedUnitPrice)
             }
         }
 
         // 8. Plain text item with no explicit quantity -> configurable default quantity & unit
         val plainName = cleanItemName(line)
         if (plainName.isEmpty()) return null
-        return ParsedShoppingItem(name = plainName, quantity = fallbackQty, unit = fallbackUnit)
+        return ParsedShoppingItem(name = plainName, quantity = fallbackQty, unit = fallbackUnit, unitPrice = extractedUnitPrice)
     }
 
     fun normalizeUnit(rawUnit: String): String {

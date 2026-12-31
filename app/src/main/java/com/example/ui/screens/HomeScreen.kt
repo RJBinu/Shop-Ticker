@@ -102,7 +102,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -141,11 +140,7 @@ import com.example.ui.components.SaveTemplateNameDialog
 import com.example.ui.components.StapleTemplatesSheet
 import com.example.ui.components.TrashBinSheet
 import com.example.ui.components.TrashTab
-import com.example.ui.theme.LiquidGlassBackdrop
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
-import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AppIcons
 
@@ -207,6 +202,7 @@ fun HomeScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRestoreAutoBackup: () -> Unit,
+    onRetryAutoBackup: () -> Unit = {},
     onSelectAuditPeriod: (AuditPeriod) -> Unit,
     onStepAuditPeriod: (Int) -> Unit,
     onSelectAuditViewMode: (AuditViewMode) -> Unit,
@@ -258,9 +254,7 @@ fun HomeScreen(
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.BLACK -> true
-        ThemeMode.LIQUID_GLASS -> systemDark
     }
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     val parserOptions = remember(
         settings.defaultUnit,
@@ -301,20 +295,15 @@ fun HomeScreen(
         )
     }
 
-    LiquidGlassBackdrop(isDark = isDark) {
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (isLiquidGlass) {
-                            LiquidGlassStyle.barColor(isDark)
-                        } else {
-                            MaterialTheme.colorScheme.background
-                        }
-                    ),
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -396,43 +385,12 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = when {
-                                isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
-                                isDark -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                else -> MaterialTheme.colorScheme.secondaryContainer
-                            },
-                            border = when {
-                                isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-                                isDark -> null
-                                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            },
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { showBackupSheet = true }
-                                .testTag("backup_status_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.CloudDone,
-                                    contentDescription = stringResource(R.string.backup_cd),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (settings.autoBackupEnabled) "Backed up" else "Manual",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
+                        BackupHeaderIconButton(
+                            settings = settings,
+                            backupStatus = backupStatus,
+                            isDark = isDark,
+                            onClick = { showBackupSheet = true }
+                        )
                         if (activeTab == HomeTab.LISTS || activeTab == HomeTab.NOTES) {
                             val badgeCount = if (activeTab == HomeTab.NOTES) {
                                 trashedNotes.size
@@ -590,28 +548,33 @@ fun HomeScreen(
             }
         },
         bottomBar = {
-            if (isLiquidGlass) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(30.dp),
-                        color = LiquidGlassStyle.dockColor(isDark),
-                        border = LiquidGlassStyle.borderStroke(isDark = isDark, highlighted = true),
-                        shadowElevation = 0.dp,
+            Surface(
+                color = if (isDark) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                },
+                tonalElevation = if (isDark) 3.dp else 0.dp,
+                shadowElevation = if (isDark) 0.dp else 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = if (isDark) 0.35f else 0.9f
+                        )
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 540.dp)
-                            .liquidGlassSheen(enabled = true, isDark = isDark, cornerRadius = 30.dp)
+                            .windowInsetsPadding(NavigationBarDefaults.windowInsets),
+                        contentAlignment = Alignment.Center
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .widthIn(max = 560.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -663,89 +626,6 @@ fun HomeScreen(
                                     )
                                 }
                             )
-                        }
-                    }
-                }
-            } else {
-                Surface(
-                    color = if (isDark) {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLowest
-                    },
-                    tonalElevation = if (isDark) 3.dp else 0.dp,
-                    shadowElevation = if (isDark) 0.dp else 4.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                alpha = if (isDark) 0.35f else 0.9f
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(NavigationBarDefaults.windowInsets),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 560.dp)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BottomNavPillItem(
-                                    selected = activeTab == HomeTab.LISTS,
-                                    label = stringResource(R.string.tab_lists),
-                                    isDark = isDark,
-                                    onClick = { activeTab = HomeTab.LISTS },
-                                    testTag = "tab_lists",
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (activeTab == HomeTab.LISTS) {
-                                                Icons.Rounded.ShoppingCart
-                                            } else {
-                                                Icons.Outlined.ShoppingCart
-                                            },
-                                            contentDescription = stringResource(R.string.tab_lists),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                )
-
-                                BottomNavPillItem(
-                                    selected = activeTab == HomeTab.AUDIT,
-                                    label = stringResource(R.string.tab_audit),
-                                    isDark = isDark,
-                                    onClick = { activeTab = HomeTab.AUDIT },
-                                    testTag = "tab_audit",
-                                    icon = {
-                                        Icon(
-                                            imageVector = AppIcons.ReceiptLong,
-                                            contentDescription = stringResource(R.string.tab_audit),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                )
-
-                                BottomNavPillItem(
-                                    selected = activeTab == HomeTab.NOTES,
-                                    label = stringResource(R.string.tab_notes),
-                                    isDark = isDark,
-                                    onClick = { activeTab = HomeTab.NOTES },
-                                    testTag = "tab_notes",
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_clipboard_pen),
-                                            contentDescription = stringResource(R.string.tab_notes),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                )
-                            }
                         }
                     }
                 }
@@ -809,15 +689,15 @@ fun HomeScreen(
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = when {
-                                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
-                                        isDark -> Color.Transparent
-                                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                                    focusedContainerColor = if (isDark) {
+                                        Color.Transparent
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLowest
                                     },
-                                    unfocusedContainerColor = when {
-                                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-                                        isDark -> Color.Transparent
-                                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                                    unfocusedContainerColor = if (isDark) {
+                                        Color.Transparent
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLowest
                                     }
                                 ),
                                 modifier = Modifier
@@ -884,12 +764,7 @@ fun HomeScreen(
                                         )
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = if (isLiquidGlass) {
-                                                LiquidGlassStyle.surfaceColor(isDark)
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHighest
-                                            },
-                                            border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest
                                         ) {
                                             Text(
                                                 text = "${lists.size}",
@@ -901,12 +776,7 @@ fun HomeScreen(
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (isLiquidGlass) {
-                                            LiquidGlassStyle.surfaceColor(isDark, elevated = true)
-                                        } else {
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        },
-                                        border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(12.dp))
@@ -1071,7 +941,6 @@ fun HomeScreen(
                 )
             }
         }
-        }
     }
 
     if (showPasteSheet) {
@@ -1111,6 +980,10 @@ fun HomeScreen(
             onRestoreAutoBackup = {
                 showBackupSheet = false
                 onRestoreAutoBackup()
+            },
+            onRetryBackup = {
+                showBackupSheet = false
+                onRetryAutoBackup()
             },
             onDismiss = { showBackupSheet = false }
         )
@@ -1227,21 +1100,14 @@ private fun SpeedDialFabOption(
     testTag: String,
     onClick: () -> Unit
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = if (isLiquidGlass) {
-                LiquidGlassStyle.dockColor(isDark)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
-            shadowElevation = if (isLiquidGlass) 0.dp else 2.dp
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 2.dp
         ) {
             Text(
                 text = label,
@@ -1285,7 +1151,6 @@ private fun ShoppingListCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     val checkedCount = remember(item.items) { item.checkedCount }
     val progressTarget = if (item.totalCount == 0) 0f else {
@@ -1304,18 +1169,10 @@ private fun ShoppingListCard(
         baseCardSurface,
         listTone,
         isDark,
-        isLiquidGlass,
         settings.subtleListColors,
         settings.tintIntensity
     ) {
-        if (isLiquidGlass) {
-            LiquidGlassStyle.tintedSurfaceColor(
-                tone = listTone,
-                isDark = isDark,
-                subtleEnabled = settings.subtleListColors,
-                tintRatio = settings.tintIntensity.ratio
-            )
-        } else if (settings.subtleListColors) {
+        if (settings.subtleListColors) {
             SubtlePalette.blendedSurface(
                 baseSurface = baseCardSurface,
                 tone = listTone,
@@ -1334,22 +1191,10 @@ private fun ShoppingListCard(
         item.list.isPinned,
         listTone,
         isDark,
-        isLiquidGlass,
         outlineVariantColor,
         primaryColor
     ) {
         when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(
-                isDark = isDark,
-                highlighted = item.list.isPinned,
-                accent = if (item.list.isPinned) {
-                    primaryColor
-                } else if (settings.subtleListColors) {
-                    listTone.accent
-                } else {
-                    null
-                }
-            )
             item.list.isPinned -> BorderStroke(1.5.dp, primaryColor.copy(alpha = if (isDark) 0.55f else 0.7f))
             settings.showCardBorders -> {
                 val borderColor = if (settings.subtleListColors) {
@@ -1385,11 +1230,6 @@ private fun ShoppingListCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlassSheen(
-                enabled = isLiquidGlass,
-                isDark = isDark,
-                cornerRadius = cardCornerRadius
-            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -1519,11 +1359,7 @@ private fun ShoppingListCard(
                                 expanded = true,
                                 onDismissRequest = { menuExpanded = false },
                                 shape = RoundedCornerShape(16.dp),
-                                containerColor = if (isLiquidGlass) {
-                                    LiquidGlassStyle.dialogColor(isDark)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                }
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(if (item.list.isPinned) "Unpin list" else "Pin to top") },
@@ -1665,18 +1501,10 @@ private fun ShoppingListCard(
                                 chipBase,
                                 entryTone,
                                 isDark,
-                                isLiquidGlass,
                                 settings.subtleItemColors,
                                 settings.tintIntensity
                             ) {
-                                if (isLiquidGlass) {
-                                    LiquidGlassStyle.tintedSurfaceColor(
-                                        tone = entryTone,
-                                        isDark = isDark,
-                                        subtleEnabled = settings.subtleItemColors,
-                                        tintRatio = settings.tintIntensity.ratio * 0.85f
-                                    )
-                                } else if (settings.subtleItemColors) {
+                                if (settings.subtleItemColors) {
                                     SubtlePalette.blendedSurface(
                                         baseSurface = chipBase,
                                         tone = entryTone,
@@ -1688,23 +1516,15 @@ private fun ShoppingListCard(
                                 }
                             }
                             val chipBorder = remember(
-                                isLiquidGlass,
                                 isDark,
                                 settings.subtleItemColors,
                                 entryTone,
                                 outlineVariantColor
                             ) {
-                                when {
-                                    isLiquidGlass -> BorderStroke(
-                                        1.dp,
-                                        when {
-                                            settings.subtleItemColors -> entryTone.accent.copy(alpha = if (isDark) 0.30f else 0.36f)
-                                            isDark -> Color(0xFFD6EEFF).copy(alpha = 0.24f)
-                                            else -> Color.White.copy(alpha = 0.78f)
-                                        }
-                                    )
-                                    isDark -> null
-                                    else -> BorderStroke(
+                                if (isDark) {
+                                    null
+                                } else {
+                                    BorderStroke(
                                         1.dp,
                                         if (settings.subtleItemColors) {
                                             entryTone.accent.copy(alpha = 0.40f)
@@ -1860,17 +1680,11 @@ fun RenameListDialog(
     onSave: (String) -> Unit
 ) {
     var title by remember(currentTitle) { mutableStateOf(currentTitle) }
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.dialogColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
         title = { Text("Rename List") },
         text = {
             OutlinedTextField(
@@ -1980,3 +1794,71 @@ private fun BottomNavPillItem(
     }
 }
 
+@Composable
+private fun BackupHeaderIconButton(
+    settings: AppSettings,
+    backupStatus: BackupStatus,
+    isDark: Boolean,
+    onClick: () -> Unit
+) {
+    val defaultTint = if (isDark) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val hasError = backupStatus.lastError != null && !backupStatus.isBackingUp
+    val iconVector = when {
+        backupStatus.isBackingUp -> AppIcons.CloudSync
+        hasError -> AppIcons.CloudOff
+        settings.autoBackupEnabled && backupStatus.lastBackupTimestamp != null -> AppIcons.CloudDone
+        settings.autoBackupEnabled -> AppIcons.CloudSync
+        else -> AppIcons.Backup
+    }
+    val targetTint = when {
+        backupStatus.isBackingUp -> MaterialTheme.colorScheme.primary
+        hasError -> MaterialTheme.colorScheme.error
+        settings.autoBackupEnabled && backupStatus.lastBackupTimestamp != null -> MaterialTheme.colorScheme.primary
+        settings.autoBackupEnabled -> defaultTint
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val tint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = tween(180),
+        label = "backup_header_icon_tint"
+    )
+    val contentDescription = when {
+        backupStatus.isBackingUp -> stringResource(R.string.backup_status_syncing_cd)
+        hasError -> "${stringResource(R.string.backup_status_failed_cd)}: ${backupStatus.lastError}"
+        settings.autoBackupEnabled && backupStatus.lastBackupTimestamp != null ->
+            "${stringResource(R.string.backup_status_done_cd)} · ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)}"
+        settings.autoBackupEnabled -> stringResource(R.string.backup_status_pending_cd)
+        backupStatus.lastBackupTimestamp != null ->
+            "${stringResource(R.string.backup_status_manual_cd)} · ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)}"
+        else -> stringResource(R.string.backup_status_manual_cd)
+    }
+
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.testTag("backup_status_button")
+    ) {
+        if (hasError) {
+            BadgedBox(
+                badge = {
+                    Badge(containerColor = MaterialTheme.colorScheme.error)
+                }
+            ) {
+                Icon(
+                    imageVector = iconVector,
+                    contentDescription = contentDescription,
+                    tint = tint
+                )
+            }
+        } else {
+            Icon(
+                imageVector = iconVector,
+                contentDescription = contentDescription,
+                tint = tint
+            )
+        }
+    }
+}

@@ -72,9 +72,6 @@ import com.example.domain.ItemSuggestion
 import com.example.domain.ItemSuggestionEngine
 import com.example.domain.ShoppingCategory
 import com.example.domain.formatQuantityWithUnit
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
 import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -96,7 +93,6 @@ fun StapleTemplatesSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     var editingTemplateId by remember { mutableStateOf<Long?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -111,11 +107,7 @@ fun StapleTemplatesSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.dockColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        }
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
@@ -188,20 +180,11 @@ fun StapleTemplatesSheet(
                 if (templates.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = if (isLiquidGlass) {
-                            LiquidGlassStyle.surfaceColor(isDark)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        border = when {
-                            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-                            isDark -> null
-                            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        },
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = if (isDark) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
-                            .liquidGlassSheen(isLiquidGlass, isDark, 18.dp)
                     ) {
                         Column(
                             modifier = Modifier
@@ -447,20 +430,11 @@ fun StapleTemplatesSheet(
                             }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (isLiquidGlass) {
-                                    LiquidGlassStyle.surfaceColor(isDark)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainer
-                                },
-                                border = when {
-                                    isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-                                    isDark -> null
-                                    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                },
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = if (isDark) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .liquidGlassSheen(isLiquidGlass, isDark, 14.dp)
                                     .clickable(enabled = onUpdateTemplateItem != null) {
                                         editingTemplateItem = templateItem
                                     }
@@ -608,26 +582,20 @@ private fun TemplateCard(
     onDelete: (() -> Unit)?
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val sortedItems = remember(templateWithItems.items) {
         templateWithItems.items.sortedWith(compareBy({ it.sortOrder }, { it.id }))
     }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = when {
-            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-            isDark -> MaterialTheme.colorScheme.surfaceContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-            isDark -> null
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        },
+        border = if (isDark) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlassSheen(isLiquidGlass, isDark, 18.dp)
             .testTag("template_card_${templateWithItems.template.id}")
     ) {
         Column(
@@ -690,11 +658,7 @@ private fun TemplateCard(
                                 expanded = menuOpen,
                                 onDismissRequest = { menuOpen = false },
                                 shape = RoundedCornerShape(16.dp),
-                                containerColor = if (isLiquidGlass) {
-                                    LiquidGlassStyle.dialogColor(isDark)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                }
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 if (canEdit) {
                                     DropdownMenuItem(
@@ -802,17 +766,11 @@ fun SaveTemplateNameDialog(
     onConfirm: (String) -> Unit
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.dialogColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
         title = { Text(title) },
         text = {
             OutlinedTextField(

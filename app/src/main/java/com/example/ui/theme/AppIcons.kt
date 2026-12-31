@@ -878,6 +878,30 @@ object AppIcons {
             }
         }.also { _cloudDone = it }
 
+    private var _cloudOff: ImageVector? = null
+    val CloudOff: ImageVector
+        get() = _cloudOff ?: icon("Rounded.CloudOff") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(19.35f, 10.04f)
+                curveTo(18.67f, 6.59f, 15.64f, 4f, 12f, 4f)
+                curveToRelative(-1.48f, 0f, -2.85f, 0.43f, -4.01f, 1.17f)
+                lineTo(21.92f, 19.10f)
+                curveTo(23.19f, 18.18f, 24f, 16.69f, 24f, 15f)
+                curveToRelative(0f, -2.64f, -2.05f, -4.78f, -4.65f, -4.96f)
+                close()
+                moveTo(5.35f, 8.04f)
+                curveTo(2.34f, 8.36f, 0f, 10.91f, 0f, 14f)
+                curveToRelative(0f, 3.31f, 2.69f, 6f, 6f, 6f)
+                horizontalLineTo(17.31f)
+                close()
+                moveTo(2.29f, 3.71f)
+                arcTo(1f, 1f, 0f, false, true, 3.71f, 2.29f)
+                lineTo(21.71f, 20.29f)
+                arcTo(1f, 1f, 0f, false, true, 20.29f, 21.71f)
+                close()
+            }
+        }.also { _cloudOff = it }
+
     private var _cloudSync: ImageVector? = null
     val CloudSync: ImageVector
         get() = _cloudSync ?: icon("Rounded.CloudSync") {
@@ -2517,5 +2541,71 @@ object AppIcons {
                 close()
             }
         }.also { _warningAmber = it }
+
+    private var _mic: ImageVector? = null
+    val Mic: ImageVector
+        get() = _mic ?: icon("Rounded.Mic") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 14f)
+                curveToRelative(1.66f, 0f, 3f, -1.34f, 3f, -3f)
+                verticalLineTo(5f)
+                curveToRelative(0f, -1.66f, -1.34f, -3f, -3f, -3f)
+                reflectiveCurveTo(9f, 3.34f, 9f, 5f)
+                verticalLineToRelative(6f)
+                curveToRelative(0f, 1.66f, 1.34f, 3f, 3f, 3f)
+                close()
+                moveTo(17.91f, 11f)
+                curveToRelative(-0.49f, 0f, -0.9f, 0.36f, -0.98f, 0.85f)
+                curveTo(16.52f, 14.2f, 14.47f, 16f, 12f, 16f)
+                reflectiveCurveToRelative(-4.52f, -1.8f, -4.93f, -4.15f)
+                curveToRelative(-0.08f, -0.49f, -0.49f, -0.85f, -0.98f, -0.85f)
+                curveToRelative(-0.61f, 0f, -1.09f, 0.54f, -1f, 1.14f)
+                curveToRelative(0.49f, 3f, 2.89f, 5.35f, 5.91f, 5.78f)
+                verticalLineTo(20f)
+                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+                reflectiveCurveToRelative(1f, -0.45f, 1f, -1f)
+                verticalLineToRelative(-2.08f)
+                curveToRelative(3.02f, -0.43f, 5.42f, -2.78f, 5.91f, -5.78f)
+                curveToRelative(0.1f, -0.6f, -0.39f, -1.14f, -1f, -1.14f)
+                close()
+            }
+        }.also { _mic = it }
+
+    private var _accountBalanceWallet: ImageVector? = null
+    val AccountBalanceWallet: ImageVector
+        get() = _accountBalanceWallet ?: icon("Rounded.AccountBalanceWallet") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(10f, 16f)
+                verticalLineTo(8f)
+                curveToRelative(0f, -1.1f, 0.89f, -2f, 2f, -2f)
+                horizontalLineToRelative(9f)
+                verticalLineTo(5f)
+                curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
+                horizontalLineTo(5f)
+                curveToRelative(-1.11f, 0f, -2f, 0.9f, -2f, 2f)
+                verticalLineToRelative(14f)
+                curveToRelative(0f, 1.1f, 0.89f, 2f, 2f, 2f)
+                horizontalLineToRelative(14f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
+                verticalLineToRelative(-1f)
+                horizontalLineToRelative(-9f)
+                curveToRelative(-1.11f, 0f, -2f, -0.9f, -2f, -2f)
+                close()
+                moveTo(13f, 8f)
+                curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
+                verticalLineToRelative(6f)
+                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+                horizontalLineToRelative(9f)
+                verticalLineTo(8f)
+                horizontalLineToRelative(-9f)
+                close()
+                moveTo(16f, 13.5f)
+                curveToRelative(-0.83f, 0f, -1.5f, -0.67f, -1.5f, -1.5f)
+                reflectiveCurveToRelative(0.67f, -1.5f, 1.5f, -1.5f)
+                reflectiveCurveToRelative(1.5f, 0.67f, 1.5f, 1.5f)
+                reflectiveCurveToRelative(-0.67f, 1.5f, -1.5f, 1.5f)
+                close()
+            }
+        }.also { _accountBalanceWallet = it }
 
 }

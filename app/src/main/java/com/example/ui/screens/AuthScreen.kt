@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -51,9 +49,6 @@ import com.example.R
 import com.example.data.ThemeMode
 import com.example.data.cloud.GoogleSignInResult
 import com.example.data.cloud.signInWithGoogleButton
-import com.example.ui.theme.LiquidGlassBackdrop
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AppIcons
 
@@ -69,41 +64,24 @@ fun AuthScreen(
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember(initialError) { mutableStateOf(initialError) }
 
-    val systemDark = isSystemInDarkTheme()
-    val isDark = when (themeMode) {
-        ThemeMode.SYSTEM -> systemDark
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK, ThemeMode.BLACK -> true
-        ThemeMode.LIQUID_GLASS -> systemDark
-    }
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val busy = isSigningIn || isAutoSigningIn
 
-    LiquidGlassBackdrop(isDark = isDark) {
-        Box(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 4.dp,
             modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = if (isLiquidGlass) {
-                    LiquidGlassStyle.surfaceColor(isDark = isDark, elevated = true)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (isLiquidGlass) {
-                    LiquidGlassStyle.borderStroke(isDark = isDark, highlighted = true)
-                } else {
-                    null
-                },
-                tonalElevation = if (isLiquidGlass) 0.dp else 4.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 420.dp)
-            ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -290,7 +268,6 @@ fun AuthScreen(
             }
         }
     }
-}
 
 @Composable
 private fun AuthBenefitRow(

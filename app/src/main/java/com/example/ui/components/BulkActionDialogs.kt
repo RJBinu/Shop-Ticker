@@ -35,9 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ShoppingListWithItems
 import com.example.domain.CategoryInfo
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
 import com.example.ui.theme.AppIcons
 
 @Composable
@@ -52,16 +49,11 @@ fun TargetListPickerDialog(
     icon: androidx.compose.ui.graphics.vector.ImageVector = AppIcons.AddShoppingCart
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.dialogColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
         icon = {
             Icon(
                 imageVector = icon,
@@ -91,9 +83,7 @@ fun TargetListPickerDialog(
                 if (onCreateNewList != null) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(
-                            alpha = if (isLiquidGlass) 0.68f else 0.90f
-                        ),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
                         border = BorderStroke(
                             1.dp,
                             MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.45f else 0.35f)
@@ -140,20 +130,11 @@ fun TargetListPickerDialog(
                             val unchecked = candidate.totalCount - candidate.checkedCount
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (isLiquidGlass) {
-                                    LiquidGlassStyle.innerCardColor(isDark)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLowest
-                                },
-                                border = if (isLiquidGlass) {
-                                    LiquidGlassStyle.borderStroke(isDark)
-                                } else {
-                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                },
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .liquidGlassSheen(isLiquidGlass, isDark, 14.dp)
                                     .clickable { onSelectList(candidate) }
                                     .testTag("target_list_option_${candidate.list.id}")
                             ) {
@@ -213,17 +194,10 @@ fun BulkCategoryPickerDialog(
     onSelectCategory: (CategoryInfo) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.dialogColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
         icon = {
             Icon(
                 imageVector = AppIcons.Category,
@@ -246,20 +220,11 @@ fun BulkCategoryPickerDialog(
                 items(categories, key = { it.code }) { category ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isLiquidGlass) {
-                            LiquidGlassStyle.innerCardColor(isDark)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLowest
-                        },
-                        border = if (isLiquidGlass) {
-                            LiquidGlassStyle.borderStroke(isDark = isDark, accent = category.dotColor)
-                        } else {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        },
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .liquidGlassSheen(isLiquidGlass, isDark, 14.dp)
                             .clickable { onSelectCategory(category) }
                             .testTag("bulk_category_${category.code}")
                     ) {

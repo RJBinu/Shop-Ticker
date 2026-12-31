@@ -47,9 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
 import kotlin.random.Random
 import com.example.ui.theme.AppIcons
 
@@ -95,36 +92,20 @@ fun MathConfirmWarningDialog(
     val isSolved = parsedAnswer != null && parsedAnswer == equation.answer
     val showWrongError = trimmed.isNotEmpty() && !isSolved
 
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = if (isLiquidGlass) {
-                LiquidGlassStyle.dialogColor(isDark)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest
-            },
-            border = if (isLiquidGlass) {
-                LiquidGlassStyle.borderStroke(
-                    isDark = isDark,
-                    highlighted = true,
-                    accent = MaterialTheme.colorScheme.error
-                )
-            } else {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
-            },
-            shadowElevation = if (isLiquidGlass) 0.dp else 8.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+            shadowElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(26.dp))
-                .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 26.dp)
                 .imePadding()
         ) {
             Column(

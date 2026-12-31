@@ -62,6 +62,7 @@ class SettingsRepository(private val context: Context) {
         val CONFIRM_BEFORE_CLEAR_TICKED = booleanPreferencesKey("confirm_before_clear_ticked")
         val CUSTOM_CATEGORIES = stringPreferencesKey("custom_categories_json")
         val CATEGORY_ORDER = stringPreferencesKey("category_order_json")
+        val CURRENCY_SYMBOL = stringPreferencesKey("currency_symbol")
 
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
@@ -117,6 +118,7 @@ class SettingsRepository(private val context: Context) {
             confirmBeforeClearTicked = prefs[Keys.CONFIRM_BEFORE_CLEAR_TICKED] ?: false,
             customCategories = decodeCustomCategories(prefs[Keys.CUSTOM_CATEGORIES]),
             categoryOrder = decodeStringList(prefs[Keys.CATEGORY_ORDER]),
+            currencySymbol = prefs[Keys.CURRENCY_SYMBOL] ?: "$",
 
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             autoBackupFolderUri = prefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
@@ -168,6 +170,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setHapticFeedback(value: Boolean) = update { it[Keys.HAPTIC_FEEDBACK] = value }
     suspend fun setSwipeToDeleteEnabled(value: Boolean) = update { it[Keys.SWIPE_TO_DELETE_ENABLED] = value }
     suspend fun setConfirmBeforeClearTicked(value: Boolean) = update { it[Keys.CONFIRM_BEFORE_CLEAR_TICKED] = value }
+    suspend fun setCurrencySymbol(value: String) = update {
+        it[Keys.CURRENCY_SYMBOL] = value.trim().ifEmpty { "$" }.take(5)
+    }
 
     suspend fun addCustomCategory(label: String, colorIndex: Int): CustomCategory? {
         val cleanLabel = label.trim().take(28)

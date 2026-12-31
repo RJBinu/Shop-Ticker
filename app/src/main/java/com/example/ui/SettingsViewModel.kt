@@ -122,6 +122,9 @@ class SettingsViewModel(
     fun setConfirmBeforeClearTicked(enabled: Boolean) = launch {
         settingsRepository.setConfirmBeforeClearTicked(enabled)
     }
+    fun setCurrencySymbol(symbol: String) = launch {
+        settingsRepository.setCurrencySymbol(symbol)
+    }
 
     fun addCustomCategory(label: String, colorIndex: Int) = launch {
         val created = settingsRepository.addCustomCategory(label, colorIndex)

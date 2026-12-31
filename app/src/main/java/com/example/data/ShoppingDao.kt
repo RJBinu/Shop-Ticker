@@ -53,6 +53,9 @@ interface ShoppingDao {
     @Query("UPDATE shopping_lists SET isPinned = :pinned WHERE id = :listId")
     suspend fun updateListPinned(listId: Long, pinned: Boolean)
 
+    @Query("UPDATE shopping_lists SET budget = :budget, updatedAt = :updatedAt WHERE id = :listId")
+    suspend fun updateListBudget(listId: Long, budget: Double?, updatedAt: Long)
+
     @Query("UPDATE shopping_lists SET deletedAt = :deletedAt, isPinned = 0 WHERE id = :listId")
     suspend fun moveListToTrash(listId: Long, deletedAt: Long)
 
@@ -79,6 +82,9 @@ interface ShoppingDao {
 
     @Query("UPDATE shopping_items SET sortOrder = :sortOrder WHERE id = :itemId")
     suspend fun updateItemSortOrder(itemId: Long, sortOrder: Int)
+
+    @Query("UPDATE shopping_items SET unitPrice = :unitPrice WHERE id = :itemId")
+    suspend fun updateItemUnitPrice(itemId: Long, unitPrice: Double?)
 
     @Transaction
     suspend fun reorderItems(orderedIds: List<Long>) {
@@ -135,7 +141,7 @@ interface ShoppingDao {
     @Query(
         """
         UPDATE shopped_audit_log
-        SET itemName = :name, quantity = :quantity, unit = :unit, category = :category
+        SET itemName = :name, quantity = :quantity, unit = :unit, category = :category, unitPrice = :unitPrice
         WHERE sourceItemId = :sourceItemId
         """
     )
@@ -144,8 +150,12 @@ interface ShoppingDao {
         name: String,
         quantity: Double,
         unit: String,
-        category: String
+        category: String,
+        unitPrice: Double? = null
     )
+
+    @Query("UPDATE shopped_audit_log SET unitPrice = :unitPrice WHERE sourceItemId = :sourceItemId")
+    suspend fun updateAuditPriceForSourceItem(sourceItemId: Long, unitPrice: Double?)
 
     @Query("DELETE FROM shopped_audit_log WHERE id = :auditId")
     suspend fun deleteAuditRecordById(auditId: Long)
@@ -303,7 +313,8 @@ interface ShoppingDao {
                                 quantity = checkedItem.quantity,
                                 unit = checkedItem.unit,
                                 category = checkedItem.category,
-                                shoppedAt = checkedItem.checkedAt ?: list.updatedAt
+                                shoppedAt = checkedItem.checkedAt ?: list.updatedAt,
+                                unitPrice = checkedItem.unitPrice
                             )
                         )
                     }

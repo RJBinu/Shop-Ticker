@@ -1,11 +1,13 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -82,19 +84,19 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -142,13 +144,13 @@ import com.example.data.ShoppingListWithItems
 import com.example.data.StapleTemplateWithItems
 import com.example.data.ThemeMode
 import com.example.domain.CategoryInfo
+import com.example.domain.CurrencyFormatter
 import com.example.domain.DayNameFormatter
 import com.example.domain.ItemSuggestion
 import com.example.domain.ItemSuggestionEngine
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingUnit
-import com.example.domain.formatQuantity
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.ListDetailUiState
 import com.example.ui.components.AisleOrderDialog
@@ -160,11 +162,7 @@ import com.example.ui.components.PasteListSheet
 import com.example.ui.components.SaveTemplateNameDialog
 import com.example.ui.components.StapleTemplatesSheet
 import com.example.ui.components.TargetListPickerDialog
-import com.example.ui.theme.LiquidGlassBackdrop
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
-import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -210,7 +208,18 @@ fun ListDetailScreen(
     onBuildCopyText: () -> String,
     onOpenSettings: () -> Unit,
     onUpdateCategoryOrder: (List<String>) -> Unit = {},
-    onResetCategoryOrder: () -> Unit = {}
+    onResetCategoryOrder: () -> Unit = {},
+    onUpdateListBudget: (Double?) -> Unit = {},
+    onUpdateItemUnitPrice: (ShoppingItemEntity, Double?) -> Unit = { _, _ -> },
+    onAddQuickItemWithPrice: ((
+        rawInput: String,
+        overrideQty: Double?,
+        overrideUnit: String?,
+        overrideCategory: String?,
+        overrideNote: String,
+        overrideUnitPrice: Double?
+    ) -> Unit)? = null,
+    onUpdateItemDetailsWithPrice: ((ShoppingItemEntity, String, Double, String, String, String, Double?) -> Unit)? = null
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -224,9 +233,7 @@ fun ListDetailScreen(
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.BLACK -> true
-        ThemeMode.LIQUID_GLASS -> systemDark
     }
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -242,6 +249,7 @@ fun ListDetailScreen(
     var showBulkCategoryDialog by remember { mutableStateOf(false) }
     var showBulkMoveDialog by remember { mutableStateOf(false) }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var activeDetailTab by rememberSaveable { mutableIntStateOf(0) }
     var showCheckedSection by remember(s.collapseTickedByDefault) {
         mutableStateOf(!s.collapseTickedByDefault)
     }
@@ -306,10 +314,41 @@ fun ListDetailScreen(
     }
     var quickInput by remember { mutableStateOf("") }
     var quickNote by remember { mutableStateOf("") }
+    var quickPriceInput by remember { mutableStateOf("") }
     var selectedUnitOverride by remember { mutableStateOf<String?>(null) }
     var selectedCategoryCodeOverride by remember { mutableStateOf<String?>(null) }
     var manualQtyOverride by remember { mutableDoubleStateOf(1.0) }
     var useManualQty by remember { mutableStateOf(false) }
+
+    val voiceInputLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                quickInput = if (quickInput.isBlank()) spoken else "${quickInput.trim()} $spoken"
+                showQuickAddBar = true
+            }
+        }
+    }
+
+    fun launchVoiceQuickAdd() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say item, quantity, or price")
+        }
+        try {
+            voiceInputLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Voice input is not available on this device")
+            }
+        }
+    }
 
     fun closeQuickAddBar() {
         focusManager.clearFocus(force = true)
@@ -366,6 +405,7 @@ fun ListDetailScreen(
     fun resetQuickAddFields() {
         quickInput = ""
         quickNote = ""
+        quickPriceInput = ""
         selectedUnitOverride = null
         selectedCategoryCodeOverride = null
         manualQtyOverride = 1.0
@@ -375,13 +415,26 @@ fun ListDetailScreen(
     fun submitQuickAdd() {
         val trimmed = quickInput.trim()
         if (trimmed.isEmpty()) return
-        onAddQuickItem(
-            trimmed,
-            if (useManualQty) manualQtyOverride else null,
-            selectedUnitOverride,
-            selectedCategoryCodeOverride,
-            quickNote.trim()
-        )
+        val parsedPrice = CurrencyFormatter.parsePrice(quickPriceInput)
+        val qtyArg = if (useManualQty) manualQtyOverride else null
+        if (onAddQuickItemWithPrice != null) {
+            onAddQuickItemWithPrice(
+                trimmed,
+                qtyArg,
+                selectedUnitOverride,
+                selectedCategoryCodeOverride,
+                quickNote.trim(),
+                parsedPrice
+            )
+        } else {
+            onAddQuickItem(
+                trimmed,
+                qtyArg,
+                selectedUnitOverride,
+                selectedCategoryCodeOverride,
+                quickNote.trim()
+            )
+        }
         resetQuickAddFields()
     }
 
@@ -433,20 +486,15 @@ fun ListDetailScreen(
         }
     }
 
-    LiquidGlassBackdrop(isDark = isDark) {
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (isLiquidGlass) {
-                            LiquidGlassStyle.barColor(isDark)
-                        } else {
-                            MaterialTheme.colorScheme.background
-                        }
-                    ),
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     if (selectionMode) {
                         IconButton(
@@ -607,11 +655,7 @@ fun ListDetailScreen(
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false },
                                 shape = RoundedCornerShape(16.dp),
-                                containerColor = if (isLiquidGlass) {
-                                    LiquidGlassStyle.dialogColor(isDark)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                }
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 DropdownMenuItem(
                                     text = { Text("Select items") },
@@ -820,7 +864,6 @@ fun ListDetailScreen(
             ) {
                 BulkSelectionActionBar(
                     selectedCount = selectedItemIds.size,
-                    isDark = isDark,
                     onRecategorize = { showBulkCategoryDialog = true },
                     onMove = { showBulkMoveDialog = true },
                     onDelete = { showBulkDeleteConfirm = true }
@@ -833,10 +876,13 @@ fun ListDetailScreen(
             ) {
                 QuickAddItemBar(
                     isDark = isDark,
+                    currencySymbol = s.currencySymbol,
                     input = quickInput,
                     onInputChange = { quickInput = it },
                     note = quickNote,
                     onNoteChange = { quickNote = it.take(160) },
+                    priceInput = quickPriceInput,
+                    onPriceInputChange = { quickPriceInput = it.take(12) },
                     suggestions = matchingSuggestions,
                     smartRebuyPicks = smartRebuyPicks,
                     customCategories = s.customCategories,
@@ -861,6 +907,7 @@ fun ListDetailScreen(
                             if (delta > 0) manualQtyOverride + step else manualQtyOverride - step
                         manualQtyOverride = next.coerceAtLeast(step)
                     },
+                    onVoiceInput = ::launchVoiceQuickAdd,
                     onSubmit = ::submitQuickAdd,
                     onClose = ::closeQuickAddBar
                 )
@@ -878,30 +925,78 @@ fun ListDetailScreen(
                     .widthIn(max = 720.dp)
                     .align(Alignment.TopCenter)
             ) {
+                if (!selectionMode) {
+                    val budgetLabel = if (uiState.totalEstimatedCost > 0.0) {
+                        "Budget · ${CurrencyFormatter.format(uiState.totalEstimatedCost, s.currencySymbol)}"
+                    } else {
+                        "Budget"
+                    }
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        SegmentedButton(
+                            selected = activeDetailTab == 0,
+                            onClick = { activeDetailTab = 0 },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            icon = {
+                                Icon(
+                                    imageVector = AppIcons.Checklist,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("detail_tab_checklist")
+                        ) {
+                            Text("Checklist", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        SegmentedButton(
+                            selected = activeDetailTab == 1,
+                            onClick = { activeDetailTab = 1 },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            icon = {
+                                Icon(
+                                    imageVector = AppIcons.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("detail_tab_budget")
+                        ) {
+                            Text(budgetLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (!selectionMode && activeDetailTab == 1) {
+                    ListDetailBudgetTab(
+                        uiState = uiState,
+                        isDark = isDark,
+                        onUpdateListBudget = onUpdateListBudget,
+                        onUpdateItemUnitPrice = onUpdateItemUnitPrice,
+                        bottomPadding = PaddingValues(bottom = if (showQuickAddBar) 20.dp else 96.dp)
+                    )
+                } else {
                 // Progress strip
                 if (uiState.totalCount > 0 && s.showProgressBars) {
                     val allDone = uiState.checkedCount == uiState.totalCount
                     val progressCornerRadius = s.cardCornerStyle.radiusDp.dp
                     Surface(
-                        color = when {
-                            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-                            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                        color = if (isDark) {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest
                         },
-                        border = when {
-                            isLiquidGlass -> LiquidGlassStyle.borderStroke(
-                                isDark = isDark,
-                                highlighted = allDone,
-                                accent = if (allDone) MaterialTheme.colorScheme.primary else null
-                            )
-                            isDark -> null
-                            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        border = if (isDark) {
+                            null
+                        } else {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         },
                         shape = RoundedCornerShape(progressCornerRadius),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .liquidGlassSheen(isLiquidGlass, isDark, progressCornerRadius)
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1474,8 +1569,8 @@ fun ListDetailScreen(
                         }
                     }
                 }
+                }
             }
-        }
         }
     }
 
@@ -1493,12 +1588,8 @@ fun ListDetailScreen(
     if (showClearTickedConfirm) {
         AlertDialog(
             onDismissRequest = { showClearTickedConfirm = false },
-            containerColor = if (isLiquidGlass) {
-                LiquidGlassStyle.dialogColor(isDark)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
             title = { Text("Delete ticked items?") },
             text = { Text("Remove all ${uiState.checkedCount} ticked items from this list?") },
             confirmButton = {
@@ -1524,12 +1615,8 @@ fun ListDetailScreen(
         val deleteCount = selectedItemIds.size
         AlertDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
-            containerColor = if (isLiquidGlass) {
-                LiquidGlassStyle.dialogColor(isDark)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
             title = { Text("Delete $deleteCount selected item${if (deleteCount == 1) "" else "s"}?") },
             text = { Text("These items will be permanently removed from \"${uiState.listTitle}\".") },
             confirmButton = {
@@ -1690,11 +1777,20 @@ fun ListDetailScreen(
         ItemQuantityDialog(
             item = item,
             customCategories = s.customCategories,
+            currencySymbol = s.currencySymbol,
             onAddCustomCategory = onAddCustomCategory,
             onDismiss = { editingItem = null },
             onSave = { newName, newQty, newUnit, newCategory, newNote ->
                 onUpdateItemDetails(item, newName, newQty, newUnit, newCategory, newNote)
                 editingItem = null
+            },
+            onSaveWithPrice = if (onUpdateItemDetailsWithPrice != null) {
+                { newName, newQty, newUnit, newCategory, newNote, newPrice ->
+                    onUpdateItemDetailsWithPrice(item, newName, newQty, newUnit, newCategory, newNote, newPrice)
+                    editingItem = null
+                }
+            } else {
+                null
             },
             onDelete = if (!s.swipeToDeleteEnabled) {
                 {
@@ -1728,1049 +1824,3 @@ fun ListDetailScreen(
     }
 }
 
-@Composable
-private fun BulkSelectionActionBar(
-    selectedCount: Int,
-    isDark: Boolean,
-    onRecategorize: () -> Unit,
-    onMove: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val enabled = selectedCount > 0
-    Surface(
-        color = if (isLiquidGlass) {
-            LiquidGlassStyle.barColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
-        tonalElevation = if (isLiquidGlass) 0.dp else 3.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .testTag("bulk_action_bar")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 720.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FilledTonalButton(
-                onClick = onRecategorize,
-                enabled = enabled,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("bulk_action_category")
-            ) {
-                Icon(
-                    imageVector = AppIcons.Category,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Category", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            FilledTonalButton(
-                onClick = onMove,
-                enabled = enabled,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("bulk_action_move")
-            ) {
-                Icon(
-                    imageVector = AppIcons.DriveFileMove,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Move", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            FilledTonalButton(
-                onClick = onDelete,
-                enabled = enabled,
-                shape = RoundedCornerShape(14.dp),
-                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(
-                        alpha = if (enabled) 0.9f else 0.4f
-                    ),
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("bulk_action_delete")
-            ) {
-                Icon(
-                    imageVector = AppIcons.DeleteOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Delete", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-private const val CHECKLIST_ENTER_MS = 220
-private const val CHECKLIST_CHECK_EXIT_MS = 185
-private const val CHECKLIST_DELETE_EXIT_MS = 210
-
-private val ChecklistPlacementSpec = spring<IntOffset>(
-    stiffness = Spring.StiffnessMediumLow,
-    dampingRatio = Spring.DampingRatioNoBouncy
-)
-private val ChecklistFadeInSpec = tween<Float>(
-    durationMillis = CHECKLIST_ENTER_MS,
-    easing = FastOutSlowInEasing
-)
-private val ChecklistFadeOutSpec = tween<Float>(
-    durationMillis = CHECKLIST_CHECK_EXIT_MS,
-    easing = FastOutSlowInEasing
-)
-
-private enum class ChecklistExitMode {
-    NONE,
-    CHECK_TOGGLE,
-    DELETE
-}
-
-private class InitialItemKeysHolder {
-    var seeded: Boolean = false
-    val keys: MutableSet<String> = mutableSetOf()
-}
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
-@Composable
-private fun ShoppingItemRow(
-    item: ShoppingItemEntity,
-    settings: AppSettings,
-    isDark: Boolean,
-    showCategoryTag: Boolean,
-    showDragHandle: Boolean,
-    selectionMode: Boolean = false,
-    isSelected: Boolean = false,
-    onToggleSelection: () -> Unit = {},
-    isDragging: Boolean,
-    isAnyDragging: Boolean,
-    dragOffsetY: Float,
-    isStepperExpanded: Boolean,
-    onOpenStepper: () -> Unit,
-    onCloseStepper: () -> Unit,
-    onStepQuantity: (Int) -> Unit,
-    onDragStart: () -> Unit,
-    onDragDelta: (Float) -> Unit,
-    onDragEnd: () -> Unit,
-    onToggle: () -> Unit,
-    onEditItem: () -> Unit,
-    onDelete: () -> Unit,
-    animateEntry: Boolean = false,
-    onEntryShown: () -> Unit = {},
-    commitScope: CoroutineScope? = null,
-    modifier: Modifier = Modifier
-) {
-    val haptics = LocalHapticFeedback.current
-    val localScope = rememberCoroutineScope()
-    val rowScope = commitScope ?: localScope
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
-    val currentOnDragDelta by rememberUpdatedState(onDragDelta)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-
-    var exitMode by remember(item.id, item.isChecked) { mutableStateOf(ChecklistExitMode.NONE) }
-    val visibilityState = remember(item.id, item.isChecked) {
-        MutableTransitionState(!animateEntry).apply {
-            targetState = true
-        }
-    }
-    LaunchedEffect(item.id, item.isChecked, animateEntry) {
-        if (animateEntry) {
-            onEntryShown()
-        }
-    }
-
-    val displayChecked = if (exitMode == ChecklistExitMode.CHECK_TOGGLE) {
-        !item.isChecked
-    } else {
-        item.isChecked
-    }
-    val checkIconScale by animateFloatAsState(
-        targetValue = if (exitMode == ChecklistExitMode.CHECK_TOGGLE) 1.18f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "check_icon_scale"
-    )
-
-    fun triggerAnimatedToggle() {
-        if (exitMode != ChecklistExitMode.NONE) return
-        if (settings.hapticFeedback) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-        exitMode = ChecklistExitMode.CHECK_TOGGLE
-        visibilityState.targetState = false
-        rowScope.launch {
-            delay(CHECKLIST_CHECK_EXIT_MS.toLong())
-            onToggle()
-        }
-    }
-
-    fun triggerAnimatedDelete() {
-        if (exitMode != ChecklistExitMode.NONE) return
-        if (settings.hapticFeedback) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        }
-        exitMode = ChecklistExitMode.DELETE
-        visibilityState.targetState = false
-        rowScope.launch {
-            delay(CHECKLIST_DELETE_EXIT_MS.toLong())
-            onDelete()
-        }
-    }
-
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (settings.swipeToDeleteEnabled && !isAnyDragging && value == SwipeToDismissBoxValue.EndToStart) {
-                if (settings.hapticFeedback) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                }
-                onDelete()
-                true
-            } else {
-                false
-            }
-        }
-    )
-
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val itemTone = remember(item.id, item.createdAt, item.sortOrder) {
-        SubtlePalette.toneForItem(item.id, item.createdAt, item.sortOrder)
-    }
-    val uncheckedBase = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    }
-    val checkedBase = MaterialTheme.colorScheme.surfaceContainerLow
-    val uncheckedBg = remember(
-        uncheckedBase,
-        itemTone,
-        isDark,
-        isLiquidGlass,
-        settings.subtleItemColors,
-        settings.tintIntensity
-    ) {
-        if (isLiquidGlass) {
-            LiquidGlassStyle.tintedSurfaceColor(
-                tone = itemTone,
-                isDark = isDark,
-                subtleEnabled = settings.subtleItemColors,
-                tintRatio = settings.tintIntensity.ratio
-            )
-        } else if (settings.subtleItemColors) {
-            SubtlePalette.blendedSurface(
-                baseSurface = uncheckedBase,
-                tone = itemTone,
-                isDark = isDark,
-                ratio = settings.tintIntensity.ratio
-            )
-        } else {
-            uncheckedBase
-        }
-    }
-    val checkedBg = remember(
-        checkedBase,
-        itemTone,
-        isDark,
-        isLiquidGlass,
-        settings.subtleItemColors,
-        settings.tintIntensity
-    ) {
-        if (isLiquidGlass) {
-            LiquidGlassStyle.tintedSurfaceColor(
-                tone = itemTone,
-                isDark = isDark,
-                subtleEnabled = settings.subtleItemColors,
-                tintRatio = settings.tintIntensity.ratio * 0.42f
-            ).copy(alpha = if (isDark) 0.46f else 0.44f)
-        } else if (settings.subtleItemColors) {
-            SubtlePalette.blendedSurface(
-                baseSurface = checkedBase,
-                tone = itemTone,
-                isDark = isDark,
-                ratio = settings.tintIntensity.ratio * 0.42f
-            )
-        } else {
-            checkedBase
-        }
-    }
-
-    val containerColor by animateColorAsState(
-        targetValue = if (displayChecked) checkedBg else uncheckedBg,
-        animationSpec = tween(140),
-        label = "item_bg"
-    )
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (displayChecked) {
-            if (isDark) 0.58f else 0.72f
-        } else {
-            1f
-        },
-        animationSpec = tween(140),
-        label = "item_alpha"
-    )
-    val category = remember(item.category, settings.customCategories) {
-        ShoppingCategory.resolve(item.category, settings.customCategories)
-    }
-    val formattedQty = remember(item.quantity, item.unit) {
-        formatQuantityWithUnit(item.quantity, item.unit)
-    }
-    val cornerShape = remember(settings.cardCornerStyle) {
-        RoundedCornerShape(settings.cardCornerStyle.radiusDp.dp)
-    }
-    val rowPadding = when (settings.cardDensity) {
-        CardDensity.COMPACT -> PaddingValues(start = 4.dp, end = 8.dp, top = 0.dp, bottom = 0.dp)
-        CardDensity.STANDARD -> PaddingValues(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
-        CardDensity.COMFORTABLE -> PaddingValues(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-    }
-
-    val enterTransition = fadeIn(animationSpec = ChecklistFadeInSpec) +
-        expandVertically(
-            animationSpec = spring(
-                stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = Spring.DampingRatioNoBouncy
-            ),
-            expandFrom = Alignment.Top,
-            clip = !isDragging
-        ) +
-        scaleIn(
-            initialScale = 0.95f,
-            animationSpec = ChecklistFadeInSpec
-        )
-    val exitTransition = when (exitMode) {
-        ChecklistExitMode.DELETE ->
-            fadeOut(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
-                slideOutHorizontally(
-                    animationSpec = tween(CHECKLIST_DELETE_EXIT_MS, easing = FastOutSlowInEasing)
-                ) { fullWidth -> -fullWidth / 4 } +
-                shrinkVertically(
-                    animationSpec = tween(CHECKLIST_DELETE_EXIT_MS, easing = FastOutSlowInEasing),
-                    shrinkTowards = Alignment.Top
-                )
-        ChecklistExitMode.CHECK_TOGGLE, ChecklistExitMode.NONE ->
-            fadeOut(animationSpec = ChecklistFadeOutSpec) +
-                shrinkVertically(
-                    animationSpec = tween(CHECKLIST_CHECK_EXIT_MS, easing = FastOutSlowInEasing),
-                    shrinkTowards = Alignment.Top
-                ) +
-                scaleOut(
-                    targetScale = 0.94f,
-                    animationSpec = ChecklistFadeOutSpec
-                )
-    }
-
-    AnimatedVisibility(
-        visibleState = visibilityState,
-        enter = enterTransition,
-        exit = exitTransition,
-        modifier = modifier.fillMaxWidth()
-    ) {
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = settings.swipeToDeleteEnabled && !isAnyDragging && !selectionMode && exitMode == ChecklistExitMode.NONE,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                translationY = dragOffsetY
-                val scale = if (isDragging) 1.02f else 1f
-                scaleX = scale
-                scaleY = scale
-            }
-            .testTag("swipe_item_${item.id}"),
-        backgroundContent = {
-            val isArmed = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
-            val swipeBgColor = if (isArmed) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHighest
-            }
-            val swipeIconTint = if (isArmed) {
-                MaterialTheme.colorScheme.onErrorContainer
-            } else {
-                MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(cornerShape)
-                    .background(swipeBgColor)
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Icon(
-                    imageVector = AppIcons.DeleteOutline,
-                    contentDescription = stringResource(R.string.delete_item_cd),
-                    tint = swipeIconTint
-                )
-            }
-        }
-    ) {
-        val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
-        val primaryColor = MaterialTheme.colorScheme.primary
-        val rowCornerRadius = settings.cardCornerStyle.radiusDp.dp
-        val rowBorder = remember(
-            settings.showCardBorders,
-            displayChecked,
-            isDragging,
-            isSelected,
-            selectionMode,
-            isDark,
-            isLiquidGlass,
-            settings.subtleItemColors,
-            itemTone,
-            outlineVariantColor,
-            primaryColor
-        ) {
-            when {
-                isDragging || (selectionMode && isSelected) -> BorderStroke(1.8.dp, primaryColor)
-                isLiquidGlass -> LiquidGlassStyle.borderStroke(
-                    isDark = isDark,
-                    accent = if (settings.subtleItemColors && !displayChecked) itemTone.accent else null
-                )
-                !settings.showCardBorders -> null
-                displayChecked && isDark -> null
-                displayChecked -> BorderStroke(1.dp, outlineVariantColor.copy(alpha = 0.7f))
-                else -> {
-                    val borderColor = if (settings.subtleItemColors) {
-                        itemTone.accent.copy(alpha = if (isDark) 0.22f else 0.42f)
-                    } else {
-                        outlineVariantColor
-                    }
-                    BorderStroke(1.dp, borderColor)
-                }
-            }
-        }
-
-        Surface(
-            shape = cornerShape,
-            color = containerColor,
-            border = rowBorder,
-            shadowElevation = if (isDragging) 8.dp else 0.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cornerShape)
-                .liquidGlassSheen(
-                    enabled = isLiquidGlass && !displayChecked,
-                    isDark = isDark,
-                    cornerRadius = rowCornerRadius
-                )
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {
-                        if (selectionMode) {
-                            onToggleSelection()
-                        } else if (isStepperExpanded) {
-                            onCloseStepper()
-                        }
-                    },
-                    onLongClick = {
-                        if (selectionMode) {
-                            onToggleSelection()
-                        } else {
-                            if (settings.hapticFeedback) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            }
-                            onEditItem()
-                        }
-                    },
-                    onLongClickLabel = if (selectionMode) "Toggle ${item.name} selection" else "Edit ${item.name}"
-                )
-                .testTag("shopping_item_row_${item.id}")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(rowPadding),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = {
-                        if (selectionMode) {
-                            onToggleSelection()
-                        } else {
-                            triggerAnimatedToggle()
-                        }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .alpha(if (selectionMode) 1f else contentAlpha)
-                        .testTag(if (selectionMode) "select_item_${item.id}" else "tick_item_${item.id}")
-                ) {
-                    Icon(
-                        imageVector = when {
-                            selectionMode && isSelected -> AppIcons.CheckBox
-                            selectionMode -> AppIcons.CheckBoxOutlineBlank
-                            displayChecked -> Icons.Rounded.CheckCircle
-                            else -> AppIcons.CircleOutlined
-                        },
-                        contentDescription = when {
-                            selectionMode && isSelected -> "Deselect ${item.name}"
-                            selectionMode -> "Select ${item.name}"
-                            displayChecked -> "Untick ${item.name}"
-                            else -> "Tick ${item.name}"
-                        },
-                        tint = when {
-                            selectionMode && isSelected -> MaterialTheme.colorScheme.primary
-                            selectionMode -> MaterialTheme.colorScheme.onSurfaceVariant
-                            displayChecked -> MaterialTheme.colorScheme.primary
-                            isDark -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
-                        },
-                        modifier = Modifier
-                            .size(28.dp)
-                            .graphicsLayer {
-                                scaleX = checkIconScale
-                                scaleY = checkIconScale
-                            }
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .alpha(contentAlpha)
-                        .padding(end = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textDecoration = if (displayChecked && settings.strikeThroughTicked) {
-                            TextDecoration.LineThrough
-                        } else {
-                            TextDecoration.None
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (item.note.isNotBlank()) {
-                        Text(
-                            text = item.note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("item_sub_note_${item.id}")
-                        )
-                    }
-                }
-
-                if (showCategoryTag && settings.showCategoryTags && !isStepperExpanded) {
-                    CategoryTag(
-                        category = category,
-                        isDark = isDark,
-                        onClick = onEditItem,
-                        modifier = Modifier
-                            .alpha(contentAlpha)
-                            .testTag("item_category_tag_${item.id}")
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-
-                // Quantity & unit pill: tap opens full editor; long-press reveals inline - / + steppers
-                if (isStepperExpanded) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                        ),
-                        modifier = Modifier
-                            .alpha(contentAlpha)
-                            .testTag("inline_stepper_bar_${item.id}")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.8f))
-                                    .clickable {
-                                        if (settings.hapticFeedback) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        onStepQuantity(-1)
-                                    }
-                                    .testTag("inline_qty_minus_${item.id}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Remove,
-                                    contentDescription = "Decrease ${item.name} quantity",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onCloseStepper() }
-                                    .padding(horizontal = 6.dp, vertical = 6.dp)
-                                    .testTag("inline_qty_value_${item.id}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = formattedQty,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.8f))
-                                    .clickable {
-                                        if (settings.hapticFeedback) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        onStepQuantity(1)
-                                    }
-                                    .testTag("inline_qty_plus_${item.id}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Increase ${item.name} quantity",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (displayChecked) {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        },
-                        border = if (isDark) {
-                            null
-                        } else {
-                            BorderStroke(
-                                1.dp,
-                                if (displayChecked) {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                } else {
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
-                                }
-                            )
-                        },
-                        modifier = Modifier
-                            .alpha(contentAlpha)
-                            .clip(RoundedCornerShape(9.dp))
-                            .combinedClickable(
-                                onClick = onEditItem,
-                                onLongClick = {
-                                    if (settings.hapticFeedback) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                    onOpenStepper()
-                                },
-                                onLongClickLabel = "Adjust ${item.name} quantity inline"
-                            )
-                            .testTag("qty_pill_${item.id}")
-                    ) {
-                        Text(
-                            text = formattedQty,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (displayChecked) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                if (showDragHandle && !item.isChecked && !isStepperExpanded && !selectionMode) {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(34.dp)
-                            .pointerInput(item.id) {
-                                detectDragGestures(
-                                    onDragStart = { currentOnDragStart() },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        currentOnDragDelta(dragAmount.y)
-                                    },
-                                    onDragEnd = { currentOnDragEnd() },
-                                    onDragCancel = { currentOnDragEnd() }
-                                )
-                            }
-                            .testTag("drag_handle_${item.id}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.DragHandle,
-                            contentDescription = "Drag to reorder ${item.name}",
-                            tint = if (isDragging) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                if (item.isChecked && !selectionMode) {
-                    Spacer(modifier = Modifier.width(2.dp))
-                    IconButton(
-                        onClick = { triggerAnimatedDelete() },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("delete_ticked_item_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.DeleteOutline,
-                            contentDescription = stringResource(R.string.delete_item_cd),
-                            tint = if (isDark) {
-                                MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun QuickAddItemBar(
-    isDark: Boolean,
-    input: String,
-    onInputChange: (String) -> Unit,
-    note: String,
-    onNoteChange: (String) -> Unit,
-    suggestions: List<ItemSuggestion>,
-    smartRebuyPicks: List<ItemSuggestion>,
-    customCategories: List<com.example.domain.CustomCategory>,
-    onApplySuggestion: (ItemSuggestion) -> Unit,
-    onPopulateSuggestion: (ItemSuggestion) -> Unit,
-    selectedUnit: String?,
-    onSelectUnit: (String) -> Unit,
-    allCategories: List<CategoryInfo>,
-    selectedCategoryCode: String?,
-    onSelectCategory: (String) -> Unit,
-    manualQty: Double,
-    useManualQty: Boolean,
-    onStepManualQty: (Double) -> Unit,
-    onSubmit: () -> Unit,
-    onClose: () -> Unit
-) {
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-        keyboardController?.show()
-    }
-
-    val showTypingSuggestions = suggestions.isNotEmpty()
-    val showRebuyStrip = !showTypingSuggestions && input.isBlank() && smartRebuyPicks.isNotEmpty()
-    val displayedPicks = if (showTypingSuggestions) suggestions else smartRebuyPicks
-
-    Surface(
-        tonalElevation = if (isDark && !isLiquidGlass) 3.dp else 0.dp,
-        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 6.dp,
-        color = when {
-            isLiquidGlass -> LiquidGlassStyle.dockColor(isDark)
-            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark = isDark, highlighted = true)
-            isDark -> null
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        },
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 22.dp)
-            .imePadding()
-            .navigationBarsPadding()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AnimatedVisibility(visible = showTypingSuggestions || showRebuyStrip) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = if (showRebuyStrip) {
-                            "Smart Re-buy Picks · Tap to add · Hold to edit"
-                        } else {
-                            "Tap to add · Hold to edit"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 2.dp)
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        displayedPicks.forEach { suggestion ->
-                            val category = remember(suggestion.category, customCategories) {
-                                ShoppingCategory.resolve(suggestion.category, customCategories)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                border = if (isDark) {
-                                    null
-                                } else {
-                                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .combinedClickable(
-                                        onClick = { onApplySuggestion(suggestion) },
-                                        onLongClick = { onPopulateSuggestion(suggestion) },
-                                        onLongClickLabel = "Edit ${suggestion.name} before adding"
-                                    )
-                                    .testTag(
-                                        if (showRebuyStrip) {
-                                            "smart_rebuy_chip_${suggestion.name}"
-                                        } else {
-                                            "quick_add_suggestion_${suggestion.name}"
-                                        }
-                                    )
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(category.dotColor)
-                                    )
-                                    Text(
-                                        text = "${suggestion.name} · ${formatQuantityWithUnit(suggestion.quantity, suggestion.unit)}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = input.isNotBlank() ||
-                    note.isNotBlank() ||
-                    selectedUnit != null ||
-                    selectedCategoryCode != null ||
-                    useManualQty
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = onNoteChange,
-                        placeholder = { Text("Optional sub-note (brand, aisle...)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("quick_add_note_input")
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onStepManualQty(-1.0) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Remove,
-                                        contentDescription = "Decrease quantity",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (useManualQty) formatQuantity(manualQty) else "Auto",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onStepManualQty(1.0) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = "Increase quantity",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        ShoppingUnit.quickChoices.forEach { unitChoice ->
-                            FilterChip(
-                                selected = selectedUnit.equals(unitChoice.code, ignoreCase = true),
-                                onClick = { onSelectUnit(unitChoice.code) },
-                                label = { Text(unitChoice.label) }
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Tag:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 2.dp)
-                        )
-                        allCategories.forEach { category ->
-                            val isSelected = selectedCategoryCode != null &&
-                                selectedCategoryCode.equals(category.code, ignoreCase = true)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onSelectCategory(category.code) },
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(category.dotColor)
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = category.containerColor(isDark),
-                                    selectedLabelColor = category.contentColor(isDark)
-                                ),
-                                label = { Text(category.label) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("quick_add_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close add item bar"
-                    )
-                }
-
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = onInputChange,
-                    placeholder = { Text(stringResource(R.string.quick_add_placeholder)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester)
-                        .testTag("quick_add_input")
-                )
-
-                FilledIconButton(
-                    onClick = onSubmit,
-                    enabled = input.isNotBlank(),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .size(50.dp)
-                        .testTag("quick_add_submit_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add item"
-                    )
-                }
-            }
-        }
-    }
-}

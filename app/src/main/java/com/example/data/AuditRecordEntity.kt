@@ -22,5 +22,9 @@ data class AuditRecordEntity(
     val quantity: Double,
     val unit: String,
     val category: String,
-    val shoppedAt: Long
-)
+    val shoppedAt: Long,
+    val unitPrice: Double? = null
+) {
+    val totalSpend: Double?
+        get() = unitPrice?.let { it * quantity }
+}

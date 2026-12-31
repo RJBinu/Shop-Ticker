@@ -12,6 +12,11 @@
     <string name="quick_add_placeholder">Add item (e.g. 2 kg Tomatoes)</string>
     <string name="back_cd">Navigate back</string>
     <string name="backup_cd">Backup and storage settings</string>
+    <string name="backup_status_done_cd">Backed up</string>
+    <string name="backup_status_failed_cd">Backup failed</string>
+    <string name="backup_status_syncing_cd">Backing up now</string>
+    <string name="backup_status_pending_cd">Auto-backup pending</string>
+    <string name="backup_status_manual_cd">Manual backup mode</string>
     <string name="settings_cd">Open settings</string>
     <string name="settings_title">Settings</string>
     <string name="lists_title">Shopping Lists</string>

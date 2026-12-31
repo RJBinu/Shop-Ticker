@@ -103,7 +103,8 @@ class ShoppingRepository(
                 category = categoryCode,
                 isChecked = false,
                 sortOrder = index,
-                createdAt = now
+                createdAt = now,
+                unitPrice = parsed.unitPrice
             )
         }
         val listId = dao.insertListWithItems(listEntity, itemEntities)
@@ -150,6 +151,12 @@ class ShoppingRepository(
         triggerAutoBackupIfEnabled()
     }
 
+    suspend fun updateListBudget(listId: Long, budget: Double?) {
+        val sanitized = budget?.takeIf { it.isFinite() && it >= 0.0 }
+        dao.updateListBudget(listId, sanitized, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
     suspend fun deleteList(listId: Long) {
         dao.moveListToTrash(listId, System.currentTimeMillis())
         triggerAutoBackupIfEnabled()
@@ -185,14 +192,16 @@ class ShoppingRepository(
                 isChecked = false,
                 checkedAt = null,
                 sortOrder = index,
-                createdAt = now
+                createdAt = now,
+                unitPrice = item.unitPrice
             )
         }
         val newId = dao.insertListWithItems(
             list = ShoppingListEntity(
                 title = uniqueTitle,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                budget = source.list.budget
             ),
             items = copiedItems
         )
@@ -220,7 +229,8 @@ class ShoppingRepository(
                 isChecked = false,
                 checkedAt = null,
                 sortOrder = index,
-                createdAt = now
+                createdAt = now,
+                unitPrice = item.unitPrice
             )
         }
         val newId = dao.insertListWithItems(
@@ -302,7 +312,8 @@ class ShoppingRepository(
                 category = categoryCode,
                 isChecked = false,
                 sortOrder = startOrder + index,
-                createdAt = now
+                createdAt = now,
+                unitPrice = parsed.unitPrice
             )
         }
         dao.insertItems(entities)
@@ -316,7 +327,8 @@ class ShoppingRepository(
         overrideQuantity: Double? = null,
         overrideUnit: String? = null,
         overrideCategory: String? = null,
-        overrideNote: String = ""
+        overrideNote: String = "",
+        overrideUnitPrice: Double? = null
     ) {
         val currentSettings = settingsRepository.settings.first()
         val parserOptions = ParserOptions(
@@ -328,6 +340,7 @@ class ShoppingRepository(
         val parsed = ShoppingTextParser.parseSingleLine(rawNameInput, parserOptions) ?: return
         val finalQty = overrideQuantity?.takeIf { it > 0.0 } ?: parsed.quantity
         val finalUnit = overrideUnit?.trim()?.takeIf { it.isNotEmpty() } ?: parsed.unit
+        val finalUnitPrice = (overrideUnitPrice ?: parsed.unitPrice)?.takeIf { it.isFinite() && it >= 0.0 }
         val finalCategory = overrideCategory?.takeIf { it.isNotBlank() }?.let {
             ShoppingCategory.sanitizeCode(it, currentSettings.customCategories)
         } ?: if (currentSettings.autoInferCategory) {
@@ -347,7 +360,8 @@ class ShoppingRepository(
                 category = finalCategory,
                 isChecked = false,
                 sortOrder = nextOrder,
-                createdAt = now
+                createdAt = now,
+                unitPrice = finalUnitPrice
             )
         )
         dao.touchListUpdatedAt(listId, now)
@@ -375,7 +389,8 @@ class ShoppingRepository(
                     quantity = item.quantity,
                     unit = item.unit,
                     category = item.category,
-                    shoppedAt = now
+                    shoppedAt = now,
+                    unitPrice = item.unitPrice
                 )
             )
         } else {
@@ -391,7 +406,8 @@ class ShoppingRepository(
         quantity: Double,
         unit: String,
         category: String = item.category,
-        note: String = item.note
+        note: String = item.note,
+        unitPrice: Double? = item.unitPrice
     ) {
         val customCategories = settingsRepository.settings.first().customCategories
         val cleanName = name.trim().ifEmpty { item.name }
@@ -399,13 +415,15 @@ class ShoppingRepository(
         val safeQty = if (quantity > 0.0) quantity else item.quantity
         val cleanUnit = unit.trim().ifEmpty { "pcs" }
         val cleanCategory = ShoppingCategory.sanitizeCode(category, customCategories)
+        val cleanPrice = unitPrice?.takeIf { it.isFinite() && it >= 0.0 }
         dao.updateItem(
             item.copy(
                 name = cleanName,
                 note = cleanNote,
                 quantity = safeQty,
                 unit = cleanUnit,
-                category = cleanCategory
+                category = cleanCategory,
+                unitPrice = cleanPrice
             )
         )
         if (item.isChecked) {
@@ -414,8 +432,19 @@ class ShoppingRepository(
                 name = cleanName,
                 quantity = safeQty,
                 unit = cleanUnit,
-                category = cleanCategory
+                category = cleanCategory,
+                unitPrice = cleanPrice
             )
+        }
+        dao.touchListUpdatedAt(item.listId, System.currentTimeMillis())
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun updateItemUnitPrice(item: ShoppingItemEntity, unitPrice: Double?) {
+        val cleanPrice = unitPrice?.takeIf { it.isFinite() && it >= 0.0 }
+        dao.updateItemUnitPrice(item.id, cleanPrice)
+        if (item.isChecked) {
+            dao.updateAuditPriceForSourceItem(item.id, cleanPrice)
         }
         dao.touchListUpdatedAt(item.listId, System.currentTimeMillis())
         triggerAutoBackupIfEnabled()
@@ -433,7 +462,8 @@ class ShoppingRepository(
                 name = item.name,
                 quantity = rounded,
                 unit = item.unit,
-                category = item.category
+                category = item.category,
+                unitPrice = item.unitPrice
             )
         }
         dao.touchListUpdatedAt(item.listId, System.currentTimeMillis())
@@ -483,7 +513,8 @@ class ShoppingRepository(
                 name = item.name,
                 quantity = item.quantity,
                 unit = item.unit,
-                category = cleanCategory
+                category = cleanCategory,
+                unitPrice = item.unitPrice
             )
         }
         dao.touchListUpdatedAt(listId, System.currentTimeMillis())
@@ -551,7 +582,8 @@ class ShoppingRepository(
                 isChecked = false,
                 checkedAt = null,
                 sortOrder = index,
-                createdAt = now
+                createdAt = now,
+                unitPrice = item.unitPrice
             )
         }
         val newListId = dao.insertListWithItems(
@@ -1099,7 +1131,8 @@ internal fun planListMerge(
             }
             val combined = currentTarget.copy(
                 quantity = currentTarget.quantity + src.quantity,
-                note = combinedNote
+                note = combinedNote,
+                unitPrice = currentTarget.unitPrice ?: src.unitPrice
             )
             updatedById[matchingTarget.id] = combined
             uncheckedTargetByKey[key] = combined
@@ -1115,7 +1148,8 @@ internal fun planListMerge(
                     isChecked = src.isChecked,
                     checkedAt = src.checkedAt,
                     sortOrder = nextOrder++,
-                    createdAt = nowMillis
+                    createdAt = nowMillis,
+                    unitPrice = src.unitPrice
                 )
             )
         }

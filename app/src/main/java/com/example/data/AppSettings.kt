@@ -7,8 +7,7 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
-    BLACK("Black"),
-    LIQUID_GLASS("Liquid Glass")
+    BLACK("Black")
 }
 
 enum class AccentPalette(val label: String) {
@@ -125,6 +124,7 @@ data class AppSettings(
     val confirmBeforeClearTicked: Boolean = false,
     val customCategories: List<CustomCategory> = emptyList(),
     val categoryOrder: List<String> = emptyList(),
+    val currencySymbol: String = "$",
 
     // Backup & Storage
     val autoBackupEnabled: Boolean = true,

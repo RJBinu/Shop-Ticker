@@ -1,15 +1,11 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +33,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,17 +56,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.AuditBucket
 import com.example.domain.CategoryAuditStat
+import com.example.domain.CategorySpendStat
+import com.example.domain.CurrencyFormatter
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
-import kotlin.math.atan2
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
@@ -86,17 +76,12 @@ fun InteractiveTimelineChart(
 ) {
     if (buckets.isEmpty()) return
     val haptics = LocalHapticFeedback.current
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val totalInChart = remember(buckets) { buckets.sumOf { it.count } }
 
     if (totalInChart == 0) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = if (isLiquidGlass) {
-                LiquidGlassStyle.innerCardColor(isDark)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.55f else 0.7f)
-            },
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.55f else 0.7f),
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("audit_timeline_empty")
@@ -162,11 +147,7 @@ fun InteractiveTimelineChart(
             selectedBucket?.let { bucket ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isLiquidGlass) {
-                        LiquidGlassStyle.innerCardColor(isDark)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f)
-                    },
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f),
                     border = BorderStroke(
                         1.dp,
                         (bucket.topCategory?.dotColor ?: primaryColor).copy(alpha = if (isDark) 0.45f else 0.55f)
@@ -414,38 +395,17 @@ fun InteractiveTimelineChart(
     }
 }
 
-private data class DonutSliceRange(
-    val stat: CategoryAuditStat,
-    val startAngle: Float,
-    val sweepAngle: Float
-)
-
 @Composable
-fun CategoryDonutBreakdownCard(
+fun CategoryBreakdownCard(
     stats: List<CategoryAuditStat>,
-    totalCount: Int,
     selectedCategoryCode: String?,
     onSelectCategory: (String?) -> Unit,
     hapticsEnabled: Boolean,
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val haptics = LocalHapticFeedback.current
     var showAllCategories by remember(stats.size) { mutableStateOf(false) }
-
-    var revealPlayed by remember(stats) { mutableStateOf(false) }
-    LaunchedEffect(stats) {
-        revealPlayed = true
-    }
-    val sweepProgress by animateFloatAsState(
-        targetValue = if (revealPlayed) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "donut_sweep"
-    )
 
     val selectedStat = remember(stats, selectedCategoryCode) {
         selectedCategoryCode?.let { code ->
@@ -453,46 +413,21 @@ fun CategoryDonutBreakdownCard(
         }
     }
 
-    val sliceRanges = remember(stats) {
-        if (stats.isEmpty()) {
-            emptyList()
-        } else {
-            val gapDegrees = if (stats.size > 1) 2.5f else 0f
-            var cursor = 0f
-            stats.map { stat ->
-                val rawSweep = (stat.share * 360f).coerceAtLeast(3f)
-                val effectiveSweep = (rawSweep - gapDegrees).coerceAtLeast(1.5f)
-                val range = DonutSliceRange(
-                    stat = stat,
-                    startAngle = cursor,
-                    sweepAngle = effectiveSweep
-                )
-                cursor += rawSweep
-                range
-            }
-        }
-    }
-
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = when {
-            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(
-                isDark = isDark,
-                highlighted = selectedStat != null,
-                accent = selectedStat?.category?.dotColor
-            )
-            isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (isDark) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         },
-        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 1.dp,
+        shadowElevation = if (isDark) 0.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassSheen(isLiquidGlass, isDark, 20.dp)
             .testTag("audit_category_breakdown_card")
     ) {
         Column(
@@ -508,7 +443,8 @@ fun CategoryDonutBreakdownCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = AppIcons.Category,
@@ -525,9 +461,9 @@ fun CategoryDonutBreakdownCard(
                         )
                         Text(
                             text = if (selectedStat != null) {
-                                "Filtering by ${selectedStat.category.label} · tap slice to reset"
+                                "Filtering by ${selectedStat.category.label} · tap row to reset"
                             } else {
-                                "Tap any slice or row to filter"
+                                "Tap any aisle row to filter"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -537,244 +473,42 @@ fun CategoryDonutBreakdownCard(
                 if (selectedStat != null) {
                     TextButton(
                         onClick = { onSelectCategory(selectedStat.category.code) },
-                        modifier = Modifier.testTag("audit_donut_clear_category")
+                        modifier = Modifier.testTag("audit_breakdown_clear_category")
                     ) {
                         Text("Show all")
                     }
                 }
             }
 
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val useSideBySide = maxWidth >= 480.dp
-
-                val donutGraphic: @Composable () -> Unit = {
-                    InteractiveDonutRing(
-                        sliceRanges = sliceRanges,
-                        selectedCategoryCode = selectedCategoryCode,
-                        selectedStat = selectedStat,
-                        totalCount = totalCount,
-                        sweepProgress = sweepProgress,
-                        onSelectCategory = { code ->
+            val visibleStats = if (showAllCategories) stats else stats.take(5)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                visibleStats.forEach { stat ->
+                    val isSelected = selectedCategoryCode != null &&
+                        stat.category.code.equals(selectedCategoryCode, ignoreCase = true)
+                    AisleLegendRow(
+                        stat = stat,
+                        isSelected = isSelected,
+                        hasSelection = selectedCategoryCode != null,
+                        isDark = isDark,
+                        onClick = {
                             if (hapticsEnabled) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                            onSelectCategory(code)
-                        },
-                        isDark = isDark
+                            onSelectCategory(stat.category.code)
+                        }
                     )
                 }
-
-                val visibleStats = if (showAllCategories) stats else stats.take(5)
-                val legendList: @Composable () -> Unit = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        visibleStats.forEach { stat ->
-                            val isSelected = selectedCategoryCode != null &&
-                                stat.category.code.equals(selectedCategoryCode, ignoreCase = true)
-                            AisleLegendRow(
-                                stat = stat,
-                                isSelected = isSelected,
-                                hasSelection = selectedCategoryCode != null,
-                                isDark = isDark,
-                                onClick = {
-                                    if (hapticsEnabled) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    onSelectCategory(stat.category.code)
-                                }
-                            )
-                        }
-                        if (stats.size > 5) {
-                            TextButton(
-                                onClick = { showAllCategories = !showAllCategories },
-                                modifier = Modifier
-                                    .align(Alignment.End)
-                                    .testTag("audit_toggle_all_categories")
-                            ) {
-                                Text(
-                                    if (showAllCategories) "Show top 5" else "Show all ${stats.size} aisles"
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (useSideBySide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.width(164.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            donutGraphic()
-                        }
-                        Box(modifier = Modifier.weight(1f)) {
-                            legendList()
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        donutGraphic()
-                        legendList()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InteractiveDonutRing(
-    sliceRanges: List<DonutSliceRange>,
-    selectedCategoryCode: String?,
-    selectedStat: CategoryAuditStat?,
-    totalCount: Int,
-    sweepProgress: Float,
-    onSelectCategory: (String?) -> Unit,
-    isDark: Boolean
-) {
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isDark) 0.5f else 0.7f)
-
-    Box(
-        modifier = Modifier
-            .size(164.dp)
-            .semantics {
-                contentDescription = if (selectedStat != null) {
-                    "${selectedStat.category.label}: ${selectedStat.count} items, ${(selectedStat.share * 100f).roundToInt()} percent"
-                } else {
-                    "Category distribution donut for $totalCount shopped items"
-                }
-            }
-            .pointerInput(sliceRanges, selectedCategoryCode) {
-                detectTapGestures { offset ->
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val dx = offset.x - cx
-                    val dy = offset.y - cy
-                    val dist = hypot(dx, dy)
-                    val outerRadius = minOf(cx, cy)
-                    val innerHole = outerRadius * 0.44f
-                    if (dist < innerHole) {
-                        if (selectedCategoryCode != null) {
-                            onSelectCategory(selectedCategoryCode)
-                        }
-                        return@detectTapGestures
-                    }
-                    if (dist <= outerRadius + 8.dp.toPx()) {
-                        val angleDeg = ((Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 90.0 + 360.0) % 360.0).toFloat()
-                        val hit = sliceRanges.firstOrNull { slice ->
-                            angleDeg >= slice.startAngle && angleDeg <= (slice.startAngle + slice.sweepAngle + 2.5f)
-                        } ?: sliceRanges.lastOrNull()
-                        hit?.let { onSelectCategory(it.stat.category.code) }
-                    }
-                }
-            }
-            .testTag("audit_category_donut"),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(164.dp)) {
-            val baseStroke = 20.dp.toPx()
-            val selectedStroke = 26.dp.toPx()
-            val ringInset = selectedStroke / 2f + 4.dp.toPx()
-            val arcDiameter = (size.minDimension - ringInset * 2f).coerceAtLeast(24f)
-            val topLeft = Offset((size.width - arcDiameter) / 2f, (size.height - arcDiameter) / 2f)
-            val arcSize = Size(arcDiameter, arcDiameter)
-
-            drawArc(
-                color = trackColor,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = baseStroke)
-            )
-
-            sliceRanges.forEach { slice ->
-                val isSelected = selectedCategoryCode != null &&
-                    slice.stat.category.code.equals(selectedCategoryCode, ignoreCase = true)
-                val isDimmed = selectedCategoryCode != null && !isSelected
-                val animatedSweep = slice.sweepAngle * sweepProgress
-                if (animatedSweep <= 0.1f) return@forEach
-
-                val sliceColor = slice.stat.category.dotColor.copy(alpha = if (isDimmed) 0.25f else 1f)
-                val strokeWidth = if (isSelected) selectedStroke else baseStroke
-
-                if (isSelected) {
-                    drawArc(
-                        color = slice.stat.category.dotColor.copy(alpha = 0.22f),
-                        startAngle = -90f + slice.startAngle,
-                        sweepAngle = animatedSweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = selectedStroke + 6.dp.toPx(), cap = StrokeCap.Butt)
-                    )
-                }
-
-                drawArc(
-                    color = sliceColor,
-                    startAngle = -90f + slice.startAngle,
-                    sweepAngle = animatedSweep,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-                )
-            }
-        }
-
-        AnimatedContent(
-            targetState = selectedStat,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-            label = "donut_center_readout"
-        ) { activeStat ->
-            Column(
-                modifier = Modifier.width(86.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
-                if (activeStat != null) {
-                    val pct = (activeStat.share * 100f).roundToInt()
-                    Box(
+                if (stats.size > 5) {
+                    TextButton(
+                        onClick = { showAllCategories = !showAllCategories },
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(activeStat.category.dotColor)
-                    )
-                    Text(
-                        text = "$pct%",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = activeStat.category.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = activeStat.category.contentColor(isDark),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                } else {
-                    Text(
-                        text = "$totalCount",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (totalCount == 1) "Item" else "Items",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                            .align(Alignment.End)
+                            .testTag("audit_toggle_all_categories")
+                    ) {
+                        Text(
+                            if (showAllCategories) "Show top 5" else "Show all ${stats.size} aisles"
+                        )
+                    }
                 }
             }
         }
@@ -789,17 +523,16 @@ private fun AisleLegendRow(
     isDark: Boolean,
     onClick: () -> Unit
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val animatedShare by animateFloatAsState(
         targetValue = stat.share,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "legend_share_${stat.category.code}"
     )
     val bgColor by animateColorAsState(
-        targetValue = when {
-            isSelected -> stat.category.containerColor(isDark).copy(alpha = if (isDark) 0.60f else 0.90f)
-            isLiquidGlass -> Color.Transparent
-            else -> Color.Transparent
+        targetValue = if (isSelected) {
+            stat.category.containerColor(isDark).copy(alpha = if (isDark) 0.60f else 0.90f)
+        } else {
+            Color.Transparent
         },
         animationSpec = tween(180),
         label = "legend_bg_${stat.category.code}"
@@ -884,3 +617,138 @@ private fun AisleLegendRow(
         }
     }
 }
+
+@Composable
+fun SpendBreakdownCard(
+    totalSpend: Double,
+    pricedItemCount: Int,
+    totalItemCount: Int,
+    categorySpends: List<CategorySpendStat>,
+    currencySymbol: String,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.4f else 1f)
+        ),
+        shadowElevation = if (isDark) 0.dp else 1.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("audit_spend_breakdown_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Spending summary",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "$pricedItemCount of $totalItemCount shopped items priced",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    text = CurrencyFormatter.format(totalSpend, currencySymbol),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("audit_total_spend_value")
+                )
+            }
+
+            if (categorySpends.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    categorySpends.take(6).forEach { stat ->
+                        val animatedShare by animateFloatAsState(
+                            targetValue = stat.share,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "spend_share_${stat.category.code}"
+                        )
+                        val pct = (stat.share * 100f).roundToInt()
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(stat.category.dotColor)
+                                    )
+                                    Text(
+                                        text = stat.category.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "${CurrencyFormatter.format(stat.totalSpend, currencySymbol)} · $pct%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(animatedShare.coerceIn(0.03f, 1f))
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(stat.category.dotColor)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

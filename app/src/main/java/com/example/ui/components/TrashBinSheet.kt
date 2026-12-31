@@ -47,9 +47,6 @@ import androidx.compose.ui.unit.dp
 import com.example.data.NoteEntity
 import com.example.data.ShoppingListWithItems
 import com.example.domain.DayNameFormatter
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
 import com.example.ui.theme.AppIcons
 
 enum class TrashTab {
@@ -72,8 +69,6 @@ fun TrashBinSheet(
     onEmptyNotesTrash: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var showEmptyConfirm by remember { mutableStateOf(false) }
 
@@ -84,11 +79,7 @@ fun TrashBinSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.sheetColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        }
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
@@ -207,9 +198,7 @@ fun TrashBinSheet(
                 TrashTab.LISTS -> {
                     if (trashedLists.isEmpty()) {
                         TrashEmptyCard(
-                            description = "Deleted shopping lists stay here so you can restore them anytime.",
-                            isLiquidGlass = isLiquidGlass,
-                            isDark = isDark
+                            description = "Deleted shopping lists stay here so you can restore them anytime."
                         )
                     } else {
                         LazyColumn(
@@ -232,8 +221,6 @@ fun TrashBinSheet(
                                     cardTestTag = "trash_list_card_${entry.list.id}",
                                     restoreTestTag = "restore_trash_list_${entry.list.id}",
                                     deleteForeverTestTag = "delete_forever_trash_list_${entry.list.id}",
-                                    isLiquidGlass = isLiquidGlass,
-                                    isDark = isDark,
                                     onRestore = { onRestoreList(entry) },
                                     onDeleteForever = { onPermanentlyDeleteList(entry) }
                                 )
@@ -245,9 +232,7 @@ fun TrashBinSheet(
                 TrashTab.NOTES -> {
                     if (trashedNotes.isEmpty()) {
                         TrashEmptyCard(
-                            description = "Deleted notes stay here so you can recover them anytime.",
-                            isLiquidGlass = isLiquidGlass,
-                            isDark = isDark
+                            description = "Deleted notes stay here so you can recover them anytime."
                         )
                     } else {
                         LazyColumn(
@@ -279,8 +264,6 @@ fun TrashBinSheet(
                                     cardTestTag = "trash_note_card_${note.id}",
                                     restoreTestTag = "restore_trash_note_${note.id}",
                                     deleteForeverTestTag = "delete_forever_trash_note_${note.id}",
-                                    isLiquidGlass = isLiquidGlass,
-                                    isDark = isDark,
                                     onRestore = { onRestoreNote(note) },
                                     onDeleteForever = { onPermanentlyDeleteNote(note) }
                                 )
@@ -295,12 +278,8 @@ fun TrashBinSheet(
     if (showEmptyConfirm) {
         AlertDialog(
             onDismissRequest = { showEmptyConfirm = false },
-            containerColor = if (isLiquidGlass) {
-                LiquidGlassStyle.dialogColor(isDark)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
             title = {
                 Text(
                     if (activeTab == TrashTab.LISTS) "Empty Trash?" else "Empty Notes Trash?"
@@ -337,26 +316,15 @@ fun TrashBinSheet(
 
 @Composable
 private fun TrashEmptyCard(
-    description: String,
-    isLiquidGlass: Boolean,
-    isDark: Boolean
+    description: String
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isLiquidGlass) {
-            LiquidGlassStyle.innerCardColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-        border = if (isLiquidGlass) {
-            LiquidGlassStyle.borderStroke(isDark)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        },
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 18.dp)
     ) {
         Column(
             modifier = Modifier
@@ -394,27 +362,16 @@ private fun TrashEntryCard(
     cardTestTag: String,
     restoreTestTag: String,
     deleteForeverTestTag: String,
-    isLiquidGlass: Boolean,
-    isDark: Boolean,
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (isLiquidGlass) {
-            LiquidGlassStyle.innerCardColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-        border = if (isLiquidGlass) {
-            LiquidGlassStyle.borderStroke(isDark)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        },
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 16.dp)
             .testTag(cardTestTag)
     ) {
         Row(

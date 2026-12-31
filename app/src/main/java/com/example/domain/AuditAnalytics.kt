@@ -61,6 +61,14 @@ data class CategoryAuditStat(
 )
 
 @Immutable
+data class CategorySpendStat(
+    val category: CategoryInfo,
+    val totalSpend: Double,
+    val share: Float,
+    val pricedCount: Int
+)
+
+@Immutable
 data class UnitTotalStat(
     val unit: String,
     val totalQuantity: Double
@@ -101,7 +109,9 @@ data class GroupedAuditItem(
     val purchaseCount: Int,
     val latestShoppedAt: Long,
     val listTitles: List<String>,
-    val listRefs: List<AuditListRef> = emptyList()
+    val listRefs: List<AuditListRef> = emptyList(),
+    val totalSpend: Double = 0.0,
+    val pricedCount: Int = 0
 )
 
 @Immutable
@@ -118,7 +128,10 @@ data class AuditComputationResult(
     val availableLists: List<String>,
     val availableCategories: List<CategoryInfo>,
     val topStaple: TopStapleStat? = null,
-    val periodComparison: AuditPeriodComparison? = null
+    val periodComparison: AuditPeriodComparison? = null,
+    val totalSpend: Double = 0.0,
+    val pricedItemCount: Int = 0,
+    val categorySpendBreakdown: List<CategorySpendStat> = emptyList()
 )
 
 object AuditAnalytics {
@@ -322,6 +335,26 @@ object AuditAnalytics {
                 .sortedByDescending { it.count }
         }
 
+        val pricedRecords = filtered.filter { it.totalSpend != null }
+        val totalSpend = pricedRecords.sumOf { it.totalSpend ?: 0.0 }
+        val categorySpendBreakdown = if (totalSpend <= 0.0) {
+            emptyList()
+        } else {
+            pricedRecords
+                .groupBy { ShoppingCategory.resolve(it.category, customCategories) }
+                .map { (cat, items) ->
+                    val spend = items.sumOf { it.totalSpend ?: 0.0 }
+                    CategorySpendStat(
+                        category = cat,
+                        totalSpend = spend,
+                        share = (spend / totalSpend).toFloat().coerceIn(0f, 1f),
+                        pricedCount = items.size
+                    )
+                }
+                .filter { it.totalSpend > 0.0 }
+                .sortedByDescending { it.totalSpend }
+        }
+
         val uniqueItems = filtered
             .map { it.itemName.trim().lowercase(locale) }
             .distinct()
@@ -410,7 +443,10 @@ object AuditAnalytics {
             availableLists = availableLists,
             availableCategories = availableCategories,
             topStaple = topStaple,
-            periodComparison = periodComparison
+            periodComparison = periodComparison,
+            totalSpend = totalSpend,
+            pricedItemCount = pricedRecords.size,
+            categorySpendBreakdown = categorySpendBreakdown
         )
     }
 
@@ -482,6 +518,7 @@ object AuditAnalytics {
                     .map { AuditListRef(listId = it.listId, listTitle = it.listTitle) }
                     .distinctBy { it.listId to it.listTitle.trim().lowercase(locale) }
 
+                val pricedInGroup = group.mapNotNull { it.totalSpend }
                 GroupedAuditItem(
                     key = key,
                     itemName = representative.itemName.trim(),
@@ -491,7 +528,9 @@ object AuditAnalytics {
                     purchaseCount = group.size,
                     latestShoppedAt = group.maxOf { it.shoppedAt },
                     listTitles = group.map { it.listTitle }.distinct(),
-                    listRefs = listRefs
+                    listRefs = listRefs,
+                    totalSpend = pricedInGroup.sum(),
+                    pricedCount = pricedInGroup.size
                 )
             }
     }

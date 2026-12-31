@@ -203,7 +203,7 @@ class ListReuseAndNoteTrashTest {
         var emptiedLists = false
 
         composeTestRule.setContent {
-            DayCartTheme(themeMode = ThemeMode.LIQUID_GLASS, dynamicColor = false) {
+            DayCartTheme(themeMode = ThemeMode.SYSTEM, dynamicColor = false) {
                 TrashBinSheet(
                     trashedLists = emptyList(),
                     trashedNotes = listOf(trashedNote),
@@ -249,7 +249,7 @@ class ListReuseAndNoteTrashTest {
         var confirmedMoveToTrash: Boolean? = null
 
         composeTestRule.setContent {
-            DayCartTheme(themeMode = ThemeMode.LIQUID_GLASS, dynamicColor = false) {
+            DayCartTheme(themeMode = ThemeMode.SYSTEM, dynamicColor = false) {
                 MergeListsDialog(
                     sourceListTitle = "Quick Run",
                     sourceItemCount = 3,

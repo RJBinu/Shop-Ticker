@@ -69,7 +69,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -94,16 +93,13 @@ import com.example.domain.ShoppingCategory
 import com.example.domain.SortDirection
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
-import com.example.ui.components.CategoryDonutBreakdownCard
+import com.example.ui.components.CategoryBreakdownCard
+import com.example.ui.components.SpendBreakdownCard
 import com.example.ui.components.CategoryTag
 import com.example.ui.components.InteractiveTimelineChart
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.TargetListPickerDialog
-import com.example.ui.theme.LiquidGlassBackdrop
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.SubtlePalette
-import com.example.ui.theme.liquidGlassSheen
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AppIcons
 
@@ -140,31 +136,17 @@ fun AuditScreen(
     val settings = uiState.settings
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val systemDark = isSystemInDarkTheme()
-    val isDark = when (settings.themeMode) {
-        ThemeMode.SYSTEM -> systemDark
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK, ThemeMode.BLACK -> true
-        ThemeMode.LIQUID_GLASS -> systemDark
-    }
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-
     var showClearDialog by remember { mutableStateOf(false) }
 
-    LiquidGlassBackdrop(isDark = isDark) {
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (isLiquidGlass) {
-                            LiquidGlassStyle.barColor(isDark)
-                        } else {
-                            MaterialTheme.colorScheme.background
-                        }
-                    ),
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -237,7 +219,6 @@ fun AuditScreen(
                 .padding(innerPadding)
         )
     }
-    }
 
     if (showClearDialog) {
         MathConfirmWarningDialog(
@@ -283,9 +264,7 @@ fun AuditTabContent(
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.BLACK -> true
-        ThemeMode.LIQUID_GLASS -> systemDark
     }
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     var showFiltersPanel by remember { mutableStateOf(false) }
     var showCategoryDropdown by remember { mutableStateOf(false) }
@@ -367,15 +346,15 @@ fun AuditTabContent(
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = when {
-                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
-                        isDark -> Color.Transparent
-                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    focusedContainerColor = if (isDark) {
+                        Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest
                     },
-                    unfocusedContainerColor = when {
-                        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-                        isDark -> Color.Transparent
-                        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    unfocusedContainerColor = if (isDark) {
+                        Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest
                     }
                 ),
                 modifier = Modifier
@@ -429,24 +408,18 @@ fun AuditTabContent(
                     item(key = "period_navigator") {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = when {
-                                isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-                                isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-                                else -> MaterialTheme.colorScheme.surfaceContainerLowest
-                            },
-                            border = if (isLiquidGlass) {
-                                LiquidGlassStyle.borderStroke(isDark)
+                            color = if (isDark) {
+                                MaterialTheme.colorScheme.surfaceContainerLow
                             } else {
-                                BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(
-                                        alpha = if (isDark) 0.6f else 1f
-                                    )
-                                )
+                                MaterialTheme.colorScheme.surfaceContainerLowest
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .liquidGlassSheen(isLiquidGlass, isDark, 16.dp)
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(
+                                    alpha = if (isDark) 0.6f else 1f
+                                )
+                            ),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -509,15 +482,28 @@ fun AuditTabContent(
                     }
                 }
 
-                // 4. Interactive Aisle Donut + Ranked Legend (tap slice or row to filter)
+                // 4. Ranked Aisle Breakdown (tap row to filter)
                 if (!isSearching && analytics.categoryBreakdown.isNotEmpty()) {
                     item(key = "category_breakdown") {
-                        CategoryDonutBreakdownCard(
+                        CategoryBreakdownCard(
                             stats = analytics.categoryBreakdown,
-                            totalCount = analytics.totalEntries,
                             selectedCategoryCode = controls.categoryCodeFilter,
                             onSelectCategory = onSelectCategoryFilter,
                             hapticsEnabled = settings.hapticFeedback,
+                            isDark = isDark
+                        )
+                    }
+                }
+
+                // 4b. Budget & Spending Summary (horizontal bars only, when items have prices)
+                if (!isSearching && analytics.pricedItemCount > 0) {
+                    item(key = "spend_breakdown") {
+                        SpendBreakdownCard(
+                            totalSpend = analytics.totalSpend,
+                            pricedItemCount = analytics.pricedItemCount,
+                            totalItemCount = analytics.totalEntries,
+                            categorySpends = analytics.categorySpendBreakdown,
+                            currencySymbol = settings.currencySymbol,
                             isDark = isDark
                         )
                     }
@@ -582,19 +568,17 @@ fun AuditTabContent(
                         AnimatedVisibility(visible = showFiltersPanel || controls.hasActiveDropdownFilters) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = when {
-                                    isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-                                    isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-                                    else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                                color = if (isDark) {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLowest
                                 },
-                                border = when {
-                                    isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-                                    isDark -> null
-                                    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                border = if (isDark) {
+                                    null
+                                } else {
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .liquidGlassSheen(isLiquidGlass, isDark, 16.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -639,11 +623,7 @@ fun AuditTabContent(
                                                 expanded = showCategoryDropdown,
                                                 onDismissRequest = { showCategoryDropdown = false },
                                                 shape = RoundedCornerShape(16.dp),
-                                                containerColor = if (isLiquidGlass) {
-                                                    LiquidGlassStyle.dialogColor(isDark)
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                                }
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                             ) {
                                                 DropdownMenuItem(
                                                     text = { Text("All categories") },
@@ -694,11 +674,7 @@ fun AuditTabContent(
                                                 expanded = showUnitDropdown,
                                                 onDismissRequest = { showUnitDropdown = false },
                                                 shape = RoundedCornerShape(16.dp),
-                                                containerColor = if (isLiquidGlass) {
-                                                    LiquidGlassStyle.dialogColor(isDark)
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                                }
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                             ) {
                                                 DropdownMenuItem(
                                                     text = { Text("All units") },
@@ -742,11 +718,7 @@ fun AuditTabContent(
                                                 expanded = showListDropdown,
                                                 onDismissRequest = { showListDropdown = false },
                                                 shape = RoundedCornerShape(16.dp),
-                                                containerColor = if (isLiquidGlass) {
-                                                    LiquidGlassStyle.dialogColor(isDark)
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                                }
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                             ) {
                                                 DropdownMenuItem(
                                                     text = { Text("All lists") },
@@ -960,20 +932,19 @@ fun AuditTabContent(
                     item(key = "audit_empty") {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = when {
-                                isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-                                isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-                                else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                            color = if (isDark) {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
                             },
-                            border = when {
-                                isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-                                isDark -> null
-                                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            border = if (isDark) {
+                                null
+                            } else {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 8.dp)
-                                .liquidGlassSheen(isLiquidGlass, isDark, 20.dp)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -1159,22 +1130,14 @@ private fun AuditOverviewCard(
     hapticsEnabled: Boolean,
     isDark: Boolean
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     var selectedBucketIndex by remember(period, periodOffset, analytics.timelineBuckets) {
         mutableStateOf<Int?>(null)
     }
 
-    val gradientColors = if (isLiquidGlass) {
-        listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.56f),
-            LiquidGlassStyle.surfaceColor(isDark)
-        )
-    } else {
-        listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.78f),
-            if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest
-        )
-    }
+    val gradientColors = listOf(
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.78f),
+        if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest
+    )
 
     val topCategoryStat = analytics.categoryBreakdown.firstOrNull()
     val comparison = analytics.periodComparison
@@ -1182,22 +1145,13 @@ private fun AuditOverviewCard(
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = Color.Transparent,
-        border = if (isLiquidGlass) {
-            LiquidGlassStyle.borderStroke(
-                isDark = isDark,
-                highlighted = true,
-                accent = MaterialTheme.colorScheme.primary
-            )
-        } else {
-            BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.38f)
-            )
-        },
-        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 1.5.dp,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.38f)
+        ),
+        shadowElevation = if (isDark) 0.dp else 1.5.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlassSheen(isLiquidGlass, isDark, 22.dp)
             .testTag("audit_overview_card")
     ) {
         Column(
@@ -1244,11 +1198,7 @@ private fun AuditOverviewCard(
             analytics.topStaple?.let { staple ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isLiquidGlass) {
-                        LiquidGlassStyle.innerCardColor(isDark)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (isDark) 0.52f else 0.85f)
-                    },
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (isDark) 0.52f else 0.85f),
                     border = BorderStroke(
                         1.dp,
                         staple.category.dotColor.copy(alpha = if (isDark) 0.30f else 0.42f)
@@ -1386,20 +1336,10 @@ private fun AuditStatTile(
     deltaContext: String?,
     modifier: Modifier = Modifier
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isLiquidGlass) {
-            LiquidGlassStyle.surfaceColor(isDark, elevated = true)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
-        },
-        border = if (isLiquidGlass) {
-            LiquidGlassStyle.borderStroke(isDark)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-        },
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         modifier = modifier
     ) {
         Column(
@@ -1453,23 +1393,22 @@ private fun AuditTopAisleTile(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val surfaceBg = when {
-        isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark, elevated = true)
-        accentBg != null -> androidx.compose.ui.graphics.lerp(
+    val surfaceBg = if (accentBg != null) {
+        androidx.compose.ui.graphics.lerp(
             MaterialTheme.colorScheme.surfaceContainerLowest,
             accentBg,
             if (isDark) 0.42f else 0.35f
         )
-        else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
     }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = surfaceBg,
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark, accent = dotColor)
-            dotColor != null -> BorderStroke(1.dp, dotColor.copy(alpha = if (isDark) 0.35f else 0.45f))
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        border = if (dotColor != null) {
+            BorderStroke(1.dp, dotColor.copy(alpha = if (isDark) 0.35f else 0.45f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
         },
         modifier = modifier
     ) {
@@ -1570,7 +1509,6 @@ private fun AuditEntryRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val category = remember(record.category, customCategories) {
         ShoppingCategory.resolve(record.category, customCategories)
     }
@@ -1582,22 +1520,13 @@ private fun AuditEntryRow(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val cardColor = remember(baseRowSurface, tone, isDark, isLiquidGlass) {
-        if (isLiquidGlass) {
-            LiquidGlassStyle.tintedSurfaceColor(
-                tone = tone,
-                isDark = isDark,
-                subtleEnabled = true,
-                tintRatio = 0.35f
-            )
-        } else {
-            SubtlePalette.blendedSurface(
-                baseSurface = baseRowSurface,
-                tone = tone,
-                isDark = isDark,
-                ratio = 0.30f
-            )
-        }
+    val cardColor = remember(baseRowSurface, tone, isDark) {
+        SubtlePalette.blendedSurface(
+            baseSurface = baseRowSurface,
+            tone = tone,
+            isDark = isDark,
+            ratio = 0.30f
+        )
     }
     val formattedShoppedAt = remember(record.shoppedAt) {
         DayNameFormatter.formatDateTimeSubtitle(record.shoppedAt)
@@ -1610,18 +1539,13 @@ private fun AuditEntryRow(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = cardColor,
-        border = if (isLiquidGlass) {
-            LiquidGlassStyle.borderStroke(isDark = isDark, accent = category.dotColor)
-        } else {
-            BorderStroke(
-                1.dp,
-                category.dotColor.copy(alpha = if (isDark) 0.22f else 0.38f)
-            )
-        },
+        border = BorderStroke(
+            1.dp,
+            category.dotColor.copy(alpha = if (isDark) 0.22f else 0.38f)
+        ),
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassSheen(isLiquidGlass, isDark, 16.dp)
             .testTag("audit_entry_${record.id}")
     ) {
         Row(
@@ -1720,16 +1644,9 @@ private fun GroupedAuditRow(
     onAddToList: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val lowestSurface = MaterialTheme.colorScheme.surfaceContainerLowest
-    val rowBg = remember(grouped.category, isDark, isLiquidGlass, lowestSurface) {
-        if (isLiquidGlass) {
-            androidx.compose.ui.graphics.lerp(
-                LiquidGlassStyle.surfaceColor(isDark),
-                grouped.category.containerColor(isDark),
-                0.28f
-            ).copy(alpha = if (isDark) 0.65f else 0.66f)
-        } else if (isDark) {
+    val rowBg = remember(grouped.category, isDark, lowestSurface) {
+        if (isDark) {
             grouped.category.containerColor(true).copy(alpha = 0.25f)
         } else {
             androidx.compose.ui.graphics.lerp(
@@ -1750,18 +1667,13 @@ private fun GroupedAuditRow(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = rowBg,
-        border = if (isLiquidGlass) {
-            LiquidGlassStyle.borderStroke(isDark = isDark, accent = grouped.category.dotColor)
-        } else {
-            BorderStroke(
-                1.dp,
-                grouped.category.dotColor.copy(alpha = if (isDark) 0.25f else 0.45f)
-            )
-        },
+        border = BorderStroke(
+            1.dp,
+            grouped.category.dotColor.copy(alpha = if (isDark) 0.25f else 0.45f)
+        ),
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassSheen(isLiquidGlass, isDark, 16.dp)
             .testTag("audit_grouped_${grouped.key}")
     ) {
         Row(

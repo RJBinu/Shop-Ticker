@@ -35,9 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ShoppingListWithItems
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
 import com.example.ui.theme.AppIcons
 
 @Composable
@@ -48,8 +45,6 @@ fun MergeListsDialog(
     onDismiss: () -> Unit,
     onConfirm: (target: ShoppingListWithItems, moveSourceToTrash: Boolean) -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     var selectedTargetId by remember(targetCandidates) {
         mutableStateOf(targetCandidates.firstOrNull()?.list?.id)
     }
@@ -60,12 +55,8 @@ fun MergeListsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.dialogColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
         icon = {
             Icon(
                 imageVector = AppIcons.MergeType,
@@ -103,29 +94,22 @@ fun MergeListsDialog(
                         val isSelected = candidate.list.id == selectedTargetId
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = when {
-                                isSelected -> MaterialTheme.colorScheme.secondaryContainer.copy(
-                                    alpha = if (isLiquidGlass) 0.80f else 1f
-                                )
-                                isLiquidGlass -> LiquidGlassStyle.innerCardColor(isDark)
-                                else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
                             },
-                            border = when {
-                                isSelected -> BorderStroke(
+                            border = if (isSelected) {
+                                BorderStroke(
                                     1.2.dp,
                                     MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                                 )
-                                isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-                                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            } else {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .liquidGlassSheen(
-                                    enabled = isLiquidGlass && !isSelected,
-                                    isDark = isDark,
-                                    cornerRadius = 14.dp
-                                )
                                 .clickable { selectedTargetId = candidate.list.id }
                                 .testTag("merge_target_${candidate.list.id}")
                         ) {

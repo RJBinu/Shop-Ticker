@@ -54,6 +54,7 @@ import com.example.data.ThemeMode
 import com.example.data.TintIntensity
 import com.example.data.UpdateCheckState
 import com.example.data.UpdateDownloadState
+import com.example.domain.CurrencyFormatter
 import com.example.domain.DayNameFormatter
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
@@ -75,7 +76,7 @@ internal fun AppearanceSettingsPageContent(
     SettingsPageCard(modifier = Modifier.testTag("settings_page_appearance")) {
         SettingsChoiceRow(
             title = "Theme Mode",
-            subtitle = "System, Light, Dark, AMOLED, or Liquid Glass",
+            subtitle = "System, Light, Dark, or AMOLED",
             options = ThemeMode.entries,
             selectedOption = settings.themeMode,
             labelFor = { it.label },
@@ -285,6 +286,16 @@ internal fun ListsSettingsPageContent(
             labelFor = { it.label },
             onSelect = viewModel::setListSortOrder,
             testTagPrefix = "setting_list_sort"
+        )
+        SettingsDivider()
+        SettingsChoiceRow(
+            title = "Currency Symbol",
+            subtitle = "Used for item prices, list budgets, and spending summaries",
+            options = CurrencyFormatter.supportedSymbols,
+            selectedOption = settings.currencySymbol,
+            labelFor = { it },
+            onSelect = viewModel::setCurrencySymbol,
+            testTagPrefix = "setting_currency"
         )
     }
 }
@@ -496,10 +507,11 @@ internal fun BackupSettingsPageContent(
     isLocalAccount: Boolean = false,
     isCloudSyncConfigured: Boolean = false
 ) {
-    val backupSubtitle = if (backupStatus.lastBackupTimestamp != null) {
-        "Runs when opened • Last: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
-    } else {
-        "Save a JSON snapshot once a day when you open the app"
+    val backupSubtitle = when {
+        backupStatus.lastError != null -> "Last backup failed: ${backupStatus.lastError}"
+        backupStatus.lastBackupTimestamp != null ->
+            "Runs when opened • Last: ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)} (${backupStatus.listCount} lists)"
+        else -> "Save a JSON snapshot once a day when you open the app"
     }
 
     val syncStatusText = when (val status = cloudSyncState.status) {

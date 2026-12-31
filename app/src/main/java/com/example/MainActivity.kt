@@ -122,7 +122,6 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK, ThemeMode.BLACK -> true
-                ThemeMode.LIQUID_GLASS -> systemDark
             }
             LaunchedEffect(isDarkTheme, settings.refreshRatePreference) {
                 enableEdgeToEdge(
@@ -541,6 +540,9 @@ private fun DayCartApp(
                 onRestoreAutoBackup = {
                     homeViewModel.restoreAutoBackup()
                 },
+                onRetryAutoBackup = {
+                    homeViewModel.retryAutoBackup()
+                },
                 onSelectAuditPeriod = auditViewModel::setPeriod,
                 onStepAuditPeriod = auditViewModel::stepPeriod,
                 onSelectAuditViewMode = auditViewModel::setViewMode,
@@ -619,6 +621,10 @@ private fun DayCartApp(
                 onAddCustomCategory = detailViewModel::addCustomCategory,
                 onUpdateCategoryOrder = detailViewModel::updateCategoryOrder,
                 onResetCategoryOrder = detailViewModel::resetCategoryOrder,
+                onUpdateListBudget = detailViewModel::updateListBudget,
+                onUpdateItemUnitPrice = detailViewModel::updateItemUnitPrice,
+                onAddQuickItemWithPrice = detailViewModel::addQuickItem,
+                onUpdateItemDetailsWithPrice = detailViewModel::updateItemDetails,
                 onDeleteItem = detailViewModel::deleteItem,
                 onRestoreItem = detailViewModel::restoreItem,
                 onRenameList = detailViewModel::renameList,

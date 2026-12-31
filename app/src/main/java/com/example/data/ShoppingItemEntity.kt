@@ -27,8 +27,12 @@ data class ShoppingItemEntity(
     val quantity: Double = 1.0,
     val unit: String = "pcs",
     val category: String = "OTHER",
+    val unitPrice: Double? = null,
     val isChecked: Boolean = false,
     val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val checkedAt: Long? = null
-)
+) {
+    val lineTotal: Double?
+        get() = unitPrice?.let { it * quantity }
+}

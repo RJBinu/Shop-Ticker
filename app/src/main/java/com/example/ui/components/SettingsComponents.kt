@@ -41,9 +41,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
 import com.example.ui.theme.AppIcons
 
 @Composable
@@ -56,26 +53,24 @@ fun SettingsCategoryNavCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = when {
-            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-            isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (isDark) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         },
-        tonalElevation = if (isDark && !isLiquidGlass) 1.dp else 0.dp,
-        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 1.dp,
+        tonalElevation = if (isDark) 1.dp else 0.dp,
+        shadowElevation = if (isDark) 0.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 18.dp)
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
@@ -139,26 +134,24 @@ fun SettingsPageCard(
     content: @Composable () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = when {
-            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-            isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (isDark) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         },
-        tonalElevation = if (isDark && !isLiquidGlass) 1.dp else 0.dp,
-        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 1.dp,
+        tonalElevation = if (isDark) 1.dp else 0.dp,
+        shadowElevation = if (isDark) 0.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 18.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             content()
@@ -178,7 +171,6 @@ fun SettingsSectionCard(
     content: @Composable () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = tween(220),
@@ -187,22 +179,21 @@ fun SettingsSectionCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = when {
-            isLiquidGlass -> LiquidGlassStyle.surfaceColor(isDark)
-            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        border = when {
-            isLiquidGlass -> LiquidGlassStyle.borderStroke(isDark)
-            isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (isDark) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         },
-        tonalElevation = if (isDark && !isLiquidGlass) 1.dp else 0.dp,
-        shadowElevation = if (isDark || isLiquidGlass) 0.dp else 1.dp,
+        tonalElevation = if (isDark) 1.dp else 0.dp,
+        shadowElevation = if (isDark) 0.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 18.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             val headerModifier = Modifier

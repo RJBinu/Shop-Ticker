@@ -225,12 +225,12 @@ class BulkActionsAndAuditReAddTest {
             allCheckedCount = 0,
             uncheckedItems = listOf(item1, item2),
             checkedItems = emptyList(),
-            settings = AppSettings(themeMode = ThemeMode.LIQUID_GLASS)
+            settings = AppSettings(themeMode = ThemeMode.SYSTEM)
         )
         var capturedCategory: Pair<Set<Long>, String>? = null
 
         composeTestRule.setContent {
-            DayCartTheme(themeMode = ThemeMode.LIQUID_GLASS, dynamicColor = false) {
+            DayCartTheme(themeMode = ThemeMode.SYSTEM, dynamicColor = false) {
                 var currentState by remember { mutableStateOf(uiState) }
                 ListDetailScreen(
                     uiState = currentState,
@@ -302,14 +302,14 @@ class BulkActionsAndAuditReAddTest {
 
         val viewModel = AuditViewModel(
             repository = repository,
-            settingsFlow = flowOf(AppSettings(themeMode = ThemeMode.LIQUID_GLASS))
+            settingsFlow = flowOf(AppSettings(themeMode = ThemeMode.SYSTEM))
         )
         viewModel.setViewMode(AuditViewMode.SUMMARY)
         viewModel.setSearchQuery("Butter")
 
         var capturedArgs: Pair<Long?, String>? = null
         composeTestRule.setContent {
-            DayCartTheme(themeMode = ThemeMode.LIQUID_GLASS, dynamicColor = false) {
+            DayCartTheme(themeMode = ThemeMode.SYSTEM, dynamicColor = false) {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val targets by viewModel.targetLists.collectAsStateWithLifecycle()
                 AuditScreen(

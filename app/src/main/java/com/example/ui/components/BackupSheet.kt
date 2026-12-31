@@ -32,9 +32,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BackupStatus
 import com.example.domain.DayNameFormatter
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
-import com.example.ui.theme.liquidGlassSheen
 import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,20 +44,14 @@ fun BackupSheet(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRestoreAutoBackup: () -> Unit,
+    onRetryBackup: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.sheetColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surface
-        }
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -76,18 +67,70 @@ fun BackupSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
+            backupStatus.lastError?.let { errorText ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .testTag("backup_error_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.CloudOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Last Backup Failed",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = errorText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                        if (onRetryBackup != null) {
+                            FilledTonalButton(
+                                onClick = onRetryBackup,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("retry_backup_button")
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.CloudSync,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Retry Backup Now")
+                            }
+                        }
+                    }
+                }
+            }
+
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (isLiquidGlass) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.44f else 0.58f)
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                },
-                border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 16.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -137,16 +180,10 @@ fun BackupSheet(
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (isLiquidGlass) {
-                    LiquidGlassStyle.innerCardColor(isDark)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (isLiquidGlass) LiquidGlassStyle.borderStroke(isDark) else null,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .liquidGlassSheen(enabled = isLiquidGlass, isDark = isDark, cornerRadius = 16.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),

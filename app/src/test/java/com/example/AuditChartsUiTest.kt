@@ -138,7 +138,7 @@ class AuditChartsUiTest {
         }
         composeTestRule.waitForIdle()
 
-        // Summary card, top staple banner, interactive timeline, and donut card are shown
+        // Summary card, top staple banner, interactive timeline, and aisle breakdown card are shown
         composeTestRule.onNodeWithTag("audit_overview_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("audit_top_staple_banner").assertIsDisplayed()
         composeTestRule.onNodeWithText("Apples").assertIsDisplayed()
@@ -154,9 +154,10 @@ class AuditChartsUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("audit_timeline_callout").assertDoesNotExist()
 
-        // Scroll to donut breakdown card and tap Produce legend row to filter
+        // Scroll to aisle breakdown card, confirm donut is absent, and tap Produce row to filter
         composeTestRule.onNodeWithTag("audit_lazy_column").performScrollToKey("category_breakdown")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("audit_category_donut").assertDoesNotExist()
         composeTestRule.onNodeWithTag("audit_category_row_PRODUCE")
             .performScrollTo()
             .assertIsDisplayed()

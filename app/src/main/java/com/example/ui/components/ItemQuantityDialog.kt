@@ -41,11 +41,10 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ShoppingItemEntity
 import com.example.domain.CustomCategory
 import androidx.compose.ui.graphics.luminance
+import com.example.domain.CurrencyFormatter
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.AppIcons
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -53,15 +52,20 @@ import com.example.ui.theme.AppIcons
 fun ItemQuantityDialog(
     item: ShoppingItemEntity,
     customCategories: List<CustomCategory> = emptyList(),
+    currencySymbol: String = "$",
     onAddCustomCategory: ((label: String, colorIndex: Int, onCreated: (String) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (name: String, quantity: Double, unit: String, category: String, note: String) -> Unit,
+    onSaveWithPrice: ((name: String, quantity: Double, unit: String, category: String, note: String, unitPrice: Double?) -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
     var name by remember(item) { mutableStateOf(item.name) }
     var note by remember(item) { mutableStateOf(item.note) }
     var qtyText by remember(item) { mutableStateOf(formatQuantity(item.quantity)) }
     var unit by remember(item) { mutableStateOf(item.unit) }
+    var priceText by remember(item) {
+        mutableStateOf(item.unitPrice?.let { CurrencyFormatter.formatRawAmount(it, currencySymbol) }.orEmpty())
+    }
     var selectedCategoryCode by remember(item, customCategories) {
         mutableStateOf(ShoppingCategory.resolve(item.category, customCategories).code)
     }
@@ -70,16 +74,11 @@ fun ItemQuantityDialog(
         ShoppingCategory.allCategories(customCategories)
     }
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isLiquidGlass) {
-            LiquidGlassStyle.dialogColor(isDark)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        tonalElevation = if (isLiquidGlass) 0.dp else 6.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
         title = {
             Text(
                 text = "Edit Item",
@@ -153,6 +152,33 @@ fun ItemQuantityDialog(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Increase quantity")
                     }
+                }
+
+                if (onSaveWithPrice != null) {
+                    val parsedQtyPreview = qtyText.replace(',', '.').toDoubleOrNull() ?: item.quantity
+                    val parsedPricePreview = CurrencyFormatter.parsePrice(priceText)
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it.take(12) },
+                        label = { Text("Unit price ($currencySymbol, optional)") },
+                        placeholder = { Text("e.g. 3.50") },
+                        prefix = { Text(currencySymbol) },
+                        supportingText = if (parsedPricePreview != null && parsedQtyPreview > 0.0) {
+                            {
+                                Text(
+                                    "Total: ${CurrencyFormatter.format(parsedPricePreview * parsedQtyPreview, currencySymbol)}"
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("edit_item_price_input")
+                    )
                 }
 
                 Text(
@@ -229,7 +255,12 @@ fun ItemQuantityDialog(
             TextButton(
                 onClick = {
                     val parsedQty = qtyText.replace(',', '.').toDoubleOrNull() ?: item.quantity
-                    onSave(name, parsedQty, unit, selectedCategoryCode, note)
+                    if (onSaveWithPrice != null) {
+                        val parsedPrice = CurrencyFormatter.parsePrice(priceText)
+                        onSaveWithPrice(name, parsedQty, unit, selectedCategoryCode, note, parsedPrice)
+                    } else {
+                        onSave(name, parsedQty, unit, selectedCategoryCode, note)
+                    }
                 },
                 modifier = Modifier.testTag("save_item_edit_button")
             ) {

@@ -704,6 +704,7 @@ class CloudSyncRepository(
         title = title,
         pinned = isPinned,
         deletedAtMs = deletedAt,
+        budget = budget,
         clientCreatedAt = createdAt,
         clientUpdatedAt = updatedAt
     )
@@ -714,7 +715,8 @@ class CloudSyncRepository(
         isPinned = pinned,
         deletedAt = deletedAtMs,
         createdAt = clientCreatedAt,
-        updatedAt = clientUpdatedAt
+        updatedAt = clientUpdatedAt,
+        budget = budget
     )
 
     private fun ShoppingItemEntity.toCloudItem(listSyncId: String) = CloudShoppingItem(
@@ -727,7 +729,8 @@ class CloudSyncRepository(
         checked = isChecked,
         sortOrder = sortOrder,
         clientCreatedAt = createdAt,
-        checkedAtMs = checkedAt
+        checkedAtMs = checkedAt,
+        unitPrice = unitPrice
     )
 
     private fun CloudShoppingItem.toEntity(listId: Long, existingId: Long = 0L) = ShoppingItemEntity(
@@ -741,7 +744,8 @@ class CloudSyncRepository(
         isChecked = checked,
         sortOrder = sortOrder,
         createdAt = clientCreatedAt,
-        checkedAt = checkedAtMs
+        checkedAt = checkedAtMs,
+        unitPrice = unitPrice
     )
 
     private fun NoteEntity.toCloudNote() = CloudNote(
@@ -769,7 +773,8 @@ class CloudSyncRepository(
         quantity = quantity,
         unit = unit,
         category = category,
-        shoppedAtMs = shoppedAt
+        shoppedAtMs = shoppedAt,
+        unitPrice = unitPrice
     )
 
     private fun CloudAuditRecord.toEntity() = AuditRecordEntity(
@@ -781,7 +786,8 @@ class CloudSyncRepository(
         quantity = quantity,
         unit = unit,
         category = category,
-        shoppedAt = shoppedAtMs
+        shoppedAt = shoppedAtMs,
+        unitPrice = unitPrice
     )
 
     private fun StapleTemplateEntity.toCloudTemplate() = CloudTemplate(
@@ -819,19 +825,21 @@ class CloudSyncRepository(
     )
 
     private fun remoteMatchesLocal(r: CloudShoppingList, l: ShoppingListEntity): Boolean =
-        r.title == l.title && r.pinned == l.isPinned && r.deletedAtMs == l.deletedAt
+        r.title == l.title && r.pinned == l.isPinned && r.deletedAtMs == l.deletedAt &&
+            r.budget == l.budget
 
     private fun remoteMatchesLocal(r: CloudShoppingItem, l: ShoppingItemEntity): Boolean =
         r.name == l.name && r.note == l.note && r.quantity == l.quantity &&
             r.unit == l.unit && r.category == l.category && r.checked == l.isChecked &&
-            r.sortOrder == l.sortOrder && r.checkedAtMs == l.checkedAt
+            r.sortOrder == l.sortOrder && r.checkedAtMs == l.checkedAt && r.unitPrice == l.unitPrice
 
     private fun remoteMatchesLocal(r: CloudNote, l: NoteEntity): Boolean =
         r.header == l.header && r.body == l.body && r.deletedAtMs == l.deletedAt
 
     private fun remoteMatchesLocal(r: CloudAuditRecord, l: AuditRecordEntity): Boolean =
         r.itemName == l.itemName && r.quantity == l.quantity && r.unit == l.unit &&
-            r.category == l.category && r.listTitle == l.listTitle && r.shoppedAtMs == l.shoppedAt
+            r.category == l.category && r.listTitle == l.listTitle && r.shoppedAtMs == l.shoppedAt &&
+            r.unitPrice == l.unitPrice
 
     private fun remoteMatchesLocal(r: CloudTemplateItem, l: StapleTemplateItemEntity): Boolean =
         r.name == l.name && r.note == l.note && r.quantity == l.quantity &&

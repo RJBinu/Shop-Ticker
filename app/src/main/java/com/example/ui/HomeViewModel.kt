@@ -402,7 +402,21 @@ class HomeViewModel(
         viewModelScope.launch {
             settingsRepository.setAutoBackupFolder(uri, label)
             repository.runManualAutoBackupNow()
-            _statusMessage.value = "Auto-backup folder set to $label"
+            val error = repository.backupStatus.value.lastError
+            _statusMessage.value = if (error == null) {
+                "Auto-backup folder set to $label"
+            } else {
+                error
+            }
+        }
+    }
+
+    fun retryAutoBackup() {
+        viewModelScope.launch {
+            repository.runManualAutoBackupNow()
+            val status = repository.backupStatus.value
+            _statusMessage.value = status.lastError
+                ?: "Backup saved to ${status.activeLocationLabel}"
         }
     }
 

@@ -40,12 +40,27 @@ data class ListDetailUiState(
     val availableCategories: List<CategoryInfo> = emptyList(),
     val selectedCategoryFilter: CategoryInfo? = null,
     val groupByCategory: Boolean = false,
-    val settings: AppSettings = AppSettings()
+    val settings: AppSettings = AppSettings(),
+    val budget: Double? = null,
+    val totalEstimatedCost: Double = 0.0,
+    val checkedCost: Double = 0.0,
+    val pricedItemCount: Int = 0,
+    val unpricedItemCount: Int = 0
 ) {
     val totalCount: Int get() = allUncheckedCount + allCheckedCount
     val checkedCount: Int get() = allCheckedCount
     val progress: Float
         get() = if (totalCount == 0) 0f else checkedCount.toFloat() / totalCount.toFloat()
+    val remainingBudget: Double?
+        get() = budget?.let { it - totalEstimatedCost }
+    val isOverBudget: Boolean
+        get() = budget != null && totalEstimatedCost > budget + 0.0001
+    val budgetProgress: Float
+        get() = when {
+            budget == null -> 0f
+            budget <= 0.0 -> if (totalEstimatedCost > 0.0) 1f else 0f
+            else -> (totalEstimatedCost / budget).toFloat().coerceIn(0f, 1f)
+        }
 }
 
 class ListDetailViewModel(
@@ -101,6 +116,10 @@ class ListDetailViewModel(
                 }
             }
 
+            val pricedItems = sorted.filter { it.unitPrice != null }
+            val totalEstimated = pricedItems.sumOf { it.lineTotal ?: 0.0 }
+            val checkedTotal = pricedItems.filter { it.isChecked }.sumOf { it.lineTotal ?: 0.0 }
+
             ListDetailUiState(
                 isLoading = false,
                 listTitle = relation.list.title,
@@ -112,7 +131,12 @@ class ListDetailViewModel(
                 availableCategories = presentCategories,
                 selectedCategoryFilter = effectiveFilter,
                 groupByCategory = groupedOverride ?: currentSettings.defaultGroupByCategory,
-                settings = currentSettings
+                settings = currentSettings,
+                budget = relation.list.budget,
+                totalEstimatedCost = totalEstimated,
+                checkedCost = checkedTotal,
+                pricedItemCount = pricedItems.size,
+                unpricedItemCount = sorted.size - pricedItems.size
             )
         }
     }
@@ -172,7 +196,8 @@ class ListDetailViewModel(
         overrideQuantity: Double?,
         overrideUnit: String?,
         overrideCategory: String?,
-        overrideNote: String = ""
+        overrideNote: String = "",
+        overrideUnitPrice: Double? = null
     ) {
         viewModelScope.launch {
             repository.addSingleItem(
@@ -181,7 +206,8 @@ class ListDetailViewModel(
                 overrideQuantity = overrideQuantity,
                 overrideUnit = overrideUnit,
                 overrideCategory = overrideCategory,
-                overrideNote = overrideNote
+                overrideNote = overrideNote,
+                overrideUnitPrice = overrideUnitPrice
             )
         }
     }
@@ -206,10 +232,23 @@ class ListDetailViewModel(
         quantity: Double,
         unit: String,
         category: String,
-        note: String = item.note
+        note: String = item.note,
+        unitPrice: Double? = item.unitPrice
     ) {
         viewModelScope.launch {
-            repository.updateItemDetails(item, name, quantity, unit, category, note)
+            repository.updateItemDetails(item, name, quantity, unit, category, note, unitPrice)
+        }
+    }
+
+    fun updateItemUnitPrice(item: ShoppingItemEntity, unitPrice: Double?) {
+        viewModelScope.launch {
+            repository.updateItemUnitPrice(item, unitPrice)
+        }
+    }
+
+    fun updateListBudget(budget: Double?) {
+        viewModelScope.launch {
+            repository.updateListBudget(listId, budget)
         }
     }
 

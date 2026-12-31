@@ -91,11 +91,11 @@ class AuditSearchStabilityTest {
             )
         }
 
-        val settings = AppSettings(themeMode = ThemeMode.LIQUID_GLASS)
+        val settings = AppSettings(themeMode = ThemeMode.SYSTEM)
         val viewModel = AuditViewModel(repository, flowOf(settings))
 
         composeTestRule.setContent {
-            DayCartTheme(themeMode = ThemeMode.LIQUID_GLASS, dynamicColor = false) {
+            DayCartTheme(themeMode = ThemeMode.SYSTEM, dynamicColor = false) {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 AuditScreen(
                     uiState = state,

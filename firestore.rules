@@ -55,6 +55,11 @@ service cloud.firestore {
       return (value is int || value is float) && value >= 0 && value <= maxVal;
     }
 
+    function isOptionalNonNegNumber(data, field, maxVal) {
+      return !(field in data)
+        || isValidNumber(data[field], maxVal);
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll(['schemaVersion', 'lastSyncRevision', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -70,11 +75,12 @@ service cloud.firestore {
     function isValidShoppingList(data) {
       return data.keys().hasAll(['title', 'pinned', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'title', 'pinned', 'deletedAtMs', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+          'title', 'pinned', 'deletedAtMs', 'budget', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.pinned is bool
         && isOptionalNonNegInt(data, 'deletedAtMs')
+        && isOptionalNonNegNumber(data, 'budget', 1000000000)
         && data.clientCreatedAt is int && data.clientCreatedAt >= 0
         && data.clientUpdatedAt is int && data.clientUpdatedAt >= 0
         && hasValidTimestamps(data);
@@ -87,7 +93,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'listSyncId', 'name', 'note', 'quantity', 'unit', 'category',
-          'checked', 'sortOrder', 'clientCreatedAt', 'checkedAtMs', 'createdAt', 'updatedAt'
+          'checked', 'sortOrder', 'clientCreatedAt', 'checkedAtMs', 'unitPrice', 'createdAt', 'updatedAt'
         ])
         && data.listSyncId is string && data.listSyncId.size() >= 1 && data.listSyncId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
@@ -99,6 +105,7 @@ service cloud.firestore {
         && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
         && data.clientCreatedAt is int && data.clientCreatedAt >= 0
         && isOptionalNonNegInt(data, 'checkedAtMs')
+        && isOptionalNonNegNumber(data, 'unitPrice', 1000000)
         && hasValidTimestamps(data);
     }
 
@@ -122,7 +129,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'sourceItemSyncId', 'listSyncId', 'listTitle', 'itemName', 'quantity', 'unit',
-          'category', 'shoppedAtMs', 'createdAt', 'updatedAt'
+          'category', 'shoppedAtMs', 'unitPrice', 'createdAt', 'updatedAt'
         ])
         && isOptionalBoundedString(data, 'sourceItemSyncId', 128)
         && data.listSyncId is string && data.listSyncId.size() <= 128
@@ -132,6 +139,7 @@ service cloud.firestore {
         && data.unit is string && data.unit.size() <= 40
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
         && data.shoppedAtMs is int && data.shoppedAtMs >= 0
+        && isOptionalNonNegNumber(data, 'unitPrice', 1000000)
         && hasValidTimestamps(data);
     }
 
@@ -229,7 +237,7 @@ service cloud.firestore {
           && isValidShoppingList(incoming())
           && isImmutableCreatedAt()
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'pinned', 'deletedAtMs', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
+            'title', 'pinned', 'deletedAtMs', 'budget', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(listId) && isOwner(userId);
       }
@@ -244,7 +252,7 @@ service cloud.firestore {
           && isImmutableCreatedAt()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'listSyncId', 'name', 'note', 'quantity', 'unit', 'category',
-            'checked', 'sortOrder', 'clientCreatedAt', 'checkedAtMs', 'updatedAt'
+            'checked', 'sortOrder', 'clientCreatedAt', 'checkedAtMs', 'unitPrice', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
       }
@@ -273,7 +281,7 @@ service cloud.firestore {
           && isImmutableCreatedAt()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'sourceItemSyncId', 'listSyncId', 'listTitle', 'itemName', 'quantity', 'unit',
-            'category', 'shoppedAtMs', 'updatedAt'
+            'category', 'shoppedAtMs', 'unitPrice', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(recordId) && isOwner(userId);
       }

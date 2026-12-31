@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +62,6 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.BackupStatus
-import com.example.data.ThemeMode
 import com.example.data.UpdateCheckState
 import com.example.data.UpdateDownloadState
 import com.example.domain.DayNameFormatter
@@ -75,9 +73,6 @@ import com.example.ui.components.AisleOrderDialog
 import com.example.ui.components.CustomCategoriesDialog
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.SettingsCategoryNavCard
-import com.example.ui.theme.LiquidGlassBackdrop
-import com.example.ui.theme.LiquidGlassStyle
-import com.example.ui.theme.LocalLiquidGlassEnabled
 import com.example.ui.theme.AppIcons
 
 enum class SettingsCategoryPage(val title: String) {
@@ -150,7 +145,7 @@ fun SettingsScreen(
     }
 
     val appearanceVisible = matches(
-        "appearance", "theme", "dark", "light", "system", "dynamic", "color", "liquid", "glass",
+        "appearance", "theme", "dark", "light", "system", "dynamic", "color",
         "accent", "palette", "font", "text", "size", "density", "compact", "corner", "radius"
     )
     val colorsVisible = matches(
@@ -178,32 +173,18 @@ fun SettingsScreen(
         "update", "updates", "version", "github", "release", "releases", "apk", "download", "check"
     )
 
-    val systemDark = isSystemInDarkTheme()
-    val isDark = when (settings.themeMode) {
-        ThemeMode.SYSTEM -> systemDark
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK, ThemeMode.BLACK -> true
-        ThemeMode.LIQUID_GLASS -> systemDark
-    }
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-
     val anySectionVisible = appearanceVisible || colorsVisible || listsVisible ||
         parserVisible || shoppingVisible || backupVisible || updatesVisible
 
-    LiquidGlassBackdrop(isDark = isDark) {
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (isLiquidGlass) {
-                            LiquidGlassStyle.barColor(isDark)
-                        } else {
-                            MaterialTheme.colorScheme.background
-                        }
-                    ),
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                     navigationIcon = {
                         IconButton(
                             onClick = {
@@ -287,16 +268,8 @@ fun SettingsScreen(
                                     singleLine = true,
                                     shape = RoundedCornerShape(16.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = if (isLiquidGlass) {
-                                            LiquidGlassStyle.surfaceColor(isDark)
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                        unfocusedContainerColor = if (isLiquidGlass) {
-                                            LiquidGlassStyle.surfaceColor(isDark)
-                                        } else {
-                                            Color.Transparent
-                                        }
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -555,21 +528,13 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
     }
 
     if (showResetDialog) {
-        val isLiquidGlassDialog = com.example.ui.theme.LocalLiquidGlassEnabled.current
-        val bg = MaterialTheme.colorScheme.background
-        val isDarkDialog = (0.2126f * bg.red + 0.7152f * bg.green + 0.0722f * bg.blue) < 0.5f
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            containerColor = if (isLiquidGlassDialog) {
-                com.example.ui.theme.LiquidGlassStyle.dialogColor(isDarkDialog)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            tonalElevation = if (isLiquidGlassDialog) 0.dp else 6.dp,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
             title = { Text("Reset all settings?") },
             text = { Text("This restores theme, parser, layout, and behavior settings to their defaults without deleting your shopping lists.") },
             confirmButton = {

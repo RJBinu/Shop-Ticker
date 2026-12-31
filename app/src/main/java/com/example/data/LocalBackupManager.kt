@@ -29,7 +29,9 @@ data class BackupStatus(
     val backupSizeBytes: Long = 0L,
     val listCount: Int = 0,
     val activeLocationLabel: String = "",
-    val externalBackupActive: Boolean = false
+    val externalBackupActive: Boolean = false,
+    val isBackingUp: Boolean = false,
+    val lastError: String? = null
 )
 
 data class BackupBundle(
@@ -55,12 +57,14 @@ class LocalBackupManager(private val context: Context) {
         val size = prefs.getLong(KEY_LAST_BACKUP_SIZE, 0L)
         val lastLabel = prefs.getString(KEY_LAST_LOCATION_LABEL, "").orEmpty()
         val externalActive = prefs.getBoolean(KEY_EXTERNAL_ACTIVE, false)
+        val lastError = prefs.getString(KEY_LAST_BACKUP_ERROR, null)?.takeIf { it.isNotBlank() }
         return BackupStatus(
             lastBackupTimestamp = ts,
             backupSizeBytes = size,
             listCount = count,
             activeLocationLabel = lastLabel.ifBlank { defaultLocationLabel() },
-            externalBackupActive = externalActive
+            externalBackupActive = externalActive,
+            lastError = lastError
         )
     }
 
@@ -79,61 +83,91 @@ class LocalBackupManager(private val context: Context) {
         templates: List<StapleTemplateWithItems> = emptyList(),
         customFolderUri: String = ""
     ) = withContext(Dispatchers.IO) {
-        val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
+        _status.value = _status.value.copy(isBackingUp = true)
+        runCatching {
+            val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
 
-        // 1. Always update app-private snapshot as a fast fallback.
-        if (!backupDir.exists()) {
-            backupDir.mkdirs()
-        }
-        val tempFile = File(backupDir, "$INTERNAL_BACKUP_FILENAME.tmp")
-        tempFile.writeText(json, Charsets.UTF_8)
-        if (autoBackupFile.exists()) {
-            autoBackupFile.delete()
-        }
-        tempFile.renameTo(autoBackupFile)
-
-        // 2. Write persistent external copy that survives app uninstall.
-        var externalSuccess = false
-        var locationLabel = defaultLocationLabel()
-
-        if (customFolderUri.isNotBlank()) {
-            val treeUri = Uri.parse(customFolderUri)
-            val safResult = writeToSafTree(treeUri, json)
-            if (safResult.isSuccess) {
-                externalSuccess = true
-                locationLabel = resolveFolderDisplayName(treeUri)
+            // 1. Always update app-private snapshot as a fast fallback.
+            if (!backupDir.exists()) {
+                backupDir.mkdirs()
             }
-        }
-
-        if (!externalSuccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val mediaResult = writeToDefaultDocumentsFolder(json)
-            if (mediaResult.isSuccess) {
-                externalSuccess = true
-                locationLabel = DEFAULT_PUBLIC_FOLDER_LABEL
+            val tempFile = File(backupDir, "$INTERNAL_BACKUP_FILENAME.tmp")
+            tempFile.writeText(json, Charsets.UTF_8)
+            if (autoBackupFile.exists()) {
+                autoBackupFile.delete()
             }
-        }
+            check(tempFile.renameTo(autoBackupFile)) {
+                "Could not save app backup file"
+            }
 
-        if (!externalSuccess && customFolderUri.isBlank() && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            locationLabel = "App storage (choose a folder to keep after uninstall)"
-        }
+            // 2. Write persistent external copy that survives app uninstall.
+            var externalSuccess = false
+            var externalFailureMessage: String? = null
+            var locationLabel = defaultLocationLabel()
 
-        val now = System.currentTimeMillis()
-        val sizeBytes = autoBackupFile.length()
-        prefs.edit {
-            putLong(KEY_LAST_BACKUP_TS, now)
-            putInt(KEY_LAST_BACKUP_LIST_COUNT, lists.size)
-            putLong(KEY_LAST_BACKUP_SIZE, sizeBytes)
-            putString(KEY_LAST_LOCATION_LABEL, locationLabel)
-            putBoolean(KEY_EXTERNAL_ACTIVE, externalSuccess)
-        }
+            if (customFolderUri.isNotBlank()) {
+                val treeUri = Uri.parse(customFolderUri)
+                val safResult = writeToSafTree(treeUri, json)
+                if (safResult.isSuccess) {
+                    externalSuccess = true
+                    locationLabel = resolveFolderDisplayName(treeUri)
+                } else {
+                    externalFailureMessage = safResult.exceptionOrNull()?.message
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Could not write to selected backup folder"
+                }
+            }
 
-        _status.value = BackupStatus(
-            lastBackupTimestamp = now,
-            backupSizeBytes = sizeBytes,
-            listCount = lists.size,
-            activeLocationLabel = locationLabel,
-            externalBackupActive = externalSuccess
-        )
+            if (!externalSuccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val mediaResult = writeToDefaultDocumentsFolder(json)
+                if (mediaResult.isSuccess) {
+                    externalSuccess = true
+                    locationLabel = DEFAULT_PUBLIC_FOLDER_LABEL
+                } else if (externalFailureMessage == null) {
+                    externalFailureMessage = mediaResult.exceptionOrNull()?.message
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Could not write to $DEFAULT_PUBLIC_FOLDER_LABEL"
+                }
+            }
+
+            if (!externalSuccess && customFolderUri.isBlank() && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                locationLabel = "App storage (choose a folder to keep after uninstall)"
+            }
+
+            val now = System.currentTimeMillis()
+            val sizeBytes = autoBackupFile.length()
+            prefs.edit {
+                putLong(KEY_LAST_BACKUP_TS, now)
+                putInt(KEY_LAST_BACKUP_LIST_COUNT, lists.size)
+                putLong(KEY_LAST_BACKUP_SIZE, sizeBytes)
+                putString(KEY_LAST_LOCATION_LABEL, locationLabel)
+                putBoolean(KEY_EXTERNAL_ACTIVE, externalSuccess)
+                if (externalFailureMessage != null) {
+                    putString(KEY_LAST_BACKUP_ERROR, externalFailureMessage)
+                } else {
+                    remove(KEY_LAST_BACKUP_ERROR)
+                }
+            }
+
+            _status.value = BackupStatus(
+                lastBackupTimestamp = now,
+                backupSizeBytes = sizeBytes,
+                listCount = lists.size,
+                activeLocationLabel = locationLabel,
+                externalBackupActive = externalSuccess,
+                isBackingUp = false,
+                lastError = externalFailureMessage
+            )
+        }.onFailure { error ->
+            val message = error.message?.takeIf { it.isNotBlank() } ?: "Auto-backup failed"
+            prefs.edit {
+                putString(KEY_LAST_BACKUP_ERROR, message)
+            }
+            _status.value = _status.value.copy(
+                isBackingUp = false,
+                lastError = message
+            )
+        }
     }
 
     suspend fun exportToUri(
@@ -145,6 +179,7 @@ class LocalBackupManager(private val context: Context) {
         templates: List<StapleTemplateWithItems> = emptyList()
     ): Result<Int> =
         withContext(Dispatchers.IO) {
+            _status.value = _status.value.copy(isBackingUp = true)
             runCatching {
                 val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
@@ -152,6 +187,29 @@ class LocalBackupManager(private val context: Context) {
                     out.flush()
                 } ?: error("Unable to open destination file")
                 lists.size
+            }.onSuccess {
+                val now = System.currentTimeMillis()
+                prefs.edit {
+                    putLong(KEY_LAST_BACKUP_TS, now)
+                    putInt(KEY_LAST_BACKUP_LIST_COUNT, lists.size)
+                    remove(KEY_LAST_BACKUP_ERROR)
+                }
+                _status.value = _status.value.copy(
+                    lastBackupTimestamp = now,
+                    listCount = lists.size,
+                    isBackingUp = false,
+                    lastError = null
+                )
+            }.onFailure { error ->
+                val message = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Could not export backup file"
+                prefs.edit {
+                    putString(KEY_LAST_BACKUP_ERROR, message)
+                }
+                _status.value = _status.value.copy(
+                    isBackingUp = false,
+                    lastError = message
+                )
             }
         }
 
@@ -361,7 +419,7 @@ class LocalBackupManager(private val context: Context) {
         templates: List<StapleTemplateWithItems> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("version", 6)
+        root.put("version", 7)
         root.put("exportedAt", System.currentTimeMillis())
 
         val listsArray = JSONArray()
@@ -370,6 +428,9 @@ class LocalBackupManager(private val context: Context) {
             listObj.put("title", entry.list.title)
             if (entry.list.isPinned) {
                 listObj.put("isPinned", true)
+            }
+            entry.list.budget?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                listObj.put("budget", it)
             }
             listObj.put("createdAt", entry.list.createdAt)
             listObj.put("updatedAt", entry.list.updatedAt)
@@ -391,6 +452,9 @@ class LocalBackupManager(private val context: Context) {
                 if (item.checkedAt != null) {
                     itemObj.put("checkedAt", item.checkedAt)
                 }
+                item.unitPrice?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                    itemObj.put("unitPrice", it)
+                }
                 itemsArray.put(itemObj)
             }
             listObj.put("items", itemsArray)
@@ -407,6 +471,9 @@ class LocalBackupManager(private val context: Context) {
             auditObj.put("unit", record.unit)
             auditObj.put("category", record.category)
             auditObj.put("shoppedAt", record.shoppedAt)
+            record.unitPrice?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                auditObj.put("unitPrice", it)
+            }
             auditArray.put(auditObj)
         }
         root.put("auditLog", auditArray)
@@ -494,11 +561,17 @@ class LocalBackupManager(private val context: Context) {
 
         for (i in 0 until listsArray.length()) {
             val listObj = listsArray.getJSONObject(i)
+            val budget = if (listObj.has("budget") && !listObj.isNull("budget")) {
+                listObj.optDouble("budget").takeIf { it.isFinite() && it >= 0.0 }
+            } else {
+                null
+            }
             val listEntity = ShoppingListEntity(
                 title = listObj.getString("title"),
                 isPinned = listObj.optBoolean("isPinned", false),
                 createdAt = listObj.optLong("createdAt", System.currentTimeMillis()),
-                updatedAt = listObj.optLong("updatedAt", System.currentTimeMillis())
+                updatedAt = listObj.optLong("updatedAt", System.currentTimeMillis()),
+                budget = budget
             )
             val itemsArray = listObj.optJSONArray("items") ?: JSONArray()
             val items = mutableListOf<ShoppingItemEntity>()
@@ -516,6 +589,11 @@ class LocalBackupManager(private val context: Context) {
                 } else {
                     null
                 }
+                val unitPrice = if (itemObj.has("unitPrice") && !itemObj.isNull("unitPrice")) {
+                    itemObj.optDouble("unitPrice").takeIf { it.isFinite() && it >= 0.0 }
+                } else {
+                    null
+                }
                 items.add(
                     ShoppingItemEntity(
                         listId = 0L,
@@ -527,7 +605,8 @@ class LocalBackupManager(private val context: Context) {
                         isChecked = itemObj.optBoolean("isChecked", false),
                         sortOrder = itemObj.optInt("sortOrder", j),
                         createdAt = itemObj.optLong("createdAt", System.currentTimeMillis()),
-                        checkedAt = checkedAt
+                        checkedAt = checkedAt,
+                        unitPrice = unitPrice
                     )
                 )
             }
@@ -546,6 +625,11 @@ class LocalBackupManager(private val context: Context) {
                     } else {
                         ShoppingCategory.inferFromName(itemName).code
                     }
+                    val unitPrice = if (obj.has("unitPrice") && !obj.isNull("unitPrice")) {
+                        obj.optDouble("unitPrice").takeIf { it.isFinite() && it >= 0.0 }
+                    } else {
+                        null
+                    }
                     add(
                         AuditRecordEntity(
                             sourceItemId = null,
@@ -555,7 +639,8 @@ class LocalBackupManager(private val context: Context) {
                             quantity = obj.optDouble("quantity", 1.0),
                             unit = obj.optString("unit", "pcs"),
                             category = resolvedCategory,
-                            shoppedAt = obj.optLong("shoppedAt", System.currentTimeMillis())
+                            shoppedAt = obj.optLong("shoppedAt", System.currentTimeMillis()),
+                            unitPrice = unitPrice
                         )
                     )
                 }
@@ -650,6 +735,7 @@ class LocalBackupManager(private val context: Context) {
         private const val KEY_LAST_BACKUP_SIZE = "last_backup_size"
         private const val KEY_LAST_LOCATION_LABEL = "last_location_label"
         private const val KEY_EXTERNAL_ACTIVE = "external_backup_active"
+        private const val KEY_LAST_BACKUP_ERROR = "last_backup_error"
         private const val KEY_MEDIASTORE_URI = "mediastore_backup_uri"
         private const val INTERNAL_BACKUP_FILENAME = "daycart_auto_backup.json"
         private const val EXTERNAL_BACKUP_FILENAME = "shopticker_auto_backup.json"

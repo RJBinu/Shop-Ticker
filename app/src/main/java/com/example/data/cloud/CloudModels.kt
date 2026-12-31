@@ -45,6 +45,7 @@ data class CloudShoppingList(
     val title: String = "",
     val pinned: Boolean = false,
     val deletedAtMs: Long? = null,
+    val budget: Double? = null,
     val clientCreatedAt: Long = 0L,
     val clientUpdatedAt: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -54,6 +55,7 @@ data class CloudShoppingList(
         put("title", title.trim().ifEmpty { "Untitled" }.take(160))
         put("pinned", pinned)
         if (deletedAtMs != null && deletedAtMs >= 0L) put("deletedAtMs", deletedAtMs)
+        if (budget != null && budget.isFinite() && budget >= 0.0) put("budget", budget.coerceAtMost(1_000_000_000.0))
         put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
         put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
         put("createdAt", FieldValue.serverTimestamp())
@@ -67,6 +69,11 @@ data class CloudShoppingList(
             put("deletedAtMs", deletedAtMs)
         } else {
             put("deletedAtMs", FieldValue.delete())
+        }
+        if (budget != null && budget.isFinite() && budget >= 0.0) {
+            put("budget", budget.coerceAtMost(1_000_000_000.0))
+        } else {
+            put("budget", FieldValue.delete())
         }
         put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
         put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
@@ -88,6 +95,7 @@ data class CloudShoppingItem(
     val sortOrder: Int = 0,
     val clientCreatedAt: Long = 0L,
     val checkedAtMs: Long? = null,
+    val unitPrice: Double? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -102,6 +110,9 @@ data class CloudShoppingItem(
         put("sortOrder", sortOrder.coerceIn(0, 100_000))
         put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
         if (checkedAtMs != null && checkedAtMs >= 0L) put("checkedAtMs", checkedAtMs)
+        if (unitPrice != null && unitPrice.isFinite() && unitPrice >= 0.0) {
+            put("unitPrice", unitPrice.coerceAtMost(1_000_000.0))
+        }
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -120,6 +131,11 @@ data class CloudShoppingItem(
             put("checkedAtMs", checkedAtMs)
         } else {
             put("checkedAtMs", FieldValue.delete())
+        }
+        if (unitPrice != null && unitPrice.isFinite() && unitPrice >= 0.0) {
+            put("unitPrice", unitPrice.coerceAtMost(1_000_000.0))
+        } else {
+            put("unitPrice", FieldValue.delete())
         }
         put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -173,6 +189,7 @@ data class CloudAuditRecord(
     val unit: String = "",
     val category: String = "OTHER",
     val shoppedAtMs: Long = 0L,
+    val unitPrice: Double? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -185,6 +202,9 @@ data class CloudAuditRecord(
         put("unit", unit.take(40))
         put("category", category.trim().ifEmpty { "OTHER" }.take(60))
         put("shoppedAtMs", shoppedAtMs.coerceAtLeast(0L))
+        if (unitPrice != null && unitPrice.isFinite() && unitPrice >= 0.0) {
+            put("unitPrice", unitPrice.coerceAtMost(1_000_000.0))
+        }
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -202,6 +222,11 @@ data class CloudAuditRecord(
         put("unit", unit.take(40))
         put("category", category.trim().ifEmpty { "OTHER" }.take(60))
         put("shoppedAtMs", shoppedAtMs.coerceAtLeast(0L))
+        if (unitPrice != null && unitPrice.isFinite() && unitPrice >= 0.0) {
+            put("unitPrice", unitPrice.coerceAtMost(1_000_000.0))
+        } else {
+            put("unitPrice", FieldValue.delete())
+        }
         put("updatedAt", FieldValue.serverTimestamp())
     }
 }
