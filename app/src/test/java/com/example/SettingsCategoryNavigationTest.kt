@@ -318,4 +318,50 @@ class SettingsCategoryNavigationTest {
         composeTestRule.onNodeWithTag("setting_cloud_sync_status").assertIsDisplayed()
         composeTestRule.onNodeWithText("Cloud Sync").assertIsDisplayed()
     }
+
+    @Test
+    fun `parser page exposes currency option and updates setting`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settingsRepo = SettingsRepository(context)
+        val shoppingRepo = ShoppingRepository.getInstance(context)
+        val vm = SettingsViewModel(settingsRepo, shoppingRepo)
+
+        composeTestRule.setContent {
+            val liveSettings by vm.settings.collectAsStateWithLifecycle()
+            DayCartTheme {
+                SettingsScreen(
+                    settings = liveSettings,
+                    backupStatus = BackupStatus(),
+                    statusMessage = null,
+                    viewModel = vm,
+                    onChooseBackupFolder = {},
+                    onExportBackup = {},
+                    onImportBackup = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_search_input").performTextInput("currency")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_header_parser").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_header_lists").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("settings_header_parser").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_page_parser").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Currency").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("setting_currency_1").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("setting_currency_1").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule
+                .onAllNodesWithTag("setting_currency_1")
+                .fetchSemanticsNodes()
+                .isNotEmpty() &&
+                vm.settings.value.currencySymbol == "€"
+        }
+        composeTestRule.onNodeWithTag("setting_currency_1").assertIsSelected()
+    }
 }

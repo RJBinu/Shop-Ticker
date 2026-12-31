@@ -92,9 +92,9 @@ object ShoppingTextParser {
     )
 
     // Explicit trailing price only when clearly marked with currency symbol, '@', or '='
-    // e.g. "2 kg Apples $4.50", "Milk @ 3.25", "Bread = €2.80", "Eggs £3.50/ea"
+    // e.g. "2 kg Apples $4.50", "Milk @ 3.25", "Bread = €2.80", "Milk KWD 1.250", "Rice 2.500 KD"
     private val trailingExplicitPriceRegex = Regex(
-        """\s*(?:[@=]\s*(?:[$€£₹¥]|CHF|A\$|C\$)?\s*(\d+(?:[.,]\d{1,2})?)|(?:[$€£₹¥]|CHF|A\$|C\$)\s*(\d+(?:[.,]\d{1,2})?))(?:\s*(?:each|ea|/ea))?\s*$""",
+        """\s*(?:[@=]\s*(?:[$€£₹¥]|\bCHF\b|\bKWD\b|\bKD\b|A\$|C\$)?\s*(\d+(?:[.,]\d{1,3})?)|(?:[$€£₹¥]|\bCHF\b|\bKWD\b|\bKD\b|A\$|C\$)\s*(\d+(?:[.,]\d{1,3})?)|(\d+(?:[.,]\d{1,3})?)\s*\b(?:KWD|KD)\b)(?:\s*(?:each|ea|/ea))?\s*$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -292,7 +292,9 @@ object ShoppingTextParser {
         // so plain trailing numbers like "Tomatoes 2" continue parsing as quantities.
         var extractedUnitPrice: Double? = null
         trailingExplicitPriceRegex.find(line)?.let { match ->
-            val rawPrice = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            val rawPrice = match.groupValues[1]
+                .ifEmpty { match.groupValues[2] }
+                .ifEmpty { match.groupValues[3] }
             val parsedPrice = CurrencyFormatter.parsePrice(rawPrice)
             val before = line.substring(0, match.range.first).trim()
             if (parsedPrice != null && before.isNotEmpty()) {

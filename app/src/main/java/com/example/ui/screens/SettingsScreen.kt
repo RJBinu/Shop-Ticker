@@ -157,8 +157,8 @@ fun SettingsScreen(
         "grid", "column", "sort", "order"
     )
     val parserVisible = matches(
-        "parse", "parser", "text", "quantity", "unit", "default", "trailing", "number",
-        "space", "bullet", "category", "infer", "copy", "clipboard"
+        "parse", "parser", "text", "quantity", "unit", "default", "currency", "price", "budget",
+        "money", "symbol", "trailing", "number", "space", "bullet", "category", "infer", "copy", "clipboard"
     )
     val shoppingVisible = matches(
         "shopping", "item", "category", "categories", "custom", "aisle", "route", "tag", "filter",
@@ -358,7 +358,7 @@ fun SettingsScreen(
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.PARSER.title,
                                         icon = AppIcons.FormatListBulleted,
-                                        summary = "Default ${formatQuantity(settings.defaultQuantity)} ${settings.defaultUnit} · ${if (settings.autoInferCategory) "Auto-category" else "Manual"}",
+                                        summary = "Default ${formatQuantity(settings.defaultQuantity)} ${settings.defaultUnit} · ${settings.currencySymbol} · ${if (settings.autoInferCategory) "Auto-category" else "Manual"}",
                                         onClick = { selectedCategory = SettingsCategoryPage.PARSER },
                                         testTag = "settings_header_parser"
                                     )

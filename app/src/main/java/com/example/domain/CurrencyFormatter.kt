@@ -6,18 +6,20 @@ import kotlin.math.abs
 object CurrencyFormatter {
 
     val supportedSymbols: List<String> = listOf(
-        "$", "€", "£", "₹", "¥", "CHF", "A$", "C$"
+        "$", "€", "£", "₹", "¥", "KWD", "CHF", "A$", "C$"
     )
+
+    private fun decimalPlacesFor(cleanSymbol: String): Int = when (cleanSymbol.uppercase(Locale.US)) {
+        "¥" -> 0
+        "KWD", "KD" -> 3
+        else -> 2
+    }
 
     fun format(amount: Double, symbol: String = "$"): String {
         val cleanSymbol = symbol.trim().ifEmpty { "$" }
         val isNegative = amount < 0.0
         val absolute = abs(amount)
-        val formattedNumber = if (cleanSymbol == "¥") {
-            String.format(Locale.US, "%,.0f", absolute)
-        } else {
-            String.format(Locale.US, "%,.2f", absolute)
-        }
+        val formattedNumber = String.format(Locale.US, "%,.${decimalPlacesFor(cleanSymbol)}f", absolute)
         val spacedSymbol = if (cleanSymbol.length > 1 && cleanSymbol.all { it.isLetter() }) {
             "$cleanSymbol "
         } else {
@@ -28,11 +30,7 @@ object CurrencyFormatter {
 
     fun formatRawAmount(amount: Double, symbol: String = "$"): String {
         val cleanSymbol = symbol.trim().ifEmpty { "$" }
-        return if (cleanSymbol == "¥") {
-            String.format(Locale.US, "%.0f", amount)
-        } else {
-            String.format(Locale.US, "%.2f", amount)
-        }
+        return String.format(Locale.US, "%.${decimalPlacesFor(cleanSymbol)}f", amount)
     }
 
     fun parsePrice(raw: String): Double? {

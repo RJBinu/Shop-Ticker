@@ -287,16 +287,6 @@ internal fun ListsSettingsPageContent(
             onSelect = viewModel::setListSortOrder,
             testTagPrefix = "setting_list_sort"
         )
-        SettingsDivider()
-        SettingsChoiceRow(
-            title = "Currency Symbol",
-            subtitle = "Used for item prices, list budgets, and spending summaries",
-            options = CurrencyFormatter.supportedSymbols,
-            selectedOption = settings.currencySymbol,
-            labelFor = { it },
-            onSelect = viewModel::setCurrencySymbol,
-            testTagPrefix = "setting_currency"
-        )
     }
 }
 
@@ -327,6 +317,16 @@ internal fun ParserSettingsPageContent(
             labelFor = { formatQuantity(it) },
             onSelect = viewModel::setDefaultQuantity,
             testTagPrefix = "setting_default_qty"
+        )
+        SettingsDivider()
+        SettingsChoiceRow(
+            title = "Currency",
+            subtitle = "Used for item prices, list budgets, and spending summaries",
+            options = CurrencyFormatter.supportedSymbols,
+            selectedOption = settings.currencySymbol,
+            labelFor = { it },
+            onSelect = viewModel::setCurrencySymbol,
+            testTagPrefix = "setting_currency"
         )
         SettingsDivider()
         SettingsSwitchRow(
