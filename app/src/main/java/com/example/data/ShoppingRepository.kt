@@ -293,9 +293,32 @@ class ShoppingRepository(
         triggerAutoBackupIfEnabled()
     }
 
+    private suspend fun buildPriceMemoryMap(): Map<String, Double> {
+        val latestByName = HashMap<String, Pair<Long, Double>>()
+        fun consider(rawName: String, timestamp: Long, unitPrice: Double?) {
+            val valid = unitPrice?.takeIf { it.isFinite() && it >= 0.0 } ?: return
+            val key = rawName.trim().lowercase()
+            if (key.isEmpty()) return
+            val existing = latestByName[key]
+            if (existing == null || timestamp >= existing.first) {
+                latestByName[key] = timestamp to valid
+            }
+        }
+        dao.getAllListsWithItemsOnce().forEach { rel ->
+            rel.items.forEach { item ->
+                consider(item.name, item.checkedAt ?: item.createdAt, item.unitPrice)
+            }
+        }
+        dao.getAllAuditRecordsOnce().forEach { audit ->
+            consider(audit.itemName, audit.shoppedAt, audit.unitPrice)
+        }
+        return latestByName.mapValues { it.value.second }
+    }
+
     suspend fun addParsedItemsToList(listId: Long, items: List<ParsedShoppingItem>) {
         if (items.isEmpty()) return
         val currentSettings = settingsRepository.settings.first()
+        val priceMemory = if (items.any { it.unitPrice == null }) buildPriceMemoryMap() else emptyMap()
         val now = System.currentTimeMillis()
         val startOrder = dao.getMaxSortOrder(listId) + 1
         val entities = items.mapIndexed { index, parsed ->
@@ -304,6 +327,7 @@ class ShoppingRepository(
             } else {
                 ShoppingCategory.OTHER.code
             }
+            val rememberedPrice = parsed.unitPrice ?: priceMemory[parsed.name.trim().lowercase()]
             ShoppingItemEntity(
                 listId = listId,
                 name = parsed.name,
@@ -313,7 +337,7 @@ class ShoppingRepository(
                 isChecked = false,
                 sortOrder = startOrder + index,
                 createdAt = now,
-                unitPrice = parsed.unitPrice
+                unitPrice = rememberedPrice
             )
         }
         dao.insertItems(entities)
@@ -340,7 +364,8 @@ class ShoppingRepository(
         val parsed = ShoppingTextParser.parseSingleLine(rawNameInput, parserOptions) ?: return
         val finalQty = overrideQuantity?.takeIf { it > 0.0 } ?: parsed.quantity
         val finalUnit = overrideUnit?.trim()?.takeIf { it.isNotEmpty() } ?: parsed.unit
-        val finalUnitPrice = (overrideUnitPrice ?: parsed.unitPrice)?.takeIf { it.isFinite() && it >= 0.0 }
+        val explicitOrParsedPrice = (overrideUnitPrice ?: parsed.unitPrice)?.takeIf { it.isFinite() && it >= 0.0 }
+        val finalUnitPrice = explicitOrParsedPrice ?: buildPriceMemoryMap()[parsed.name.trim().lowercase()]
         val finalCategory = overrideCategory?.takeIf { it.isNotBlank() }?.let {
             ShoppingCategory.sanitizeCode(it, currentSettings.customCategories)
         } ?: if (currentSettings.autoInferCategory) {
@@ -613,6 +638,7 @@ class ShoppingRepository(
         val cleanUnit = unit.trim().ifEmpty { "pcs" }
         val cleanCategory = ShoppingCategory.sanitizeCode(category, customCategories)
         val now = System.currentTimeMillis()
+        val rememberedPrice = buildPriceMemoryMap()[cleanName.lowercase()]
 
         if (targetListId != null) {
             val existingItems = dao.getItemsForList(targetListId)
@@ -622,7 +648,12 @@ class ShoppingRepository(
                     it.unit.trim().equals(cleanUnit, ignoreCase = true)
             }
             if (match != null) {
-                dao.updateItem(match.copy(quantity = match.quantity + safeQty))
+                dao.updateItem(
+                    match.copy(
+                        quantity = match.quantity + safeQty,
+                        unitPrice = match.unitPrice ?: rememberedPrice
+                    )
+                )
             } else {
                 val nextOrder = dao.getMaxSortOrder(targetListId) + 1
                 dao.insertItem(
@@ -632,6 +663,7 @@ class ShoppingRepository(
                         quantity = safeQty,
                         unit = cleanUnit,
                         category = cleanCategory,
+                        unitPrice = rememberedPrice,
                         isChecked = false,
                         sortOrder = nextOrder,
                         createdAt = now
@@ -656,6 +688,7 @@ class ShoppingRepository(
                         quantity = safeQty,
                         unit = cleanUnit,
                         category = cleanCategory,
+                        unitPrice = rememberedPrice,
                         isChecked = false,
                         sortOrder = 0,
                         createdAt = now

@@ -13,7 +13,9 @@ data class ItemSuggestion(
     val category: String,
     val note: String,
     val frequency: Int,
-    val lastUsedAt: Long
+    val lastUsedAt: Long,
+    val lastUnitPrice: Double? = null,
+    val lastPriceAt: Long = 0L
 )
 
 object ItemSuggestionEngine {
@@ -25,7 +27,9 @@ object ItemSuggestionEngine {
         var category: String,
         var note: String,
         var frequency: Int,
-        var lastUsedAt: Long
+        var lastUsedAt: Long,
+        var lastUnitPrice: Double? = null,
+        var lastPriceAt: Long = 0L
     )
 
     fun buildSuggestions(
@@ -42,7 +46,8 @@ object ItemSuggestionEngine {
             category: String,
             note: String,
             timestamp: Long,
-            weight: Int = 1
+            weight: Int = 1,
+            unitPrice: Double? = null
         ) {
             val cleanName = rawName.trim()
             if (cleanName.isEmpty()) return
@@ -51,6 +56,7 @@ object ItemSuggestionEngine {
             val safeUnit = unit.trim().ifEmpty { "pcs" }
             val safeCategory = category.trim().ifEmpty { ShoppingCategory.OTHER.code }
             val cleanNote = note.trim()
+            val validPrice = unitPrice?.takeIf { it.isFinite() && it >= 0.0 }
 
             val existing = map[key]
             if (existing == null) {
@@ -61,7 +67,9 @@ object ItemSuggestionEngine {
                     category = safeCategory,
                     note = cleanNote,
                     frequency = weight,
-                    lastUsedAt = timestamp
+                    lastUsedAt = timestamp,
+                    lastUnitPrice = validPrice,
+                    lastPriceAt = if (validPrice != null) timestamp else 0L
                 )
             } else {
                 existing.frequency += weight
@@ -77,6 +85,10 @@ object ItemSuggestionEngine {
                 } else if (existing.note.isEmpty() && cleanNote.isNotEmpty()) {
                     existing.note = cleanNote
                 }
+                if (validPrice != null && (existing.lastUnitPrice == null || timestamp >= existing.lastPriceAt)) {
+                    existing.lastUnitPrice = validPrice
+                    existing.lastPriceAt = timestamp
+                }
             }
         }
 
@@ -88,7 +100,8 @@ object ItemSuggestionEngine {
                 category = item.category,
                 note = item.note,
                 timestamp = item.checkedAt ?: item.createdAt,
-                weight = 1
+                weight = 1,
+                unitPrice = item.unitPrice
             )
         }
         for (audit in auditRecords) {
@@ -99,7 +112,8 @@ object ItemSuggestionEngine {
                 category = audit.category,
                 note = "",
                 timestamp = audit.shoppedAt,
-                weight = 2
+                weight = 2,
+                unitPrice = audit.unitPrice
             )
         }
         for (staple in stapleItems) {
@@ -110,7 +124,8 @@ object ItemSuggestionEngine {
                 category = staple.category,
                 note = staple.note,
                 timestamp = 0L,
-                weight = 2
+                weight = 2,
+                unitPrice = null
             )
         }
 
@@ -123,7 +138,9 @@ object ItemSuggestionEngine {
                     category = it.category,
                     note = it.note,
                     frequency = it.frequency,
-                    lastUsedAt = it.lastUsedAt
+                    lastUsedAt = it.lastUsedAt,
+                    lastUnitPrice = it.lastUnitPrice,
+                    lastPriceAt = it.lastPriceAt
                 )
             }
             .sortedWith(
@@ -131,6 +148,17 @@ object ItemSuggestionEngine {
                     .thenByDescending { it.lastUsedAt }
                     .thenBy { it.name.lowercase() }
             )
+    }
+
+    fun findLastPrice(
+        allSuggestions: List<ItemSuggestion>,
+        rawName: String
+    ): Double? {
+        val target = rawName.trim().lowercase()
+        if (target.isEmpty() || allSuggestions.isEmpty()) return null
+        return allSuggestions
+            .firstOrNull { it.name.trim().lowercase() == target }
+            ?.lastUnitPrice
     }
 
     fun filterSuggestions(

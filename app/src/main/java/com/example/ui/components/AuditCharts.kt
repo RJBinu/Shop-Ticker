@@ -62,6 +62,7 @@ import com.example.domain.AuditBucket
 import com.example.domain.CategoryAuditStat
 import com.example.domain.CategorySpendStat
 import com.example.domain.CurrencyFormatter
+import com.example.domain.ItemPriceTrendStat
 import com.example.ui.theme.AppIcons
 import kotlin.math.roundToInt
 
@@ -751,4 +752,167 @@ fun SpendBreakdownCard(
         }
     }
 }
+
+@Composable
+fun PriceChangesCard(
+    trends: List<ItemPriceTrendStat>,
+    currencySymbol: String,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val maxPrice = remember(trends) {
+        trends.maxOfOrNull { maxOf(it.latestPrice, it.previousPrice) }?.coerceAtLeast(0.01) ?: 1.0
+    }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.4f else 1f)
+        ),
+        shadowElevation = if (isDark) 0.dp else 1.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("audit_price_changes_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.TrendingUp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column {
+                    Text(
+                        text = "Price changes",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Latest vs previous unit price on repeat items",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                trends.take(5).forEach { trend ->
+                    val isIncrease = trend.delta > 0.0
+                    val trendColor = if (isIncrease) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    val sign = if (isIncrease) "+" else ""
+                    val latestRatio = (trend.latestPrice / maxPrice).toFloat().coerceIn(0.06f, 1f)
+                    val prevRatio = (trend.previousPrice / maxPrice).toFloat().coerceIn(0.06f, 1f)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(trend.category.dotColor)
+                                )
+                                Text(
+                                    text = "${trend.itemName} (${trend.unit})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = trendColor.copy(alpha = if (isDark) 0.22f else 0.12f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isIncrease) AppIcons.TrendingUp else AppIcons.TrendingDown,
+                                        contentDescription = null,
+                                        tint = trendColor,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "$sign${trend.deltaPercent}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = trendColor
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${CurrencyFormatter.format(trend.previousPrice, currencySymbol)} → ${CurrencyFormatter.format(trend.latestPrice, currencySymbol)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(prevRatio)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(latestRatio)
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(trendColor)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 

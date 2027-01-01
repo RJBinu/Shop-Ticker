@@ -100,10 +100,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -309,41 +311,40 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val badgeColor = MaterialTheme.colorScheme.primaryContainer
-                        val badgeBorder = if (isDark) {
-                            null
-                        } else {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = badgeColor,
-                            border = badgeBorder,
-                            modifier = Modifier.size(38.dp)
+                        val titleLineHeight = MaterialTheme.typography.titleLarge.lineHeight
+                        val subtitleLineHeight = MaterialTheme.typography.bodySmall.lineHeight
+                        val headerIconSize = with(LocalDensity.current) {
+                            val titlePx = if (titleLineHeight.isSp) titleLineHeight.toPx() else 26.dp.toPx()
+                            val subtitlePx = if (subtitleLineHeight.isSp) subtitleLineHeight.toPx() else 16.dp.toPx()
+                            (titlePx + subtitlePx).toDp()
+                        }.coerceIn(36.dp, 56.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(headerIconSize)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                when (activeTab) {
-                                    HomeTab.LISTS -> Icon(
-                                        painter = painterResource(R.drawable.ic_shop_ticker_bw),
-                                        contentDescription = stringResource(R.string.app_name),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                            when (activeTab) {
+                                HomeTab.LISTS -> Icon(
+                                    painter = painterResource(R.drawable.ic_shop_ticker_bw),
+                                    contentDescription = stringResource(R.string.app_name),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .size(headerIconSize)
+                                        .scale(1.25f)
+                                )
 
-                                    HomeTab.AUDIT -> Icon(
-                                        imageVector = AppIcons.ReceiptLong,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                HomeTab.AUDIT -> Icon(
+                                    imageVector = AppIcons.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(headerIconSize)
+                                )
 
-                                    HomeTab.NOTES -> Icon(
-                                        painter = painterResource(R.drawable.ic_clipboard_pen),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                HomeTab.NOTES -> Icon(
+                                    painter = painterResource(R.drawable.ic_clipboard_pen),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(headerIconSize)
+                                )
                             }
                         }
                         Column {

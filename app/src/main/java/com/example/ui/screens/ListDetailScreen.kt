@@ -442,13 +442,25 @@ fun ListDetailScreen(
         if (s.hapticFeedback) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
-        onAddQuickItem(
-            suggestion.name,
-            suggestion.quantity,
-            suggestion.unit,
-            suggestion.category,
-            suggestion.note
-        )
+        val rememberedPrice = suggestion.lastUnitPrice
+        if (onAddQuickItemWithPrice != null && rememberedPrice != null) {
+            onAddQuickItemWithPrice(
+                suggestion.name,
+                suggestion.quantity,
+                suggestion.unit,
+                suggestion.category,
+                suggestion.note,
+                rememberedPrice
+            )
+        } else {
+            onAddQuickItem(
+                suggestion.name,
+                suggestion.quantity,
+                suggestion.unit,
+                suggestion.category,
+                suggestion.note
+            )
+        }
         resetQuickAddFields()
     }
 
@@ -458,6 +470,9 @@ fun ListDetailScreen(
         }
         quickInput = suggestion.name
         quickNote = suggestion.note
+        quickPriceInput = suggestion.lastUnitPrice?.let {
+            CurrencyFormatter.formatRawAmount(it, s.currencySymbol)
+        }.orEmpty()
         manualQtyOverride = suggestion.quantity
         useManualQty = true
         selectedUnitOverride = suggestion.unit
@@ -593,9 +608,9 @@ fun ListDetailScreen(
                                     snackbarHostState.currentSnackbarData?.dismiss()
                                     snackbarHostState.showSnackbar(
                                         message = if (next) {
-                                            "Screen will stay awake while shopping"
+                                            "Shop Mode on · Screen stays awake"
                                         } else {
-                                            "Screen auto-sleep restored"
+                                            "Shop Mode off"
                                         },
                                         duration = SnackbarDuration.Short
                                     )
@@ -618,9 +633,9 @@ fun ListDetailScreen(
                                     AppIcons.LightModeOutlined
                                 },
                                 contentDescription = if (keepScreenAwake) {
-                                    "Keep screen awake enabled"
+                                    "Shop Mode enabled, keeping screen awake"
                                 } else {
-                                    "Keep screen awake while shopping"
+                                    "Enable Shop Mode and keep screen awake"
                                 }
                             )
                         }
@@ -754,7 +769,7 @@ fun ListDetailScreen(
                                     modifier = Modifier.testTag("detail_aisle_order")
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Keep screen awake") },
+                                    text = { Text("Shop Mode (keep awake)") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = if (keepScreenAwake) {
@@ -910,6 +925,18 @@ fun ListDetailScreen(
                     onVoiceInput = ::launchVoiceQuickAdd,
                     onSubmit = ::submitQuickAdd,
                     onClose = ::closeQuickAddBar
+                )
+            }
+            AnimatedVisibility(
+                visible = keepScreenAwake && !showQuickAddBar && !selectionMode,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            ) {
+                ShopModeCartBar(
+                    uiState = uiState,
+                    currencySymbol = s.currencySymbol,
+                    isDark = isDark,
+                    onExitShopMode = { keepScreenAwake = false }
                 )
             }
         }

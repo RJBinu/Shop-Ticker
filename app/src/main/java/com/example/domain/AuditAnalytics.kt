@@ -100,6 +100,20 @@ data class AuditListRef(
 )
 
 @Immutable
+data class ItemPriceTrendStat(
+    val key: String,
+    val itemName: String,
+    val unit: String,
+    val category: CategoryInfo,
+    val latestPrice: Double,
+    val previousPrice: Double,
+    val avgPrice: Double,
+    val delta: Double,
+    val deltaPercent: Int,
+    val sampleCount: Int
+)
+
+@Immutable
 data class GroupedAuditItem(
     val key: String,
     val itemName: String,
@@ -111,7 +125,10 @@ data class GroupedAuditItem(
     val listTitles: List<String>,
     val listRefs: List<AuditListRef> = emptyList(),
     val totalSpend: Double = 0.0,
-    val pricedCount: Int = 0
+    val pricedCount: Int = 0,
+    val lastUnitPrice: Double? = null,
+    val avgUnitPrice: Double? = null,
+    val priceDelta: Double? = null
 )
 
 @Immutable
@@ -131,7 +148,8 @@ data class AuditComputationResult(
     val periodComparison: AuditPeriodComparison? = null,
     val totalSpend: Double = 0.0,
     val pricedItemCount: Int = 0,
-    val categorySpendBreakdown: List<CategorySpendStat> = emptyList()
+    val categorySpendBreakdown: List<CategorySpendStat> = emptyList(),
+    val priceChanges: List<ItemPriceTrendStat> = emptyList()
 )
 
 object AuditAnalytics {
@@ -355,6 +373,8 @@ object AuditAnalytics {
                 .sortedByDescending { it.totalSpend }
         }
 
+        val priceChanges = buildPriceChanges(filtered, customCategories, locale)
+
         val uniqueItems = filtered
             .map { it.itemName.trim().lowercase(locale) }
             .distinct()
@@ -446,7 +466,8 @@ object AuditAnalytics {
             periodComparison = periodComparison,
             totalSpend = totalSpend,
             pricedItemCount = pricedRecords.size,
-            categorySpendBreakdown = categorySpendBreakdown
+            categorySpendBreakdown = categorySpendBreakdown,
+            priceChanges = priceChanges
         )
     }
 
@@ -519,6 +540,22 @@ object AuditAnalytics {
                     .distinctBy { it.listId to it.listTitle.trim().lowercase(locale) }
 
                 val pricedInGroup = group.mapNotNull { it.totalSpend }
+                val unitPriceChrono = group
+                    .filter { it.unitPrice != null && it.unitPrice.isFinite() && it.unitPrice >= 0.0 }
+                    .sortedWith(compareBy<AuditRecordEntity> { it.shoppedAt }.thenBy { it.id })
+                val lastUnitPrice = unitPriceChrono.lastOrNull()?.unitPrice
+                val avgUnitPrice = if (unitPriceChrono.isNotEmpty()) {
+                    unitPriceChrono.sumOf { it.unitPrice ?: 0.0 } / unitPriceChrono.size.toDouble()
+                } else {
+                    null
+                }
+                val priceDelta = if (unitPriceChrono.size >= 2) {
+                    val prev = unitPriceChrono[unitPriceChrono.size - 2].unitPrice ?: 0.0
+                    val latest = unitPriceChrono.last().unitPrice ?: 0.0
+                    latest - prev
+                } else {
+                    null
+                }
                 GroupedAuditItem(
                     key = key,
                     itemName = representative.itemName.trim(),
@@ -530,9 +567,51 @@ object AuditAnalytics {
                     listTitles = group.map { it.listTitle }.distinct(),
                     listRefs = listRefs,
                     totalSpend = pricedInGroup.sum(),
-                    pricedCount = pricedInGroup.size
+                    pricedCount = pricedInGroup.size,
+                    lastUnitPrice = lastUnitPrice,
+                    avgUnitPrice = avgUnitPrice,
+                    priceDelta = priceDelta
                 )
             }
+    }
+
+    private fun buildPriceChanges(
+        records: List<AuditRecordEntity>,
+        customCategories: List<CustomCategory>,
+        locale: Locale
+    ): List<ItemPriceTrendStat> {
+        return records
+            .filter { it.unitPrice != null && it.unitPrice.isFinite() && it.unitPrice > 0.0 }
+            .groupBy {
+                "${it.itemName.trim().lowercase(locale)}|${it.unit.trim().lowercase(locale)}"
+            }
+            .mapNotNull { (key, group) ->
+                if (group.size < 2) return@mapNotNull null
+                val chrono = group.sortedWith(compareBy<AuditRecordEntity> { it.shoppedAt }.thenBy { it.id })
+                val prevPrice = chrono[chrono.size - 2].unitPrice ?: return@mapNotNull null
+                val latestPrice = chrono.last().unitPrice ?: return@mapNotNull null
+                val delta = latestPrice - prevPrice
+                if (kotlin.math.abs(delta) < 0.0001 || prevPrice <= 0.0) return@mapNotNull null
+                val deltaPct = ((delta / prevPrice) * 100.0).roundToInt()
+                val avgPrice = chrono.sumOf { it.unitPrice ?: 0.0 } / chrono.size.toDouble()
+                val representative = chrono.last()
+                ItemPriceTrendStat(
+                    key = key,
+                    itemName = representative.itemName.trim(),
+                    unit = representative.unit.trim().ifEmpty { "pcs" },
+                    category = ShoppingCategory.resolve(representative.category, customCategories),
+                    latestPrice = latestPrice,
+                    previousPrice = prevPrice,
+                    avgPrice = avgPrice,
+                    delta = delta,
+                    deltaPercent = deltaPct,
+                    sampleCount = chrono.size
+                )
+            }
+            .sortedWith(
+                compareByDescending<ItemPriceTrendStat> { kotlin.math.abs(it.deltaPercent) }
+                    .thenByDescending { kotlin.math.abs(it.delta) }
+            )
     }
 
     private fun sortGroupedItems(

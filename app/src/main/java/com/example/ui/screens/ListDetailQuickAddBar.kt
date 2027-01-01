@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.CategoryInfo
+import com.example.domain.CurrencyFormatter
 import com.example.domain.CustomCategory
 import com.example.domain.ItemSuggestion
 import com.example.domain.ShoppingCategory
@@ -270,8 +271,11 @@ internal fun QuickAddItemBar(
                                             .clip(CircleShape)
                                             .background(category.dotColor)
                                     )
+                                    val priceSuffix = suggestion.lastUnitPrice?.let {
+                                        " · ${CurrencyFormatter.format(it, currencySymbol)}"
+                                    }.orEmpty()
                                     Text(
-                                        text = "${suggestion.name} · ${formatQuantityWithUnit(suggestion.quantity, suggestion.unit)}",
+                                        text = "${suggestion.name} · ${formatQuantityWithUnit(suggestion.quantity, suggestion.unit)}$priceSuffix",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         maxLines = 1,
