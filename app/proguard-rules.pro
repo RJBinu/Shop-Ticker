@@ -24,8 +24,3 @@
 -dontwarn io.grpc.**
 -dontwarn com.google.errorprone.annotations.**
 
-# Remove verbose/debug logging calls from release builds
--assumenosideeffects class android.util.Log {
-    public static int v(...);
-    public static int d(...);
-}
