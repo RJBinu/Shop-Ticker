@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ShoppingRepository
 import com.example.domain.DayNameFormatter
+import com.example.domain.ShoppingTextParser
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AppIcons
 
@@ -302,21 +303,45 @@ fun NoteEditorScreen(
                 }
 
                 if (body.isNotBlank()) {
-                    FilledTonalButton(
-                        onClick = { createListFromCurrentNote() },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("note_create_list_cta")
+                    val detectedItemCount = remember(body) {
+                        ShoppingTextParser.parseList(body).size
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = AppIcons.AddShoppingCart,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Create Shopping List from Note")
+                        if (detectedItemCount > 0) {
+                            Text(
+                                text = "$detectedItemCount line${if (detectedItemCount == 1) "" else "s"} ready to turn into a shopping list",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("note_detected_item_count")
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { createListFromCurrentNote() },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("note_create_list_cta")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.AddShoppingCart,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (detectedItemCount > 0) {
+                                    "Create Shopping List ($detectedItemCount item${if (detectedItemCount == 1) "" else "s"})"
+                                } else {
+                                    "Create Shopping List from Note"
+                                }
+                            )
+                        }
                     }
                 }
             }

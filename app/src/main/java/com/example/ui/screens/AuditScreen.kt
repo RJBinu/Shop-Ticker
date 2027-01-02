@@ -87,6 +87,7 @@ import com.example.domain.AuditComputationResult
 import com.example.domain.AuditPeriod
 import com.example.domain.AuditSortField
 import com.example.domain.AuditViewMode
+import com.example.domain.CategoryInfo
 import com.example.domain.CustomCategory
 import com.example.domain.DayNameFormatter
 import com.example.domain.GroupedAuditItem
@@ -95,6 +96,7 @@ import com.example.domain.SortDirection
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
 import com.example.ui.components.CategoryBreakdownCard
+import com.example.ui.components.ItemPriceHistorySheet
 import com.example.ui.components.PriceChangesCard
 import com.example.ui.components.SpendBreakdownCard
 import com.example.ui.components.CategoryTag
@@ -110,6 +112,13 @@ private data class AuditReAddRequest(
     val quantity: Double,
     val unit: String,
     val category: String
+)
+
+private data class PriceHistoryTarget(
+    val itemName: String,
+    val unit: String,
+    val category: CategoryInfo,
+    val defaultQuantity: Double
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -286,6 +295,7 @@ fun AuditTabContent(
     var showUnitDropdown by remember { mutableStateOf(false) }
     var showListDropdown by remember { mutableStateOf(false) }
     var reAddTarget by remember { mutableStateOf<AuditReAddRequest?>(null) }
+    var priceHistoryTarget by remember { mutableStateOf<PriceHistoryTarget?>(null) }
     var openListPickerTarget by remember {
         mutableStateOf<Pair<GroupedAuditItem, List<ShoppingListWithItems>>?>(null)
     }
@@ -530,7 +540,16 @@ fun AuditTabContent(
                         PriceChangesCard(
                             trends = analytics.priceChanges,
                             currencySymbol = settings.currencySymbol,
-                            isDark = isDark
+                            isDark = isDark,
+                            onItemClick = { trend ->
+                                focusManager.clearFocus()
+                                priceHistoryTarget = PriceHistoryTarget(
+                                    itemName = trend.itemName,
+                                    unit = trend.unit,
+                                    category = trend.category,
+                                    defaultQuantity = 1.0
+                                )
+                            }
                         )
                     }
                 }
@@ -1108,6 +1127,15 @@ fun AuditTabContent(
                                     category = grouped.category.code
                                 )
                             },
+                            onOpenPriceHistory = {
+                                focusManager.clearFocus()
+                                priceHistoryTarget = PriceHistoryTarget(
+                                    itemName = grouped.itemName,
+                                    unit = grouped.unit,
+                                    category = grouped.category,
+                                    defaultQuantity = defaultQty
+                                )
+                            },
                             modifier = Modifier.animateItem()
                         )
                     }
@@ -1145,6 +1173,40 @@ fun AuditTabContent(
                 onAuditItemAdded("Created a new list with ${req.name}")
             },
             onDismiss = { reAddTarget = null }
+        )
+    }
+
+    priceHistoryTarget?.let { target ->
+        val pool = uiState.allAuditRecords.ifEmpty { analytics.filteredEntries }
+        val matchingRecords = remember(pool, target.itemName, target.unit) {
+            val targetName = target.itemName.trim().lowercase()
+            val targetUnit = target.unit.trim().lowercase()
+            pool.filter {
+                it.itemName.trim().lowercase() == targetName &&
+                    it.unit.trim().lowercase().ifEmpty { "pcs" } == targetUnit
+            }
+        }
+        ItemPriceHistorySheet(
+            itemName = target.itemName,
+            unit = target.unit,
+            category = target.category,
+            historyRecords = matchingRecords,
+            currencySymbol = settings.currencySymbol,
+            isDark = isDark,
+            onAddToList = {
+                val qty = matchingRecords
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { list -> (list.sumOf { it.quantity } / list.size).coerceAtLeast(1.0) }
+                    ?: target.defaultQuantity
+                priceHistoryTarget = null
+                reAddTarget = AuditReAddRequest(
+                    name = target.itemName,
+                    quantity = qty,
+                    unit = target.unit,
+                    category = target.category.code
+                )
+            },
+            onDismiss = { priceHistoryTarget = null }
         )
     }
 

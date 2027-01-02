@@ -40,7 +40,8 @@ data class BackupBundle(
     val notes: List<NoteEntity>? = null,
     val customCategories: List<CustomCategory> = emptyList(),
     val templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null,
-    val workspaces: List<WorkspaceEntity>? = null
+    val workspaces: List<WorkspaceEntity>? = null,
+    val profileSettings: Map<String, String> = emptyMap()
 )
 
 class LocalBackupManager(private val context: Context) {
@@ -83,7 +84,8 @@ class LocalBackupManager(private val context: Context) {
         customCategories: List<CustomCategory> = emptyList(),
         templates: List<StapleTemplateWithItems> = emptyList(),
         customFolderUri: String = "",
-        workspaces: List<WorkspaceEntity> = emptyList()
+        workspaces: List<WorkspaceEntity> = emptyList(),
+        profileSettings: Map<String, String> = emptyMap()
     ) = withContext(Dispatchers.IO) {
         _status.value = _status.value.copy(isBackingUp = true)
         runCatching {
@@ -93,7 +95,8 @@ class LocalBackupManager(private val context: Context) {
                 notes = notes,
                 customCategories = customCategories,
                 templates = templates,
-                workspaces = workspaces
+                workspaces = workspaces,
+                profileSettings = profileSettings
             )
 
             // 1. Always update app-private snapshot as a fast fallback.
@@ -186,7 +189,8 @@ class LocalBackupManager(private val context: Context) {
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
         templates: List<StapleTemplateWithItems> = emptyList(),
-        workspaces: List<WorkspaceEntity> = emptyList()
+        workspaces: List<WorkspaceEntity> = emptyList(),
+        profileSettings: Map<String, String> = emptyMap()
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             _status.value = _status.value.copy(isBackingUp = true)
@@ -197,7 +201,8 @@ class LocalBackupManager(private val context: Context) {
                     notes = notes,
                     customCategories = customCategories,
                     templates = templates,
-                    workspaces = workspaces
+                    workspaces = workspaces,
+                    profileSettings = profileSettings
                 )
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
@@ -434,10 +439,11 @@ class LocalBackupManager(private val context: Context) {
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
         templates: List<StapleTemplateWithItems> = emptyList(),
-        workspaces: List<WorkspaceEntity> = emptyList()
+        workspaces: List<WorkspaceEntity> = emptyList(),
+        profileSettings: Map<String, String> = emptyMap()
     ): String {
         val root = JSONObject()
-        root.put("version", 8)
+        root.put("version", 9)
         root.put("exportedAt", System.currentTimeMillis())
 
         if (workspaces.isNotEmpty()) {
@@ -564,6 +570,18 @@ class LocalBackupManager(private val context: Context) {
             templatesArray.put(templateObj)
         }
         root.put("templates", templatesArray)
+
+        if (profileSettings.isNotEmpty()) {
+            val psObj = JSONObject()
+            for ((wsId, jsonStr) in profileSettings) {
+                runCatching { JSONObject(jsonStr) }.getOrNull()?.let { parsed ->
+                    psObj.put(wsId, parsed)
+                }
+            }
+            if (psObj.length() > 0) {
+                root.put("profileSettings", psObj)
+            }
+        }
 
         return root.toString(2)
     }
@@ -794,13 +812,30 @@ class LocalBackupManager(private val context: Context) {
             null
         }
 
+        val profileSettingsObj = root.optJSONObject("profileSettings")
+        val parsedProfileSettings = if (profileSettingsObj != null) {
+            buildMap<String, String> {
+                val keys = profileSettingsObj.keys()
+                while (keys.hasNext()) {
+                    val wsId = keys.next()
+                    val obj = profileSettingsObj.optJSONObject(wsId)
+                    if (wsId.isNotBlank() && obj != null) {
+                        put(wsId, obj.toString())
+                    }
+                }
+            }
+        } else {
+            emptyMap()
+        }
+
         return BackupBundle(
             lists = result,
             auditRecords = auditRecords,
             notes = notes,
             customCategories = customCategories,
             templates = templates,
-            workspaces = parsedWorkspaces
+            workspaces = parsedWorkspaces,
+            profileSettings = parsedProfileSettings
         )
     }
 

@@ -567,7 +567,7 @@ fun DeleteWorkspaceDialog(
         title = { Text("Delete \"${workspace.name}\"?") },
         text = {
             Text(
-                "This permanently deletes the \"${workspace.name}\" account along with its $summary and its audit history. Your shared staple templates and settings stay intact."
+                "This permanently deletes the \"${workspace.name}\" profile along with its $summary, audit history, and custom settings. Other profiles and shared staple templates stay intact."
             )
         },
         confirmButton = {

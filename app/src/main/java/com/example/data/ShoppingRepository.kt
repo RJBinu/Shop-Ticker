@@ -212,6 +212,7 @@ class ShoppingRepository(
             deletedAt = null
         )
         dao.upsertWorkspace(entity)
+        settingsRepository.initializeFreshProfile(entity.id)
         if (switchToCreated) {
             settingsRepository.setActiveWorkspaceId(entity.id)
         }
@@ -248,6 +249,7 @@ class ShoppingRepository(
         dao.deleteListsByWorkspace(workspaceId)
         dao.clearAuditRecordsByWorkspace(workspaceId)
         dao.deleteNotesByWorkspace(workspaceId)
+        settingsRepository.deleteProfileSettings(workspaceId)
         val currentActiveId = settingsRepository.settings.first().activeWorkspaceId
         if (currentActiveId == workspaceId) {
             val remaining = active.filter { it.id != workspaceId }
@@ -1460,13 +1462,29 @@ class ShoppingRepository(
         val templates = dao.getAllTemplatesWithItemsOnce()
         val workspaces = dao.getAllWorkspacesIncludingDeletedOnce()
         val customCategories = settingsRepository.settings.first().customCategories
-        return backupManager.exportToUri(uri, all, audits, notes, customCategories, templates, workspaces)
+        val profileSettings = settingsRepository.exportAllProfileSettingsJson(
+            workspaces.filter { it.deletedAt == null }.map { it.id }
+        )
+        return backupManager.exportToUri(
+            uri = uri,
+            lists = all,
+            auditRecords = audits,
+            notes = notes,
+            customCategories = customCategories,
+            templates = templates,
+            workspaces = workspaces,
+            profileSettings = profileSettings
+        )
     }
 
     suspend fun importBackupFromUri(uri: Uri): Result<Int> {
         val parsed = backupManager.importBundleFromUri(uri)
         return parsed.map { bundle ->
-            settingsRepository.mergeCustomCategories(bundle.customCategories)
+            if (bundle.profileSettings.isNotEmpty()) {
+                settingsRepository.importAllProfileSettingsJson(bundle.profileSettings)
+            } else {
+                settingsRepository.mergeCustomCategories(bundle.customCategories)
+            }
             dao.replaceAllFromBackup(
                 entries = bundle.lists,
                 auditEntries = bundle.auditRecords,
@@ -1484,7 +1502,11 @@ class ShoppingRepository(
         val folderUri = settingsRepository.settings.first().autoBackupFolderUri
         val bundle = backupManager.readAutoBackupBundleIfAvailable(customFolderUri = folderUri)
             ?: return Result.failure(IllegalStateException("No automatic local backup found yet"))
-        settingsRepository.mergeCustomCategories(bundle.customCategories)
+        if (bundle.profileSettings.isNotEmpty()) {
+            settingsRepository.importAllProfileSettingsJson(bundle.profileSettings)
+        } else {
+            settingsRepository.mergeCustomCategories(bundle.customCategories)
+        }
         dao.replaceAllFromBackup(
             entries = bundle.lists,
             auditEntries = bundle.auditRecords,
@@ -1506,6 +1528,9 @@ class ShoppingRepository(
             val notes = dao.getAllNotesOnce()
             val templates = dao.getAllTemplatesWithItemsOnce()
             val workspaces = dao.getAllWorkspacesIncludingDeletedOnce()
+            val profileSettings = settingsRepository.exportAllProfileSettingsJson(
+                workspaces.filter { it.deletedAt == null }.map { it.id }
+            )
             backupManager.writeAutoBackup(
                 lists = all,
                 auditRecords = audits,
@@ -1513,7 +1538,8 @@ class ShoppingRepository(
                 customCategories = currentSettings.customCategories,
                 templates = templates,
                 customFolderUri = currentSettings.autoBackupFolderUri,
-                workspaces = workspaces
+                workspaces = workspaces,
+                profileSettings = profileSettings
             )
         }
     }
@@ -1537,6 +1563,9 @@ class ShoppingRepository(
             ) {
                 return
             }
+            val profileSettings = settingsRepository.exportAllProfileSettingsJson(
+                workspaces.filter { it.deletedAt == null }.map { it.id }
+            )
             backupManager.writeAutoBackup(
                 lists = all,
                 auditRecords = audits,
@@ -1544,7 +1573,8 @@ class ShoppingRepository(
                 customCategories = currentSettings.customCategories,
                 templates = templates,
                 customFolderUri = currentSettings.autoBackupFolderUri,
-                workspaces = workspaces
+                workspaces = workspaces,
+                profileSettings = profileSettings
             )
         }
     }

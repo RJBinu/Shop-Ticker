@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -534,6 +535,7 @@ internal fun BackupSettingsPageContent(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
+    var showCopySettingsDialog by remember { mutableStateOf(false) }
     var editingWorkspace by remember { mutableStateOf<WorkspaceEntity?>(null) }
     var deletingWorkspace by remember { mutableStateOf<WorkspaceEntity?>(null) }
 
@@ -572,7 +574,7 @@ internal fun BackupSettingsPageContent(
                 headerTestTag = "settings_workspaces_section"
             ) {
                 Text(
-                    text = "Keep shopping lists, audit history, and notes separate per account. Staple templates, categories, and settings are shared.",
+                    text = "Keep shopping lists, audit history, notes, settings, and customizations separate per profile. Staple templates are shared.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -714,6 +716,16 @@ internal fun BackupSettingsPageContent(
                     onClick = { showCreateWorkspaceDialog = true },
                     testTag = "setting_add_workspace"
                 )
+                if (workspaces.size > 1) {
+                    SettingsDivider()
+                    SettingsActionRow(
+                        title = "Copy Settings from Profile",
+                        subtitle = "Apply another profile's theme, layout, categories, and currency to ${activeWorkspace?.name ?: "this profile"}",
+                        icon = AppIcons.ContentCopy,
+                        onClick = { showCopySettingsDialog = true },
+                        testTag = "setting_copy_profile_settings"
+                    )
+                }
             }
         }
 
@@ -906,6 +918,90 @@ internal fun BackupSettingsPageContent(
             onConfirm = {
                 deletingWorkspace = null
                 onDeleteWorkspace(target.id)
+            }
+        )
+    }
+
+    if (showCopySettingsDialog) {
+        val activeWsId = activeWorkspace?.id ?: settings.activeWorkspaceId
+        val activeName = activeWorkspace?.name ?: "this profile"
+        val sources = workspaces.filter { it.id != activeWsId }
+        AlertDialog(
+            onDismissRequest = { showCopySettingsDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            title = { Text("Copy settings to $activeName") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Choose a profile to copy its theme, colors, layout, parser defaults, currency, custom categories, and aisle order into \"$activeName\". Shopping lists stay untouched.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    sources.forEach { source ->
+                        val swatch = workspaceSwatch(source.colorIndex)
+                        val badgeBg = if (isDark) swatch.darkBg else swatch.lightBg
+                        val badgeFg = if (isDark) swatch.darkFg else swatch.lightFg
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    showCopySettingsDialog = false
+                                    viewModel.copySettingsFromWorkspace(source.id)
+                                }
+                                .testTag("copy_settings_source_${source.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = badgeBg,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = workspaceIconForKey(source.iconKey),
+                                            contentDescription = null,
+                                            tint = if (isDark) badgeFg else swatch.dotColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = source.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Tap to copy customizations",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showCopySettingsDialog = false }) {
+                    Text("Cancel")
+                }
             }
         )
     }

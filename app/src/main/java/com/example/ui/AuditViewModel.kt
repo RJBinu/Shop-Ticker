@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppSettings
+import com.example.data.AuditRecordEntity
 import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
 import com.example.domain.AuditAnalytics
@@ -57,7 +58,8 @@ data class AuditUiState(
         sortDirection = SortDirection.DESCENDING
     ),
     val settings: AppSettings = AppSettings(),
-    val totalAllTimeCount: Int = 0
+    val totalAllTimeCount: Int = 0,
+    val allAuditRecords: List<AuditRecordEntity> = emptyList()
 )
 
 class AuditViewModel(
@@ -88,19 +90,22 @@ class AuditViewModel(
             unitFilter = effectiveControls.unitFilter,
             listTitleFilter = effectiveControls.listTitleFilter
         )
-        Triple(effectiveControls, result, allRecords.size)
+        AuditUiState(
+            controls = effectiveControls,
+            analytics = result,
+            totalAllTimeCount = allRecords.size,
+            allAuditRecords = allRecords
+        )
     }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<AuditUiState> = combine(
         computedAuditFlow,
         _searchQuery,
         settingsFlow.distinctUntilChanged()
-    ) { (computedControls, result, totalCount), liveQuery, settings ->
-        AuditUiState(
-            controls = computedControls.copy(searchQuery = liveQuery),
-            analytics = result,
-            settings = settings,
-            totalAllTimeCount = totalCount
+    ) { computedState, liveQuery, settings ->
+        computedState.copy(
+            controls = computedState.controls.copy(searchQuery = liveQuery),
+            settings = settings
         )
     }.stateIn(
         scope = viewModelScope,

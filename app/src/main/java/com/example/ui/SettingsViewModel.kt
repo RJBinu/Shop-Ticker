@@ -233,8 +233,24 @@ class SettingsViewModel(
     }
 
     fun resetAllSettings() = launch {
-        settingsRepository.resetAllSettings()
-        _statusMessage.value = "All settings reset to defaults"
+        settingsRepository.resetActiveProfileSettings()
+        val wsName = activeWorkspace.value?.name
+        _statusMessage.value = if (!wsName.isNullOrBlank()) {
+            "Reset settings & customizations for $wsName"
+        } else {
+            "All settings reset to defaults"
+        }
+    }
+
+    fun copySettingsFromWorkspace(sourceWorkspaceId: String) = launch {
+        val targetId = activeWorkspace.value?.id
+            ?: settings.value.activeWorkspaceId.takeIf { it.isNotBlank() }
+            ?: return@launch
+        if (sourceWorkspaceId == targetId) return@launch
+        settingsRepository.copyProfileSettings(sourceWorkspaceId, targetId)
+        val sourceName = workspaces.value.firstOrNull { it.id == sourceWorkspaceId }?.name ?: "profile"
+        val targetName = activeWorkspace.value?.name ?: "this profile"
+        _statusMessage.value = "Copied settings from $sourceName to $targetName"
     }
 
     fun switchWorkspace(workspaceId: String) = launch {

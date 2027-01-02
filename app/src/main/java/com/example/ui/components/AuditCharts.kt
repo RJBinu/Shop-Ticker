@@ -758,6 +758,7 @@ fun PriceChangesCard(
     trends: List<ItemPriceTrendStat>,
     currencySymbol: String,
     isDark: Boolean,
+    onItemClick: (ItemPriceTrendStat) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val maxPrice = remember(trends) {
@@ -814,7 +815,15 @@ fun PriceChangesCard(
                     val latestRatio = (trend.latestPrice / maxPrice).toFloat().coerceIn(0.06f, 1f)
                     val prevRatio = (trend.previousPrice / maxPrice).toFloat().coerceIn(0.06f, 1f)
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onItemClick(trend) }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag("audit_price_change_row_${trend.key}"),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -867,12 +876,18 @@ fun PriceChangesCard(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = "${CurrencyFormatter.format(trend.previousPrice, currencySymbol)} → ${CurrencyFormatter.format(trend.latestPrice, currencySymbol)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "View history",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 

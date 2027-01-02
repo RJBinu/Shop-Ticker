@@ -24,6 +24,7 @@ import com.example.data.BackupStatus
 import com.example.data.LocalBackupManager
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingRepository
+import com.example.data.ThemeMode
 import com.example.data.WORKSPACE_HOME_ID
 import com.example.data.WORKSPACE_ICON_TRAVEL
 import com.example.data.WORKSPACE_WORK_ID
@@ -148,7 +149,7 @@ class WorkspaceMigrationAndIsolationTest {
     }
 
     @Test
-    fun `repository isolates lists audit and notes per workspace while sharing templates and settings`() = runBlocking {
+    fun `repository isolates lists audit notes and settings per workspace while sharing templates`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
@@ -173,11 +174,16 @@ class WorkspaceMigrationAndIsolationTest {
             repo.toggleItemChecked(homeItem)
             val homeNoteId = repo.saveNote(0L, "Weekend Dinner", "Pasta & salad", System.currentTimeMillis())
 
-            // Switch to Work -> Work should be empty while Home stays intact
+            // Customize Home currency so we can verify Work reset doesn't affect Home
+            settingsRepo.setCurrencySymbol("¥")
+
+            // Switch to Work -> Work should be empty with default settings while Home stays intact
             repo.switchWorkspace(WORKSPACE_WORK_ID)
             assertEquals(0, repo.allLists.first().size)
             assertEquals(0, repo.allAuditRecords.first().size)
             assertEquals(0, repo.allNotes.first().size)
+            assertEquals("$", settingsRepo.settings.first().currencySymbol)
+            assertEquals(ThemeMode.SYSTEM, settingsRepo.settings.first().themeMode)
 
             val workListId = repo.createListFromParsedItems(
                 items = listOf(ParsedShoppingItem(name = "Toner", quantity = 2.0, unit = "pcs")),
@@ -191,22 +197,47 @@ class WorkspaceMigrationAndIsolationTest {
             assertEquals(listOf("Toner"), repo.allAuditRecords.first().map { it.itemName })
             assertEquals(listOf("Meeting Snacks"), repo.allNotes.first().map { it.header })
 
-            // Templates and custom categories are shared across workspaces
+            // Templates are shared across workspaces; settings & custom categories are isolated
             val templateId = repo.saveListAsTemplate(workListId, "Office Staples")
             assertNotNull(templateId)
             val customCat = settingsRepo.addCustomCategory("Office", 1)
             assertNotNull(customCat)
+            settingsRepo.setThemeMode(ThemeMode.DARK)
+            settingsRepo.setCurrencySymbol("£")
+            settingsRepo.setDefaultUnit("kg")
+            settingsRepo.setCategoryOrder(listOf(customCat!!.code, "BEVERAGES"))
 
             repo.switchWorkspace(WORKSPACE_HOME_ID)
             assertEquals(listOf("Home Fridge"), repo.allLists.first().map { it.list.title })
             assertEquals(listOf("Milk"), repo.allAuditRecords.first().map { it.itemName })
             assertEquals(listOf("Weekend Dinner"), repo.allNotes.first().map { it.header })
             assertEquals(listOf("Office Staples"), repo.allTemplates.first().map { it.template.title })
-            assertTrue(settingsRepo.settings.first().customCategories.any { it.label == "Office" })
+            val homeSettings = settingsRepo.settings.first()
+            assertFalse(homeSettings.customCategories.any { it.label == "Office" })
+            assertEquals(ThemeMode.SYSTEM, homeSettings.themeMode)
+            assertEquals("¥", homeSettings.currencySymbol)
+            assertEquals("pcs", homeSettings.defaultUnit)
+            assertTrue(homeSettings.categoryOrder.isEmpty())
 
-            // Create custom Travel workspace, add data, then delete it
+            // Switching back to Work restores its customized settings
+            repo.switchWorkspace(WORKSPACE_WORK_ID)
+            val workSettings = settingsRepo.settings.first()
+            assertTrue(workSettings.customCategories.any { it.label == "Office" })
+            assertEquals(ThemeMode.DARK, workSettings.themeMode)
+            assertEquals("£", workSettings.currencySymbol)
+            assertEquals("kg", workSettings.defaultUnit)
+            assertEquals(listOf(customCat.code, "BEVERAGES"), workSettings.categoryOrder)
+
+            // Create custom Travel workspace -> starts clean with default settings
             val travelWs = repo.createWorkspace("Travel", WORKSPACE_ICON_TRAVEL, 3)!!
             assertEquals(travelWs.id, repo.activeWorkspaceId.first())
+            val travelSettings = settingsRepo.settings.first()
+            assertEquals(ThemeMode.SYSTEM, travelSettings.themeMode)
+            assertEquals("$", travelSettings.currencySymbol)
+            assertEquals("pcs", travelSettings.defaultUnit)
+            assertTrue(travelSettings.customCategories.isEmpty())
+
+            settingsRepo.setCurrencySymbol("€")
             repo.createListFromParsedItems(
                 items = listOf(ParsedShoppingItem(name = "Sunscreen", quantity = 1.0, unit = "pcs")),
                 customTitle = "Beach Bag"
@@ -214,6 +245,23 @@ class WorkspaceMigrationAndIsolationTest {
             assertEquals(1, repo.allLists.first().size)
 
             assertTrue(repo.deleteWorkspace(travelWs.id))
+            // Deleted profile settings are cleared
+            assertEquals("$", settingsRepo.settingsForWorkspace(travelWs.id).first().currencySymbol)
+
+            // Resetting active profile (Work) resets ONLY Work, leaving Home intact
+            repo.switchWorkspace(WORKSPACE_WORK_ID)
+            settingsRepo.resetActiveProfileSettings()
+            val resetWorkSettings = settingsRepo.settings.first()
+            assertEquals(ThemeMode.SYSTEM, resetWorkSettings.themeMode)
+            assertEquals("$", resetWorkSettings.currencySymbol)
+            assertTrue(resetWorkSettings.customCategories.isEmpty())
+            assertEquals("¥", settingsRepo.settingsForWorkspace(WORKSPACE_HOME_ID).first().currencySymbol)
+
+            // Copying settings from Home into Work applies Home's customizations to Work
+            settingsRepo.copyProfileSettings(WORKSPACE_HOME_ID, WORKSPACE_WORK_ID)
+            assertEquals("¥", settingsRepo.settingsForWorkspace(WORKSPACE_WORK_ID).first().currencySymbol)
+            assertEquals("¥", settingsRepo.settingsForWorkspace(WORKSPACE_HOME_ID).first().currencySymbol)
+
             // Cannot delete down to zero
             assertTrue(repo.deleteWorkspace(WORKSPACE_WORK_ID))
             assertFalse(repo.deleteWorkspace(WORKSPACE_HOME_ID))
@@ -226,42 +274,63 @@ class WorkspaceMigrationAndIsolationTest {
     }
 
     @Test
-    fun `json v8 backup preserves multi-workspace data and legacy backup imports cleanly`() = runBlocking {
+    fun `json v9 backup preserves multi-workspace data and per-profile settings`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
         try {
             val settingsRepo = SettingsRepository(context)
+            settingsRepo.resetAllSettings()
             val backupManager = LocalBackupManager(context)
             val repo = ShoppingRepository(db.shoppingDao(), backupManager, settingsRepo)
             repo.ensureWorkspacesInitialized()
 
             repo.switchWorkspace(WORKSPACE_HOME_ID)
+            settingsRepo.setCurrencySymbol("€")
+            settingsRepo.setThemeMode(ThemeMode.LIGHT)
+            settingsRepo.addCustomCategory("Pantry", 2)
             repo.createListFromParsedItems(
                 listOf(ParsedShoppingItem("Apples", 4.0, "pcs")),
                 customTitle = "Home Apples"
             )
+
             repo.switchWorkspace(WORKSPACE_WORK_ID)
+            settingsRepo.setCurrencySymbol("£")
+            settingsRepo.setThemeMode(ThemeMode.DARK)
+            settingsRepo.addCustomCategory("Stationery", 4)
             repo.createListFromParsedItems(
                 listOf(ParsedShoppingItem("Copy Paper", 1.0, "pack")),
                 customTitle = "Work Paper"
             )
 
-            val outFile = File(context.cacheDir, "workspace_backup_v8.json")
+            val outFile = File(context.cacheDir, "workspace_backup_v9.json")
             val exported = repo.exportBackupToUri(Uri.fromFile(outFile))
             assertTrue(exported.isSuccess)
 
-            // Wipe and restore
+            // Wipe DB and settings, then restore
             db.shoppingDao().deleteListsByWorkspace(WORKSPACE_HOME_ID)
             db.shoppingDao().deleteListsByWorkspace(WORKSPACE_WORK_ID)
+            settingsRepo.resetAllSettings()
+
             val imported = repo.importBackupFromUri(Uri.fromFile(outFile))
             assertTrue(imported.isSuccess)
 
             repo.switchWorkspace(WORKSPACE_HOME_ID)
             assertEquals(listOf("Home Apples"), repo.allLists.first().map { it.list.title })
+            val restoredHome = settingsRepo.settings.first()
+            assertEquals("€", restoredHome.currencySymbol)
+            assertEquals(ThemeMode.LIGHT, restoredHome.themeMode)
+            assertTrue(restoredHome.customCategories.any { it.label == "Pantry" })
+            assertFalse(restoredHome.customCategories.any { it.label == "Stationery" })
+
             repo.switchWorkspace(WORKSPACE_WORK_ID)
             assertEquals(listOf("Work Paper"), repo.allLists.first().map { it.list.title })
+            val restoredWork = settingsRepo.settings.first()
+            assertEquals("£", restoredWork.currencySymbol)
+            assertEquals(ThemeMode.DARK, restoredWork.themeMode)
+            assertTrue(restoredWork.customCategories.any { it.label == "Stationery" })
+            assertFalse(restoredWork.customCategories.any { it.label == "Pantry" })
         } finally {
             db.close()
         }

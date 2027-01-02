@@ -193,6 +193,7 @@ internal fun GroupedAuditRow(
     isDark: Boolean,
     onClick: () -> Unit,
     onAddToList: () -> Unit,
+    onOpenPriceHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val lowestSurface = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -315,6 +316,28 @@ internal fun GroupedAuditRow(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
+            }
+
+            if (grouped.pricedCount > 0) {
+                IconButton(
+                    onClick = onOpenPriceHistory,
+                    modifier = Modifier.testTag("audit_price_history_${grouped.key}")
+                ) {
+                    Icon(
+                        imageVector = if (grouped.priceDelta != null && grouped.priceDelta < -0.001) {
+                            AppIcons.TrendingDown
+                        } else {
+                            AppIcons.TrendingUp
+                        },
+                        contentDescription = "View price history for ${grouped.itemName}",
+                        tint = when {
+                            grouped.priceDelta != null && grouped.priceDelta > 0.001 -> MaterialTheme.colorScheme.error
+                            grouped.priceDelta != null && grouped.priceDelta < -0.001 -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
             IconButton(

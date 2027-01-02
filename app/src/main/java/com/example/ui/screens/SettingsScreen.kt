@@ -221,13 +221,25 @@ fun SettingsScreen(
                         }
                     },
                     title = {
-                        Text(
-                            text = selectedCategory?.title ?: stringResource(R.string.settings_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column {
+                            Text(
+                                text = selectedCategory?.title ?: stringResource(R.string.settings_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val wsName = activeWorkspace?.name?.takeIf { it.isNotBlank() }
+                            if (wsName != null && selectedCategory != SettingsCategoryPage.UPDATES) {
+                                Text(
+                                    text = "Profile: $wsName",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 )
             }
@@ -586,12 +598,25 @@ fun SettingsScreen(
     }
 
     if (showResetDialog) {
+        val activeWsName = activeWorkspace?.name?.takeIf { it.isNotBlank() }
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            title = { Text("Reset all settings?") },
-            text = { Text("This restores theme, parser, layout, and behavior settings to their defaults without deleting your shopping lists.") },
+            title = {
+                Text(
+                    if (activeWsName != null) "Reset $activeWsName settings?" else "Reset all settings?"
+                )
+            },
+            text = {
+                Text(
+                    if (activeWsName != null) {
+                        "This restores theme, parser, layout, custom categories, and behavior settings to defaults for \"$activeWsName\" only. Other profiles and your shopping lists stay untouched."
+                    } else {
+                        "This restores theme, parser, layout, and behavior settings to their defaults without deleting your shopping lists."
+                    }
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
