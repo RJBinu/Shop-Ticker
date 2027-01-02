@@ -5,10 +5,13 @@ import android.net.Uri
 import com.example.domain.DayNameFormatter
 import com.example.domain.ItemSuggestion
 import com.example.domain.ItemSuggestionEngine
+import com.example.domain.ListReceiptApplyResult
+import com.example.domain.ListReconcileAction
 import com.example.domain.ParsedShoppingItem
 import com.example.domain.ParserOptions
 import com.example.domain.ReceiptReconciliationResult
 import com.example.domain.ReconcileAction
+import com.example.domain.ReconciledListItem
 import com.example.domain.ReconciledReceiptItem
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingTextParser
@@ -1062,6 +1065,120 @@ class ShoppingRepository(
             updatedCount = updatedCount,
             addedCount = addedCount,
             linkedItemsUpdated = linkedItemsUpdated
+        )
+    }
+
+    suspend fun getListItemsOnce(listId: Long): List<ShoppingItemEntity> =
+        dao.getItemsForList(listId).sortedWith(compareBy({ it.sortOrder }, { it.id }))
+
+    suspend fun applyReceiptToList(
+        listId: Long,
+        receiptDateMs: Long,
+        items: List<ReconciledListItem>,
+        markMatchedAsChecked: Boolean
+    ): ListReceiptApplyResult {
+        val parentList = dao.getListWithItemsOnce(listId)?.list
+            ?: return ListReceiptApplyResult(0, 0, 0)
+        val workspaceId = parentList.workspaceId.ifBlank { resolveActiveWorkspaceId() }
+        val existingById = dao.getItemsForList(listId).associateBy { it.id }
+        var nextSortOrder = (existingById.values.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        val now = System.currentTimeMillis()
+        val auditShoppedAt = receiptDateMs.takeIf { it > 0L } ?: now
+        val customCategories = settingsRepository.settings.first().customCategories
+
+        var updatedCount = 0
+        var addedCount = 0
+        var checkedCount = 0
+
+        for (entry in items) {
+            val safePrice = entry.extracted.unitPrice.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            when (entry.action) {
+                ListReconcileAction.SKIP -> Unit
+                ListReconcileAction.UPDATE_ITEM -> {
+                    val target = entry.matchedItem ?: continue
+                    val latest = existingById[target.id] ?: continue
+                    val willCheck = markMatchedAsChecked && !latest.isChecked
+                    if (willCheck) {
+                        dao.updateItem(
+                            latest.copy(
+                                isChecked = true,
+                                checkedAt = now,
+                                unitPrice = safePrice
+                            )
+                        )
+                        dao.deleteAuditBySourceItemId(latest.id)
+                        dao.insertAuditRecord(
+                            AuditRecordEntity(
+                                sourceItemId = latest.id,
+                                listId = listId,
+                                listTitle = parentList.title,
+                                itemName = latest.name,
+                                quantity = latest.quantity,
+                                unit = latest.unit,
+                                category = latest.category,
+                                shoppedAt = auditShoppedAt,
+                                unitPrice = safePrice,
+                                workspaceId = workspaceId
+                            )
+                        )
+                        checkedCount++
+                    } else {
+                        dao.updateItemUnitPrice(latest.id, safePrice)
+                        if (latest.isChecked) {
+                            dao.updateAuditPriceForSourceItem(latest.id, safePrice)
+                        }
+                    }
+                    updatedCount++
+                }
+                ListReconcileAction.ADD_NEW -> {
+                    val cleanName = entry.extracted.name.trim()
+                    if (cleanName.isEmpty()) continue
+                    val safeQty = entry.extracted.quantity.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+                    val cleanUnit = entry.extracted.unit.trim().take(24).ifEmpty { "pcs" }
+                    val cleanCategory = ShoppingCategory.sanitizeCode(
+                        entry.extracted.categoryCode,
+                        customCategories
+                    )
+                    val newItemId = dao.insertItem(
+                        ShoppingItemEntity(
+                            listId = listId,
+                            name = cleanName,
+                            quantity = safeQty,
+                            unit = cleanUnit,
+                            category = cleanCategory,
+                            isChecked = true,
+                            sortOrder = nextSortOrder++,
+                            checkedAt = now,
+                            unitPrice = safePrice
+                        )
+                    )
+                    dao.insertAuditRecord(
+                        AuditRecordEntity(
+                            sourceItemId = newItemId,
+                            listId = listId,
+                            listTitle = parentList.title,
+                            itemName = cleanName,
+                            quantity = safeQty,
+                            unit = cleanUnit,
+                            category = cleanCategory,
+                            shoppedAt = auditShoppedAt,
+                            unitPrice = safePrice,
+                            workspaceId = workspaceId
+                        )
+                    )
+                    addedCount++
+                }
+            }
+        }
+
+        if (updatedCount > 0 || addedCount > 0) {
+            dao.touchListUpdatedAt(listId, now)
+            triggerAutoBackupIfEnabled()
+        }
+        return ListReceiptApplyResult(
+            updatedCount = updatedCount,
+            addedCount = addedCount,
+            checkedCount = checkedCount
         )
     }
 

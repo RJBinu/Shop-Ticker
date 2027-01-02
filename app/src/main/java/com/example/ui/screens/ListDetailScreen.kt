@@ -219,7 +219,8 @@ fun ListDetailScreen(
         overrideNote: String,
         overrideUnitPrice: Double?
     ) -> Unit)? = null,
-    onUpdateItemDetailsWithPrice: ((ShoppingItemEntity, String, Double, String, String, String, Double?) -> Unit)? = null
+    onUpdateItemDetailsWithPrice: ((ShoppingItemEntity, String, Double, String, String, String, Double?) -> Unit)? = null,
+    onOpenReceiptScanner: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -244,6 +245,7 @@ fun ListDetailScreen(
     var showMergeDialog by remember { mutableStateOf(false) }
     var showAisleOrderDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
+    var quickPriceItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedItemIds by remember { mutableStateOf(setOf<Long>()) }
     var showBulkCategoryDialog by remember { mutableStateOf(false) }
@@ -600,6 +602,20 @@ fun ListDetailScreen(
                             )
                         }
                     } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((-8).dp)
+                        ) {
+                        IconButton(
+                            onClick = onOpenReceiptScanner,
+                            modifier = Modifier.testTag("scan_list_receipt_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.DocumentScanner,
+                                contentDescription = "Scan receipt for prices",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 val next = !keepScreenAwake
@@ -672,6 +688,17 @@ fun ListDetailScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("Scan receipt for prices") },
+                                    leadingIcon = {
+                                        Icon(AppIcons.DocumentScanner, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        onOpenReceiptScanner()
+                                    },
+                                    modifier = Modifier.testTag("detail_scan_receipt_menu")
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Select items") },
                                     leadingIcon = {
@@ -847,6 +874,7 @@ fun ListDetailScreen(
                                 )
                             }
                         }
+                        }
                     }
                 }
             )
@@ -1002,7 +1030,9 @@ fun ListDetailScreen(
                         isDark = isDark,
                         onUpdateListBudget = onUpdateListBudget,
                         onUpdateItemUnitPrice = onUpdateItemUnitPrice,
-                        bottomPadding = PaddingValues(bottom = if (showQuickAddBar) 20.dp else 96.dp)
+                        bottomPadding = PaddingValues(bottom = if (showQuickAddBar) 20.dp else 96.dp),
+                        onOpenReceiptScanner = onOpenReceiptScanner,
+                        onStepItemQuantity = onStepItemQuantity
                     )
                 } else {
                 // Progress strip
@@ -1421,6 +1451,10 @@ fun ListDetailScreen(
                                             if (activeStepperItemId == item.id) activeStepperItemId = null
                                             handleDeleteWithUndo(item)
                                         },
+                                        onQuickEditPrice = {
+                                            activeStepperItemId = null
+                                            quickPriceItem = item
+                                        },
                                         animateEntry = entryKey !in initialKeysHolder.keys,
                                         onEntryShown = { initialKeysHolder.keys.add(entryKey) },
                                         commitScope = scope,
@@ -1492,6 +1526,10 @@ fun ListDetailScreen(
                                     onDelete = {
                                         if (activeStepperItemId == item.id) activeStepperItemId = null
                                         handleDeleteWithUndo(item)
+                                    },
+                                    onQuickEditPrice = {
+                                        activeStepperItemId = null
+                                        quickPriceItem = item
                                     },
                                     animateEntry = entryKey !in initialKeysHolder.keys,
                                     onEntryShown = { initialKeysHolder.keys.add(entryKey) },
@@ -1581,6 +1619,10 @@ fun ListDetailScreen(
                                         onDelete = {
                                             if (activeStepperItemId == item.id) activeStepperItemId = null
                                             handleDeleteWithUndo(item)
+                                        },
+                                        onQuickEditPrice = {
+                                            activeStepperItemId = null
+                                            quickPriceItem = item
                                         },
                                         animateEntry = entryKey !in initialKeysHolder.keys,
                                         onEntryShown = { initialKeysHolder.keys.add(entryKey) },
@@ -1826,6 +1868,18 @@ fun ListDetailScreen(
                 }
             } else {
                 null
+            }
+        )
+    }
+
+    quickPriceItem?.let { item ->
+        EditItemPriceDialog(
+            item = item,
+            currencySymbol = s.currencySymbol,
+            onDismiss = { quickPriceItem = null },
+            onSave = { price ->
+                onUpdateItemUnitPrice(item, price)
+                quickPriceItem = null
             }
         )
     }

@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,21 +27,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +82,9 @@ internal fun ListDetailBudgetTab(
     isDark: Boolean,
     onUpdateListBudget: (Double?) -> Unit,
     onUpdateItemUnitPrice: (ShoppingItemEntity, Double?) -> Unit,
-    bottomPadding: PaddingValues = PaddingValues(bottom = 96.dp)
+    bottomPadding: PaddingValues = PaddingValues(bottom = 96.dp),
+    onOpenReceiptScanner: () -> Unit = {},
+    onStepItemQuantity: (ShoppingItemEntity, Int) -> Unit = { _, _ -> }
 ) {
     val s = uiState.settings
     val symbol = s.currencySymbol
@@ -79,7 +92,7 @@ internal fun ListDetailBudgetTab(
         uiState.uncheckedItems + uiState.checkedItems
     }
     var showBudgetDialog by remember { mutableStateOf(false) }
-    var editingPriceItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
+    var expandedItemId by remember { mutableStateOf<Long?>(null) }
 
     val categorySpendRows = remember(allItems, s.customCategories, uiState.totalEstimatedCost) {
         val priced = allItems.filter { (it.lineTotal ?: 0.0) > 0.0 }
@@ -141,17 +154,34 @@ internal fun ListDetailBudgetTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Item prices",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${uiState.pricedItemCount} of ${uiState.totalCount} priced",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Item prices",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${uiState.pricedItemCount} of ${uiState.totalCount} priced",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onOpenReceiptScanner,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("budget_scan_receipt_button")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.DocumentScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Scan receipt", maxLines = 1)
+                }
             }
         }
 
@@ -175,12 +205,23 @@ internal fun ListDetailBudgetTab(
                 items = allItems,
                 key = { "budget_item_${it.id}" }
             ) { item ->
+                val isExpanded = expandedItemId == item.id
                 BudgetItemPriceRow(
                     item = item,
                     currencySymbol = symbol,
                     customCategories = s.customCategories,
                     isDark = isDark,
-                    onClick = { editingPriceItem = item }
+                    isExpanded = isExpanded,
+                    onToggleExpand = {
+                        expandedItemId = if (isExpanded) null else item.id
+                    },
+                    onSavePrice = { price ->
+                        onUpdateItemUnitPrice(item, price)
+                        expandedItemId = null
+                    },
+                    onStepQuantity = { delta ->
+                        onStepItemQuantity(item, delta)
+                    }
                 )
             }
         }
@@ -194,18 +235,6 @@ internal fun ListDetailBudgetTab(
             onSave = { budget ->
                 onUpdateListBudget(budget)
                 showBudgetDialog = false
-            }
-        )
-    }
-
-    editingPriceItem?.let { item ->
-        EditItemPriceDialog(
-            item = item,
-            currencySymbol = symbol,
-            onDismiss = { editingPriceItem = null },
-            onSave = { price ->
-                onUpdateItemUnitPrice(item, price)
-                editingPriceItem = null
             }
         )
     }
@@ -494,80 +523,223 @@ private fun BudgetItemPriceRow(
     currencySymbol: String,
     customCategories: List<com.example.domain.CustomCategory>,
     isDark: Boolean,
-    onClick: () -> Unit
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onSavePrice: (Double?) -> Unit,
+    onStepQuantity: (Int) -> Unit
 ) {
     val category = remember(item.category, customCategories) {
         ShoppingCategory.resolve(item.category, customCategories)
     }
     val lineTotal = item.lineTotal
+    var priceInput by remember(item.id, item.unitPrice, isExpanded) {
+        mutableStateOf(item.unitPrice?.let { CurrencyFormatter.formatRawAmount(it, currencySymbol) }.orEmpty())
+    }
+    val parsedPrice = CurrencyFormatter.parsePrice(priceInput)
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(isExpanded) {
+        if (isExpanded) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.8f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .testTag("budget_item_price_button_${item.id}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(category.dotColor)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val qtyLabel = formatQuantityWithUnit(item.quantity, item.unit)
-                val subtitle = if (item.unitPrice != null) {
-                    "$qtyLabel × ${CurrencyFormatter.format(item.unitPrice, currencySymbol)}"
-                } else {
-                    "$qtyLabel · Tap to add price"
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isExpanded) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.8f)
             }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (lineTotal != null) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("budget_item_price_button_${item.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (lineTotal != null) {
-                        CurrencyFormatter.format(lineTotal, currencySymbol)
-                    } else {
-                        "Add"
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (lineTotal != null) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(category.dotColor)
                 )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val qtyLabel = formatQuantityWithUnit(item.quantity, item.unit)
+                    val subtitle = if (item.unitPrice != null) {
+                        "$qtyLabel × ${CurrencyFormatter.format(item.unitPrice, currencySymbol)}"
+                    } else {
+                        "$qtyLabel · Tap to edit price & qty"
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (lineTotal != null) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    }
+                ) {
+                    Text(
+                        text = if (lineTotal != null) {
+                            CurrencyFormatter.format(lineTotal, currencySymbol)
+                        } else {
+                            "Add"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (lineTotal != null) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 10.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // Inline quantity stepper
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                                        .clickable { onStepQuantity(-1) }
+                                        .testTag("budget_inline_qty_minus_${item.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Remove,
+                                        contentDescription = "Decrease ${item.name} quantity",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = formatQuantityWithUnit(item.quantity, item.unit),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f))
+                                        .clickable { onStepQuantity(1) }
+                                        .testTag("budget_inline_qty_plus_${item.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Increase ${item.name} quantity",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Inline unit price input
+                        OutlinedTextField(
+                            value = priceInput,
+                            onValueChange = { priceInput = it.take(12) },
+                            placeholder = { Text("0.00") },
+                            prefix = { Text(currencySymbol) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { onSavePrice(CurrencyFormatter.parsePrice(priceInput)) }
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(focusRequester)
+                                .testTag("budget_inline_price_input_${item.id}")
+                        )
+
+                        if (item.unitPrice != null) {
+                            IconButton(
+                                onClick = { onSavePrice(null) },
+                                modifier = Modifier.testTag("budget_inline_price_clear_${item.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear price for ${item.name}",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { onSavePrice(CurrencyFormatter.parsePrice(priceInput)) },
+                            modifier = Modifier.testTag("budget_inline_price_save_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Save price for ${item.name}",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (parsedPrice != null) {
+                        Text(
+                            text = "Line total: ${CurrencyFormatter.format(parsedPrice * item.quantity, currencySymbol)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
     }
@@ -635,7 +807,7 @@ private fun EditListBudgetDialog(
 }
 
 @Composable
-private fun EditItemPriceDialog(
+internal fun EditItemPriceDialog(
     item: ShoppingItemEntity,
     currencySymbol: String,
     onDismiss: () -> Unit,

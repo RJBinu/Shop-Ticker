@@ -236,4 +236,231 @@ class ReceiptReconcilerTest {
             db.close()
         }
     }
+
+    @Test
+    fun matchListItemsPrefersUnpricedAndApplyReceiptToListInsertsPricesAndSyncsAudit() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val settingsRepo = SettingsRepository(context)
+            settingsRepo.resetAllSettings()
+            val repo = ShoppingRepository(db.shoppingDao(), LocalBackupManager(context), settingsRepo)
+            repo.ensureWorkspacesInitialized()
+            settingsRepo.setActiveWorkspaceId(WORKSPACE_HOME_ID)
+
+            val listId = db.shoppingDao().insertList(
+                ShoppingListEntity(title = "Weekend Run", workspaceId = WORKSPACE_HOME_ID)
+            )
+            val milkId = db.shoppingDao().insertItem(
+                ShoppingItemEntity(
+                    listId = listId,
+                    name = "Whole Milk",
+                    quantity = 1.0,
+                    unit = "gal",
+                    category = ShoppingCategory.DAIRY.code,
+                    isChecked = false,
+                    sortOrder = 0,
+                    unitPrice = null
+                )
+            )
+            val eggsId = db.shoppingDao().insertItem(
+                ShoppingItemEntity(
+                    listId = listId,
+                    name = "Large Eggs",
+                    quantity = 1.0,
+                    unit = "pack",
+                    category = ShoppingCategory.DAIRY.code,
+                    isChecked = true,
+                    sortOrder = 1,
+                    unitPrice = 3.00
+                )
+            )
+            db.shoppingDao().insertAuditRecord(
+                AuditRecordEntity(
+                    sourceItemId = eggsId,
+                    listId = listId,
+                    listTitle = "Weekend Run",
+                    itemName = "Large Eggs",
+                    quantity = 1.0,
+                    unit = "pack",
+                    category = ShoppingCategory.DAIRY.code,
+                    shoppedAt = System.currentTimeMillis(),
+                    unitPrice = 3.00,
+                    workspaceId = WORKSPACE_HOME_ID
+                )
+            )
+
+            val listItems = repo.getListItemsOnce(listId)
+            val receipt = ScannedReceipt(
+                merchantName = "Neighborhood Mart",
+                receiptDateIso = "2027-01-02",
+                receiptDateMs = System.currentTimeMillis(),
+                currencyHint = "$",
+                subtotal = 12.27,
+                tax = 0.0,
+                total = 12.27,
+                items = listOf(
+                    ScannedReceiptItem(0, "Organic Whole Milk 1gal", 1.0, "gal", 4.79, 4.79, ShoppingCategory.DAIRY.code),
+                    ScannedReceiptItem(1, "Large Eggs 12ct", 1.0, "pack", 3.49, 3.49, ShoppingCategory.DAIRY.code),
+                    ScannedReceiptItem(2, "Salsa Jar", 1.0, "jar", 3.99, 3.99, ShoppingCategory.PANTRY.code)
+                )
+            )
+
+            val matched = ReceiptReconciler.matchListItems(receipt, listItems)
+            assertEquals(com.example.domain.ListReconcileAction.UPDATE_ITEM, matched[0].action)
+            assertEquals(milkId, matched[0].matchedItem?.id)
+            assertEquals(com.example.domain.ListReconcileAction.UPDATE_ITEM, matched[1].action)
+            assertEquals(eggsId, matched[1].matchedItem?.id)
+            assertEquals(com.example.domain.ListReconcileAction.ADD_NEW, matched[2].action)
+
+            // First test price-only mode (unchecked milk stays unchecked and creates no audit entry)
+            val priceOnlyResult = repo.applyReceiptToList(
+                listId = listId,
+                receiptDateMs = receipt.receiptDateMs,
+                items = listOf(matched[0]),
+                markMatchedAsChecked = false
+            )
+            assertEquals(1, priceOnlyResult.updatedCount)
+            assertEquals(0, priceOnlyResult.checkedCount)
+            val milkAfterPriceOnly = repo.getListItemsOnce(listId).first { it.id == milkId }
+            assertEquals(false, milkAfterPriceOnly.isChecked)
+            assertEquals(4.79, milkAfterPriceOnly.unitPrice ?: 0.0, 0.001)
+            assertEquals(1, db.shoppingDao().getAuditRecordsByWorkspaceOnce(WORKSPACE_HOME_ID).size)
+
+            // Now apply all with markMatchedAsChecked = true
+            val fullResult = repo.applyReceiptToList(
+                listId = listId,
+                receiptDateMs = receipt.receiptDateMs,
+                items = matched,
+                markMatchedAsChecked = true
+            )
+            assertEquals(2, fullResult.updatedCount)
+            assertEquals(1, fullResult.addedCount)
+            assertEquals(1, fullResult.checkedCount)
+
+            val finalItems = repo.getListItemsOnce(listId)
+            assertEquals(3, finalItems.size)
+            val milkFinal = finalItems.first { it.id == milkId }
+            assertTrue(milkFinal.isChecked)
+            assertEquals(4.79, milkFinal.unitPrice ?: 0.0, 0.001)
+
+            val eggsFinal = finalItems.first { it.id == eggsId }
+            assertEquals(3.49, eggsFinal.unitPrice ?: 0.0, 0.001)
+
+            val salsaFinal = finalItems.first { it.name == "Salsa Jar" }
+            assertTrue(salsaFinal.isChecked)
+            assertEquals(3.99, salsaFinal.unitPrice ?: 0.0, 0.001)
+
+            val audits = db.shoppingDao().getAuditRecordsByWorkspaceOnce(WORKSPACE_HOME_ID)
+            assertEquals(3, audits.size)
+            assertEquals(4.79, audits.first { it.sourceItemId == milkId }.unitPrice ?: 0.0, 0.001)
+            assertEquals(3.49, audits.first { it.sourceItemId == eggsId }.unitPrice ?: 0.0, 0.001)
+            assertEquals(3.99, audits.first { it.sourceItemId == salsaFinal.id }.unitPrice ?: 0.0, 0.001)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun priceChangeAlertsDetectIncreaseDecreaseSameAndExcludeCurrentEntry() {
+        val now = 1_700_000_000_000L
+        val day = 86_400_000L
+        val audits = listOf(
+            // Older milk buy ($4.00)
+            AuditRecordEntity(
+                id = 10L, sourceItemId = 101L, listId = 1L, listTitle = "Old Trip",
+                itemName = "Whole Milk", quantity = 1.0, unit = "gal",
+                category = ShoppingCategory.DAIRY.code, shoppedAt = now - 20 * day,
+                unitPrice = 4.00, workspaceId = WORKSPACE_HOME_ID
+            ),
+            // Most recent milk buy ($4.50) — excluded when matching id=11 or sourceItemId=102
+            AuditRecordEntity(
+                id = 11L, sourceItemId = 102L, listId = 2L, listTitle = "This Trip",
+                itemName = "Whole Milk", quantity = 1.0, unit = "gal",
+                category = ShoppingCategory.DAIRY.code, shoppedAt = now - 1 * day,
+                unitPrice = 4.50, workspaceId = WORKSPACE_HOME_ID
+            ),
+            // Eggs ($5.00 last time)
+            AuditRecordEntity(
+                id = 12L, sourceItemId = 103L, listId = 1L, listTitle = "Last Week",
+                itemName = "Large Eggs", quantity = 1.0, unit = "pack",
+                category = ShoppingCategory.DAIRY.code, shoppedAt = now - 7 * day,
+                unitPrice = 5.00, workspaceId = WORKSPACE_HOME_ID
+            ),
+            // Bread ($3.50 last time)
+            AuditRecordEntity(
+                id = 13L, sourceItemId = 104L, listId = 1L, listTitle = "Last Week",
+                itemName = "Sourdough Bread", quantity = 1.0, unit = "loaf",
+                category = ShoppingCategory.BAKERY.code, shoppedAt = now - 7 * day,
+                unitPrice = 3.50, workspaceId = WORKSPACE_HOME_ID
+            )
+        )
+
+        // Increase vs prior trip ($4.50 vs $4.00 when excluding current audit id=11)
+        val milkUp = ReceiptReconciler.findLastPriceComparison(
+            itemName = "Whole Milk",
+            currentUnitPrice = 4.50,
+            existingAudits = audits,
+            excludeAuditId = 11L
+        )
+        assertNotNull(milkUp)
+        assertTrue(milkUp!!.isIncrease)
+        assertEquals(4.00, milkUp.previousPrice, 0.001)
+        assertEquals(0.50, milkUp.deltaAmount, 0.001)
+        assertEquals(12.5, milkUp.percentChange, 0.1)
+
+        // Same exclusion works via sourceItemId for list scanning
+        val milkBySource = ReceiptReconciler.findLastPriceComparison(
+            itemName = "Whole Milk",
+            currentUnitPrice = 4.50,
+            existingAudits = audits,
+            excludeSourceItemId = 102L
+        )
+        assertNotNull(milkBySource)
+        assertEquals(4.00, milkBySource!!.previousPrice, 0.001)
+
+        // Decrease ($4.25 vs $5.00)
+        val eggsDown = ReceiptReconciler.findLastPriceComparison(
+            itemName = "Large Eggs 12ct",
+            currentUnitPrice = 4.25,
+            existingAudits = audits
+        )
+        assertNotNull(eggsDown)
+        assertTrue(eggsDown!!.isDecrease)
+        assertEquals(-0.75, eggsDown.deltaAmount, 0.001)
+
+        // Same price ($3.50 vs $3.50)
+        val breadSame = ReceiptReconciler.findLastPriceComparison(
+            itemName = "Sourdough Bread",
+            currentUnitPrice = 3.50,
+            existingAudits = audits
+        )
+        assertNotNull(breadSame)
+        assertEquals(false, breadSame!!.isSignificantChange)
+
+        // matchListItems populates priceComparison from recentAudits
+        val receipt = ScannedReceipt(
+            merchantName = "Market",
+            receiptDateIso = "2027-01-02",
+            receiptDateMs = now,
+            currencyHint = "$",
+            subtotal = 12.25,
+            tax = 0.0,
+            total = 12.25,
+            items = listOf(
+                ScannedReceiptItem(0, "Large Eggs", 1.0, "pack", 4.25, 4.25, ShoppingCategory.DAIRY.code)
+            )
+        )
+        val listItems = listOf(
+            ShoppingItemEntity(
+                id = 999L, listId = 50L, name = "Large Eggs",
+                quantity = 1.0, unit = "pack", category = ShoppingCategory.DAIRY.code
+            )
+        )
+        val listMatches = ReceiptReconciler.matchListItems(receipt, listItems, audits)
+        assertNotNull(listMatches.first().priceComparison)
+        assertTrue(listMatches.first().priceComparison!!.isDecrease)
+    }
 }

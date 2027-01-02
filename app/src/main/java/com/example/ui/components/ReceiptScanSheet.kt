@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +89,7 @@ import kotlin.math.abs
 private enum class ReviewFilter(val label: String) {
     ALL("All"),
     MATCHED("Matched"),
+    CHANGES("Changes"),
     NEW("New"),
     SKIPPED("Skipped")
 }
@@ -107,22 +110,23 @@ fun ReceiptScanSheet(
     onUpdateItemPrice: (Int, String) -> Unit,
     onAssignAuditMatch: (Int, AuditRecordEntity?) -> Unit,
     onApplyReconciliation: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onUpdateItemQuantity: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCaptureUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var captureError by remember { mutableStateOf<String?>(null) }
     var matchingItemTarget by remember { mutableStateOf<ReconciledReceiptItem?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCaptureUri
-        pendingCaptureUri = null
-        if (success && uri != null) {
+        val uriString = pendingCaptureUriString
+        pendingCaptureUriString = null
+        if (success && !uriString.isNullOrBlank()) {
             captureError = null
-            onImageSelected(uri)
+            onImageSelected(Uri.parse(uriString))
         }
     }
 
@@ -138,9 +142,10 @@ fun ReceiptScanSheet(
     val launchCamera: () -> Unit = {
         runCatching {
             val (uri, _) = ReceiptImageHelper.createCaptureUri(context)
-            pendingCaptureUri = uri
+            pendingCaptureUriString = uri.toString()
             takePictureLauncher.launch(uri)
         }.onFailure { err ->
+            pendingCaptureUriString = null
             captureError = err.localizedMessage ?: "Camera is not available on this device."
         }
     }
@@ -272,6 +277,7 @@ fun ReceiptScanSheet(
                             onMerchantNameChange = onMerchantNameChange,
                             onToggleItemIncluded = onToggleItemIncluded,
                             onUpdateItemPrice = onUpdateItemPrice,
+                            onUpdateItemQuantity = onUpdateItemQuantity,
                             onOpenMatchPicker = { item -> matchingItemTarget = item },
                             onRetake = onRetake,
                             onApply = onApplyReconciliation
@@ -517,6 +523,7 @@ private fun ReceiptReviewContent(
     onMerchantNameChange: (String) -> Unit,
     onToggleItemIncluded: (Int) -> Unit,
     onUpdateItemPrice: (Int, String) -> Unit,
+    onUpdateItemQuantity: (Int, Int) -> Unit,
     onOpenMatchPicker: (ReconciledReceiptItem) -> Unit,
     onRetake: () -> Unit,
     onApply: () -> Unit
@@ -526,6 +533,9 @@ private fun ReceiptReviewContent(
         when (activeFilter) {
             ReviewFilter.ALL -> state.items
             ReviewFilter.MATCHED -> state.items.filter { it.action == ReconcileAction.UPDATE_AUDIT }
+            ReviewFilter.CHANGES -> state.items.filter {
+                it.action != ReconcileAction.SKIP && it.priceComparison?.isSignificantChange == true
+            }
             ReviewFilter.NEW -> state.items.filter { it.action == ReconcileAction.ADD_NEW }
             ReviewFilter.SKIPPED -> state.items.filter { it.action == ReconcileAction.SKIP }
         }
@@ -640,23 +650,58 @@ private fun ReceiptReviewContent(
                                 }
                             }
                         }
+                        PriceChangesSummaryBanner(
+                            increaseCount = state.priceIncreaseCount,
+                            decreaseCount = state.priceDecreaseCount,
+                            isDark = isDark,
+                            onTapChanges = if (state.priceChangeCount > 0) {
+                                { activeFilter = ReviewFilter.CHANGES }
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (!state.applyError.isNullOrBlank()) {
+                item(key = "apply_error") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("receipt_apply_error")
+                    ) {
+                        Text(
+                            text = state.applyError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
             }
 
             // Filter chips
             item(key = "filter_chips") {
-                Row(
+                val counts = mapOf(
+                    ReviewFilter.ALL to state.items.size,
+                    ReviewFilter.MATCHED to state.matchedCount,
+                    ReviewFilter.CHANGES to state.priceChangeCount,
+                    ReviewFilter.NEW to state.newCount,
+                    ReviewFilter.SKIPPED to state.skippedCount
+                )
+                val visibleFilters = remember(state.priceChangeCount, activeFilter) {
+                    ReviewFilter.entries.filter {
+                        it != ReviewFilter.CHANGES || state.priceChangeCount > 0 || activeFilter == ReviewFilter.CHANGES
+                    }
+                }
+                LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val counts = mapOf(
-                        ReviewFilter.ALL to state.items.size,
-                        ReviewFilter.MATCHED to state.matchedCount,
-                        ReviewFilter.NEW to state.newCount,
-                        ReviewFilter.SKIPPED to state.skippedCount
-                    )
-                    ReviewFilter.entries.forEach { filter ->
+                    items(visibleFilters) { filter ->
                         val count = counts[filter] ?: 0
                         FilterChip(
                             selected = activeFilter == filter,
@@ -664,11 +709,12 @@ private fun ReceiptReviewContent(
                             label = {
                                 Text(
                                     text = "${filter.label} ($count)",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 1
                                 )
                             },
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("receipt_filter_chip_${filter.name.lowercase(Locale.US)}")
                         )
                     }
                 }
@@ -685,6 +731,7 @@ private fun ReceiptReviewContent(
                     isDark = isDark,
                     onToggleIncluded = { onToggleItemIncluded(entry.extracted.id) },
                     onUpdatePrice = { txt -> onUpdateItemPrice(entry.extracted.id, txt) },
+                    onStepQuantity = { delta -> onUpdateItemQuantity(entry.extracted.id, delta) },
                     onOpenMatchPicker = { onOpenMatchPicker(entry) }
                 )
             }
@@ -763,6 +810,7 @@ private fun ReceiptLineItemCard(
     isDark: Boolean,
     onToggleIncluded: () -> Unit,
     onUpdatePrice: (String) -> Unit,
+    onStepQuantity: (Int) -> Unit,
     onOpenMatchPicker: () -> Unit
 ) {
     val isSkipped = entry.action == ReconcileAction.SKIP
@@ -829,9 +877,14 @@ private fun ReceiptLineItemCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    val lineSuffix = if (abs(entry.extracted.quantity - 1.0) > 0.001) {
+                        " · Total ${formatMoney(currencySymbol, entry.effectiveLineTotal)}"
+                    } else {
+                        ""
+                    }
                     Text(
                         text = formatQuantityWithUnit(entry.extracted.quantity, entry.extracted.unit) +
-                            " · ${categoryInfo.label}",
+                            " · ${categoryInfo.label}$lineSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -855,6 +908,30 @@ private fun ReceiptLineItemCard(
             }
 
             if (!isSkipped) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp)
+                ) {
+                    ReceiptQuantityStepper(
+                        quantity = entry.extracted.quantity,
+                        unit = entry.extracted.unit,
+                        itemName = entry.extracted.name,
+                        onStep = onStepQuantity,
+                        testTagPrefix = "receipt_item_${entry.extracted.id}"
+                    )
+                    entry.priceComparison?.let { comparison ->
+                        Spacer(modifier = Modifier.width(8.dp))
+                        PriceChangeAlertPill(
+                            comparison = comparison,
+                            currencySymbol = currencySymbol,
+                            isDark = isDark,
+                            modifier = Modifier.testTag("receipt_item_price_alert_${entry.extracted.id}")
+                        )
+                    }
+                }
                 val matched = entry.matchedAudit
                 val badgeBg = if (entry.action == ReconcileAction.UPDATE_AUDIT && matched != null) {
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.7f)

@@ -11,6 +11,7 @@ import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -173,15 +174,27 @@ class ReceiptScannerService {
             text("Extract all items and prices from this receipt as structured JSON.")
         }
 
-        val jsonText = runWithFallback { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
+        val jsonText = try {
+            runWithFallback { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                    }
                 }
+                buffer.toString()
             }
-            buffer.toString()
+        } catch (e: ResponseStoppedException) {
+            Log.e(TAG, "Receipt scan response stopped before completing", e)
+            error("This receipt was too long to read all at once. Try cropping it into two photos.")
+        } catch (e: ServerException) {
+            val msg = e.message.orEmpty()
+            if ("app check" in msg.lowercase() || Regex("\\b403\\b").containsMatchIn(msg)) {
+                Log.e(TAG, "App Check or authorization rejected receipt scan", e)
+                error("AI verification failed (HTTP 403). Please reopen the app and try again.")
+            }
+            throw e
         }
 
         if (jsonText.isBlank()) {

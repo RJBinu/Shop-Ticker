@@ -136,6 +136,7 @@ internal fun ShoppingItemRow(
     onToggle: () -> Unit,
     onEditItem: () -> Unit,
     onDelete: () -> Unit,
+    onQuickEditPrice: (() -> Unit)? = null,
     animateEntry: Boolean = false,
     onEntryShown: () -> Unit = {},
     commitScope: CoroutineScope? = null,
@@ -471,8 +472,10 @@ internal fun ShoppingItemRow(
                             formattedQty = formattedQty,
                             hapticsEnabled = settings.hapticFeedback,
                             contentAlpha = contentAlpha,
+                            currencySymbol = settings.currencySymbol,
                             onStepQuantity = onStepQuantity,
-                            onCloseStepper = onCloseStepper
+                            onCloseStepper = onCloseStepper,
+                            onQuickEditPrice = onQuickEditPrice
                         )
                     } else {
                         Surface(
@@ -493,14 +496,19 @@ internal fun ShoppingItemRow(
                             },
                             modifier = Modifier
                                 .alpha(contentAlpha)
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(9.dp))
                                 .combinedClickable(
-                                    onClick = onEditItem,
-                                    onLongClick = {
-                                        if (settings.hapticFeedback) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onClick = {
+                                        if (settings.hapticFeedback) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onOpenStepper()
                                     },
-                                    onLongClickLabel = "Adjust ${item.name} quantity inline"
+                                    onLongClick = {
+                                        if (settings.hapticFeedback) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onEditItem()
+                                    },
+                                    onClickLabel = "Adjust ${item.name} quantity inline",
+                                    onLongClickLabel = "Edit ${item.name} details"
                                 )
                                 .testTag("qty_pill_${item.id}")
                         ) {
@@ -581,8 +589,10 @@ private fun InlineQuantityStepper(
     formattedQty: String,
     hapticsEnabled: Boolean,
     contentAlpha: Float,
+    currencySymbol: String,
     onStepQuantity: (Int) -> Unit,
-    onCloseStepper: () -> Unit
+    onCloseStepper: () -> Unit,
+    onQuickEditPrice: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     Surface(
@@ -598,6 +608,29 @@ private fun InlineQuantityStepper(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
         ) {
+            if (onQuickEditPrice != null) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                        .clickable {
+                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onQuickEditPrice()
+                        }
+                        .testTag("inline_price_button_${item.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = currencySymbol,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()

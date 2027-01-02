@@ -23,6 +23,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -59,9 +60,11 @@ import com.example.ui.CloudSyncViewModel
 import com.example.ui.HighRefreshRateController
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
+import com.example.ui.ListReceiptScanViewModel
 import com.example.ui.NotesViewModel
 import com.example.ui.ReceiptScanViewModel
 import com.example.ui.SettingsViewModel
+import com.example.ui.components.ListReceiptScanSheet
 import com.example.ui.components.ReceiptScanSheet
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.AuthScreen
@@ -383,6 +386,12 @@ private fun DayCartApp(
     val homeViewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.Factory(repository, settingsRepository)
     )
+    val receiptScanViewModel: ReceiptScanViewModel = viewModel(
+        factory = ReceiptScanViewModel.Factory(repository)
+    )
+    val receiptScanState by receiptScanViewModel.uiState.collectAsStateWithLifecycle()
+    val appActiveWorkspace by homeViewModel.activeWorkspace.collectAsStateWithLifecycle()
+    var showReceiptScanner by rememberSaveable { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -472,11 +481,6 @@ private fun DayCartApp(
             val workspaces by homeViewModel.workspaces.collectAsStateWithLifecycle()
             val activeWorkspace by homeViewModel.activeWorkspace.collectAsStateWithLifecycle()
             val workspaceCounts by homeViewModel.workspaceCounts.collectAsStateWithLifecycle()
-            val receiptScanViewModel: ReceiptScanViewModel = viewModel(
-                factory = ReceiptScanViewModel.Factory(repository)
-            )
-            val receiptScanState by receiptScanViewModel.uiState.collectAsStateWithLifecycle()
-            var showReceiptScanner by remember { mutableStateOf(false) }
 
             HomeScreen(
                 lists = lists,
@@ -620,61 +624,6 @@ private fun DayCartApp(
                 onUpdateWorkspace = homeViewModel::updateWorkspace,
                 onDeleteWorkspace = homeViewModel::deleteWorkspace
             )
-
-            if (showReceiptScanner) {
-                val systemDark = isSystemInDarkTheme()
-                val isDark = when (settings.themeMode) {
-                    ThemeMode.SYSTEM -> systemDark
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK, ThemeMode.BLACK -> true
-                }
-                val scanContext = androidx.compose.ui.platform.LocalContext.current
-                val toastScope = rememberCoroutineScope()
-                ReceiptScanSheet(
-                    uiState = receiptScanState,
-                    activeWorkspaceName = activeWorkspace?.name ?: "Home",
-                    currencySymbol = settings.currencySymbol,
-                    customCategories = settings.customCategories,
-                    isDark = isDark,
-                    onImageSelected = { uri ->
-                        receiptScanViewModel.scanFromUri(
-                            context = scanContext,
-                            uri = uri,
-                            customCategories = settings.customCategories
-                        )
-                    },
-                    onRetryScan = receiptScanViewModel::retryLastScan,
-                    onRetake = receiptScanViewModel::reset,
-                    onMerchantNameChange = receiptScanViewModel::updateMerchantName,
-                    onToggleItemIncluded = receiptScanViewModel::toggleItemIncluded,
-                    onUpdateItemPrice = receiptScanViewModel::updateItemPrice,
-                    onAssignAuditMatch = receiptScanViewModel::assignAuditMatch,
-                    onApplyReconciliation = {
-                        receiptScanViewModel.applyReconciliation { result ->
-                            showReceiptScanner = false
-                            val msg = buildString {
-                                append("Receipt reconciled: ")
-                                val parts = buildList {
-                                    if (result.updatedCount > 0) add("updated ${result.updatedCount}")
-                                    if (result.addedCount > 0) add("added ${result.addedCount}")
-                                }
-                                append(parts.joinToString(", ").ifEmpty { "no changes" })
-                            }
-                            toastScope.launch {
-                                android.widget.Toast.makeText(
-                                    scanContext,
-                                    msg,
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    },
-                    onDismiss = {
-                        showReceiptScanner = false
-                        receiptScanViewModel.reset()
-                    }
-                )
-            }
         }
 
         composable(
@@ -690,6 +639,12 @@ private fun DayCartApp(
             val itemSuggestions by detailViewModel.itemSuggestions.collectAsStateWithLifecycle()
             val templates by detailViewModel.templates.collectAsStateWithLifecycle()
             val otherLists by detailViewModel.otherLists.collectAsStateWithLifecycle()
+            val listReceiptScanViewModel: ListReceiptScanViewModel = viewModel(
+                key = "list_receipt_scan_$listId",
+                factory = ListReceiptScanViewModel.Factory(listId, repository)
+            )
+            val listReceiptScanState by listReceiptScanViewModel.uiState.collectAsStateWithLifecycle()
+            var showListReceiptScanner by rememberSaveable(listId) { mutableStateOf(false) }
 
             ListDetailScreen(
                 uiState = uiState,
@@ -755,8 +710,63 @@ private fun DayCartApp(
                     }
                 },
                 onBuildCopyText = { detailViewModel.buildVerticalCopyText() },
-                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
+                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                onOpenReceiptScanner = { showListReceiptScanner = true }
             )
+
+            if (showListReceiptScanner) {
+                val systemDark = isSystemInDarkTheme()
+                val isDark = when (settings.themeMode) {
+                    ThemeMode.SYSTEM -> systemDark
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK, ThemeMode.BLACK -> true
+                }
+                val scanContext = androidx.compose.ui.platform.LocalContext.current
+                val toastScope = rememberCoroutineScope()
+                ListReceiptScanSheet(
+                    uiState = listReceiptScanState,
+                    listTitle = uiState.listTitle,
+                    currencySymbol = settings.currencySymbol,
+                    customCategories = settings.customCategories,
+                    isDark = isDark,
+                    onImageSelected = { uri ->
+                        listReceiptScanViewModel.scanFromUri(
+                            context = scanContext,
+                            uri = uri,
+                            customCategories = settings.customCategories
+                        )
+                    },
+                    onRetryScan = listReceiptScanViewModel::retryLastScan,
+                    onRetake = listReceiptScanViewModel::reset,
+                    onToggleMarkMatchedChecked = listReceiptScanViewModel::toggleMarkMatchedAsChecked,
+                    onToggleItemIncluded = listReceiptScanViewModel::toggleItemIncluded,
+                    onUpdateItemPrice = listReceiptScanViewModel::updateItemPrice,
+                    onUpdateItemQuantity = listReceiptScanViewModel::updateItemQuantity,
+                    onAssignListItemMatch = listReceiptScanViewModel::assignListItemMatch,
+                    onApplyToList = {
+                        listReceiptScanViewModel.applyToList { result ->
+                            showListReceiptScanner = false
+                            val parts = buildList {
+                                if (result.updatedCount > 0) add("priced ${result.updatedCount}")
+                                if (result.addedCount > 0) add("added ${result.addedCount}")
+                                if (result.checkedCount > 0) add("checked ${result.checkedCount}")
+                            }
+                            val msg = "Receipt applied: " + parts.joinToString(", ").ifEmpty { "no changes" }
+                            toastScope.launch {
+                                android.widget.Toast.makeText(
+                                    scanContext,
+                                    msg,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
+                    onDismiss = {
+                        showListReceiptScanner = false
+                        listReceiptScanViewModel.reset()
+                    }
+                )
+            }
         }
 
         composable(ROUTE_SETTINGS) {
@@ -837,7 +847,8 @@ private fun DayCartApp(
                 },
                 onOpenList = { listId ->
                     navController.navigate("detail/$listId")
-                }
+                },
+                onOpenReceiptScanner = { showReceiptScanner = true }
             )
         }
 
@@ -857,5 +868,61 @@ private fun DayCartApp(
                 }
             )
         }
+    }
+
+    if (showReceiptScanner) {
+        val systemDark = isSystemInDarkTheme()
+        val isDark = when (settings.themeMode) {
+            ThemeMode.SYSTEM -> systemDark
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK, ThemeMode.BLACK -> true
+        }
+        val scanContext = androidx.compose.ui.platform.LocalContext.current
+        val toastScope = rememberCoroutineScope()
+        ReceiptScanSheet(
+            uiState = receiptScanState,
+            activeWorkspaceName = appActiveWorkspace?.name ?: "Home",
+            currencySymbol = settings.currencySymbol,
+            customCategories = settings.customCategories,
+            isDark = isDark,
+            onImageSelected = { uri ->
+                receiptScanViewModel.scanFromUri(
+                    context = scanContext,
+                    uri = uri,
+                    customCategories = settings.customCategories
+                )
+            },
+            onRetryScan = receiptScanViewModel::retryLastScan,
+            onRetake = receiptScanViewModel::reset,
+            onMerchantNameChange = receiptScanViewModel::updateMerchantName,
+            onToggleItemIncluded = receiptScanViewModel::toggleItemIncluded,
+            onUpdateItemPrice = receiptScanViewModel::updateItemPrice,
+            onUpdateItemQuantity = receiptScanViewModel::updateItemQuantity,
+            onAssignAuditMatch = receiptScanViewModel::assignAuditMatch,
+            onApplyReconciliation = {
+                receiptScanViewModel.applyReconciliation { result ->
+                    showReceiptScanner = false
+                    val msg = buildString {
+                        append("Receipt reconciled: ")
+                        val parts = buildList {
+                            if (result.updatedCount > 0) add("updated ${result.updatedCount}")
+                            if (result.addedCount > 0) add("added ${result.addedCount}")
+                        }
+                        append(parts.joinToString(", ").ifEmpty { "no changes" })
+                    }
+                    toastScope.launch {
+                        android.widget.Toast.makeText(
+                            scanContext,
+                            msg,
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
+            onDismiss = {
+                showReceiptScanner = false
+                receiptScanViewModel.reset()
+            }
+        )
     }
 }

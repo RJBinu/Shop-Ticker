@@ -364,4 +364,37 @@ class SettingsCategoryNavigationTest {
         }
         composeTestRule.onNodeWithTag("setting_currency_1").assertIsSelected()
     }
+
+    @Test
+    fun `settings hub exposes searchable trash bin card that opens trash sheet`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settingsRepo = SettingsRepository(context)
+        val shoppingRepo = ShoppingRepository.getInstance(context)
+        val vm = SettingsViewModel(settingsRepo, shoppingRepo)
+
+        composeTestRule.setContent {
+            DayCartTheme {
+                SettingsScreen(
+                    settings = AppSettings(),
+                    backupStatus = BackupStatus(),
+                    statusMessage = null,
+                    viewModel = vm,
+                    onChooseBackupFolder = {},
+                    onExportBackup = {},
+                    onImportBackup = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_search_input").performTextInput("trash")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("open_trash_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_header_appearance").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("open_trash_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Trash is empty").assertIsDisplayed()
+    }
 }

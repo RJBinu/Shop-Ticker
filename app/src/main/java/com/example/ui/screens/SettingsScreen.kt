@@ -75,6 +75,8 @@ import com.example.ui.components.AisleOrderDialog
 import com.example.ui.components.CustomCategoriesDialog
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.SettingsCategoryNavCard
+import com.example.ui.components.TrashBinSheet
+import com.example.ui.components.TrashTab
 import com.example.ui.theme.AppIcons
 
 enum class SettingsCategoryPage(val title: String) {
@@ -117,12 +119,15 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
+    val trashedLists by viewModel.trashedLists.collectAsStateWithLifecycle()
+    val trashedNotes by viewModel.trashedNotes.collectAsStateWithLifecycle()
     var selectedCategory by rememberSaveable { mutableStateOf<SettingsCategoryPage?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearListsDialog by remember { mutableStateOf(false) }
     var showCustomCategoriesDialog by remember { mutableStateOf(false) }
     var showAisleOrderDialog by remember { mutableStateOf(false) }
+    var showTrashSheet by remember { mutableStateOf(false) }
     var prefixInput by remember(settings.listNamePrefix) {
         mutableStateOf(settings.listNamePrefix)
     }
@@ -179,12 +184,15 @@ fun SettingsScreen(
         "profile", "switch", "google", "sign out", "logout", "auto", "daily",
         "everyday", "export", "import", "restore", "json", "storage", "reset", "clear", "delete"
     )
+    val trashVisible = matches(
+        "trash", "bin", "deleted", "restore", "recover", "empty", "list", "lists", "note", "notes"
+    )
     val updatesVisible = matches(
         "update", "updates", "version", "github", "release", "releases", "apk", "download", "check"
     )
 
     val anySectionVisible = appearanceVisible || colorsVisible || listsVisible ||
-        parserVisible || shoppingVisible || backupVisible || updatesVisible
+        parserVisible || shoppingVisible || backupVisible || trashVisible || updatesVisible
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -307,7 +315,7 @@ fun SettingsScreen(
                                             style = MaterialTheme.typography.titleMedium
                                         )
                                         Text(
-                                            text = "Try \"theme\", \"unit\", \"category\", or \"backup\".",
+                                            text = "Try \"theme\", \"unit\", \"trash\", or \"backup\".",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -422,6 +430,32 @@ fun SettingsScreen(
                                         summary = backupSummary,
                                         onClick = { selectedCategory = SettingsCategoryPage.BACKUP },
                                         testTag = "settings_header_backup"
+                                    )
+                                }
+                            }
+
+                            if (trashVisible) {
+                                item(key = "nav_trash") {
+                                    val totalTrashCount = trashedLists.size + trashedNotes.size
+                                    val trashSummary = if (totalTrashCount == 0) {
+                                        "No deleted lists or notes"
+                                    } else {
+                                        buildList {
+                                            if (trashedLists.isNotEmpty()) {
+                                                add("${trashedLists.size} list${if (trashedLists.size == 1) "" else "s"}")
+                                            }
+                                            if (trashedNotes.isNotEmpty()) {
+                                                add("${trashedNotes.size} note${if (trashedNotes.size == 1) "" else "s"}")
+                                            }
+                                        }.joinToString(" · ") + " · Tap to restore or empty"
+                                    }
+                                    SettingsCategoryNavCard(
+                                        title = "Trash Bin",
+                                        icon = AppIcons.RestoreFromTrash,
+                                        summary = trashSummary,
+                                        badgeCount = totalTrashCount,
+                                        onClick = { showTrashSheet = true },
+                                        testTag = "open_trash_button"
                                     )
                                 }
                             }
@@ -617,6 +651,26 @@ fun SettingsScreen(
             onSaveOrder = viewModel::setCategoryOrder,
             onResetOrder = viewModel::resetCategoryOrder,
             onDismiss = { showAisleOrderDialog = false }
+        )
+    }
+
+    if (showTrashSheet) {
+        val initialTab = if (trashedLists.isEmpty() && trashedNotes.isNotEmpty()) {
+            TrashTab.NOTES
+        } else {
+            TrashTab.LISTS
+        }
+        TrashBinSheet(
+            trashedLists = trashedLists,
+            trashedNotes = trashedNotes,
+            initialTab = initialTab,
+            onRestoreList = viewModel::restoreListFromTrash,
+            onPermanentlyDeleteList = viewModel::permanentlyDeleteList,
+            onEmptyTrash = viewModel::emptyTrash,
+            onRestoreNote = viewModel::restoreNoteFromTrash,
+            onPermanentlyDeleteNote = viewModel::permanentlyDeleteNote,
+            onEmptyNotesTrash = viewModel::emptyNotesTrash,
+            onDismiss = { showTrashSheet = false }
         )
     }
 }

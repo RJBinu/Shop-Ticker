@@ -2,12 +2,9 @@ package com.example
 
 import android.content.Context
 import android.net.Uri
-import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppSettings
 import com.example.data.BackupStatus
@@ -93,7 +90,7 @@ class HomeBackupIndicatorTest {
     }
 
     @Test
-    fun `header hides backed up text and displays backed up icon description`() {
+    fun `header hides sync and trash icons while keeping account switcher and settings`() {
         renderHome(
             settings = AppSettings(autoBackupEnabled = true),
             backupStatus = BackupStatus(
@@ -102,51 +99,25 @@ class HomeBackupIndicatorTest {
             )
         )
 
-        composeTestRule.onNodeWithText("Backed up").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Manual").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("backup_status_button")
-            .assertIsDisplayed()
-            .assertContentDescriptionContains("Backed up", substring = true)
+        composeTestRule.onNodeWithTag("backup_status_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("open_trash_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("workspace_switcher_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("open_settings_button").assertIsDisplayed()
     }
 
     @Test
-    fun `header hides manual text and reflects manual backup mode by icon`() {
-        renderHome(
-            settings = AppSettings(autoBackupEnabled = false),
-            backupStatus = BackupStatus(lastBackupTimestamp = null)
-        )
-
-        composeTestRule.onNodeWithText("Backed up").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Manual").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("backup_status_button")
-            .assertIsDisplayed()
-            .assertContentDescriptionContains("Manual backup mode", substring = true)
-    }
-
-    @Test
-    fun `failed backup updates header indicator and opens error banner with retry action`() {
-        var retried = false
+    fun `header keeps sync icon hidden even when backup has an error`() {
         renderHome(
             settings = AppSettings(autoBackupEnabled = true),
             backupStatus = BackupStatus(
                 lastBackupTimestamp = 1_700_000_000_000L,
                 lastError = "Selected folder is unavailable"
-            ),
-            onRetryAutoBackup = { retried = true }
+            )
         )
 
-        composeTestRule.onNodeWithText("Backed up").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("backup_status_button")
-            .assertIsDisplayed()
-            .assertContentDescriptionContains("Backup failed", substring = true)
-            .performClick()
-
-        composeTestRule.onNodeWithTag("backup_error_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Last Backup Failed").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Selected folder is unavailable").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("retry_backup_button").performClick()
-
-        assertTrue(retried)
+        composeTestRule.onNodeWithTag("backup_status_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("open_trash_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("open_settings_button").assertIsDisplayed()
     }
 
     @Test

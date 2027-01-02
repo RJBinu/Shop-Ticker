@@ -56,8 +56,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -137,15 +135,12 @@ import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
 import com.example.ui.components.AccountSwitcherIconButton
 import com.example.ui.components.AccountSwitcherSheet
-import com.example.ui.components.BackupSheet
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.MathConfirmWarningDialog
 import com.example.ui.components.MergeListsDialog
 import com.example.ui.components.PasteListSheet
 import com.example.ui.components.SaveTemplateNameDialog
 import com.example.ui.components.StapleTemplatesSheet
-import com.example.ui.components.TrashBinSheet
-import com.example.ui.components.TrashTab
 import com.example.ui.theme.SubtlePalette
 import kotlinx.coroutines.launch
 import com.example.ui.theme.AppIcons
@@ -249,11 +244,8 @@ fun HomeScreen(
     var fabMenuExpanded by remember { mutableStateOf(false) }
     var showPasteSheet by remember { mutableStateOf(false) }
     var pasteInitialText by remember { mutableStateOf("") }
-    var showBackupSheet by remember { mutableStateOf(false) }
     var showWorkspaceSheet by remember { mutableStateOf(false) }
     var showTemplatesSheet by remember { mutableStateOf(false) }
-    var showTrashSheet by remember { mutableStateOf(false) }
-    var trashInitialTab by remember { mutableStateOf(TrashTab.LISTS) }
     var showClearAuditDialog by remember { mutableStateOf(false) }
     var renamingTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
     var savingTemplateTarget by remember { mutableStateOf<ShoppingListWithItems?>(null) }
@@ -388,109 +380,58 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    AccountSwitcherIconButton(
-                        activeWorkspace = activeWorkspace,
-                        isDark = isDark,
-                        onClick = {
-                            fabMenuExpanded = false
-                            showWorkspaceSheet = true
-                        }
-                    )
-                    if (activeTab == HomeTab.AUDIT) {
-                        IconButton(
-                            onClick = onOpenReceiptScanner,
-                            modifier = Modifier.testTag("scan_receipt_button")
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.DocumentScanner,
-                                contentDescription = "Scan receipt",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (auditUiState.totalAllTimeCount > 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-8).dp),
+                        modifier = Modifier.padding(end = 2.dp)
+                    ) {
+                        AccountSwitcherIconButton(
+                            activeWorkspace = activeWorkspace,
+                            isDark = isDark,
+                            onClick = {
+                                fabMenuExpanded = false
+                                showWorkspaceSheet = true
+                            }
+                        )
+                        if (activeTab == HomeTab.AUDIT) {
                             IconButton(
-                                onClick = { showClearAuditDialog = true },
-                                modifier = Modifier.testTag("audit_clear_all_button")
+                                onClick = onOpenReceiptScanner,
+                                modifier = Modifier.testTag("scan_receipt_button")
                             ) {
                                 Icon(
-                                    imageVector = AppIcons.DeleteSweep,
-                                    contentDescription = "Clear audit history",
-                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                                    imageVector = AppIcons.DocumentScanner,
+                                    contentDescription = "Scan receipt",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
-                        }
-                    } else {
-                        BackupHeaderIconButton(
-                            settings = settings,
-                            backupStatus = backupStatus,
-                            isDark = isDark,
-                            onClick = { showBackupSheet = true }
-                        )
-                        if (activeTab == HomeTab.LISTS || activeTab == HomeTab.NOTES) {
-                            val badgeCount = if (activeTab == HomeTab.NOTES) {
-                                trashedNotes.size
-                            } else {
-                                trashedLists.size
-                            }
-                            IconButton(
-                                onClick = {
-                                    trashInitialTab = if (activeTab == HomeTab.NOTES) {
-                                        TrashTab.NOTES
-                                    } else {
-                                        TrashTab.LISTS
-                                    }
-                                    showTrashSheet = true
-                                },
-                                modifier = Modifier.testTag("open_trash_button")
-                            ) {
-                                if (badgeCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge {
-                                                Text(badgeCount.coerceAtMost(99).toString())
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.RestoreFromTrash,
-                                            contentDescription = "Trash bin ($badgeCount)",
-                                            tint = if (isDark) {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                    }
-                                } else {
+                            if (auditUiState.totalAllTimeCount > 0) {
+                                IconButton(
+                                    onClick = { showClearAuditDialog = true },
+                                    modifier = Modifier.testTag("audit_clear_all_button")
+                                ) {
                                     Icon(
-                                        imageVector = AppIcons.RestoreFromTrash,
-                                        contentDescription = "Trash bin",
-                                        tint = if (isDark) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
+                                        imageVector = AppIcons.DeleteSweep,
+                                        contentDescription = "Clear audit history",
+                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                                     )
                                 }
                             }
                         }
-                    }
 
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .testTag("open_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = stringResource(R.string.settings_cd),
-                            tint = if (isDark) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("open_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.settings_cd),
+                                tint = if (isDark) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -996,35 +937,6 @@ fun HomeScreen(
         )
     }
 
-    if (showBackupSheet) {
-        BackupSheet(
-            backupStatus = backupStatus,
-            configuredFolderLabel = settings.autoBackupFolderLabel,
-            autoBackupEnabled = settings.autoBackupEnabled,
-            onChooseBackupFolder = {
-                showBackupSheet = false
-                onChooseBackupFolder()
-            },
-            onExportBackup = {
-                showBackupSheet = false
-                onExportBackup()
-            },
-            onImportBackup = {
-                showBackupSheet = false
-                onImportBackup()
-            },
-            onRestoreAutoBackup = {
-                showBackupSheet = false
-                onRestoreAutoBackup()
-            },
-            onRetryBackup = {
-                showBackupSheet = false
-                onRetryAutoBackup()
-            },
-            onDismiss = { showBackupSheet = false }
-        )
-    }
-
     renamingTarget?.let { target ->
         RenameListDialog(
             currentTitle = target.list.title,
@@ -1069,21 +981,6 @@ fun HomeScreen(
             onUpdateTemplateItem = onUpdateTemplateItemDetails,
             onDeleteTemplateItem = onDeleteTemplateItem,
             onAddCustomCategory = onAddCustomCategory
-        )
-    }
-
-    if (showTrashSheet) {
-        TrashBinSheet(
-            trashedLists = trashedLists,
-            trashedNotes = trashedNotes,
-            initialTab = trashInitialTab,
-            onRestoreList = onRestoreListFromTrash,
-            onPermanentlyDeleteList = onPermanentlyDeleteList,
-            onEmptyTrash = onEmptyTrash,
-            onRestoreNote = onRestoreNoteFromTrash,
-            onPermanentlyDeleteNote = onPermanentlyDeleteNote,
-            onEmptyNotesTrash = onEmptyNotesTrash,
-            onDismiss = { showTrashSheet = false }
         )
     }
 
@@ -1843,75 +1740,6 @@ private fun BottomNavPillItem(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun BackupHeaderIconButton(
-    settings: AppSettings,
-    backupStatus: BackupStatus,
-    isDark: Boolean,
-    onClick: () -> Unit
-) {
-    val defaultTint = if (isDark) {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val hasError = backupStatus.lastError != null && !backupStatus.isBackingUp
-    val iconVector = when {
-        backupStatus.isBackingUp -> AppIcons.CloudSync
-        hasError -> AppIcons.CloudOff
-        settings.autoBackupEnabled && backupStatus.lastBackupTimestamp != null -> AppIcons.CloudDone
-        settings.autoBackupEnabled -> AppIcons.CloudSync
-        else -> AppIcons.Backup
-    }
-    val targetTint = when {
-        backupStatus.isBackingUp -> MaterialTheme.colorScheme.primary
-        hasError -> MaterialTheme.colorScheme.error
-        settings.autoBackupEnabled && backupStatus.lastBackupTimestamp != null -> MaterialTheme.colorScheme.primary
-        settings.autoBackupEnabled -> defaultTint
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val tint by animateColorAsState(
-        targetValue = targetTint,
-        animationSpec = tween(180),
-        label = "backup_header_icon_tint"
-    )
-    val contentDescription = when {
-        backupStatus.isBackingUp -> stringResource(R.string.backup_status_syncing_cd)
-        hasError -> "${stringResource(R.string.backup_status_failed_cd)}: ${backupStatus.lastError}"
-        settings.autoBackupEnabled && backupStatus.lastBackupTimestamp != null ->
-            "${stringResource(R.string.backup_status_done_cd)} · ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)}"
-        settings.autoBackupEnabled -> stringResource(R.string.backup_status_pending_cd)
-        backupStatus.lastBackupTimestamp != null ->
-            "${stringResource(R.string.backup_status_manual_cd)} · ${DayNameFormatter.formatBackupTime(backupStatus.lastBackupTimestamp)}"
-        else -> stringResource(R.string.backup_status_manual_cd)
-    }
-
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.testTag("backup_status_button")
-    ) {
-        if (hasError) {
-            BadgedBox(
-                badge = {
-                    Badge(containerColor = MaterialTheme.colorScheme.error)
-                }
-            ) {
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = contentDescription,
-                    tint = tint
-                )
-            }
-        } else {
-            Icon(
-                imageVector = iconVector,
-                contentDescription = contentDescription,
-                tint = tint
-            )
         }
     }
 }

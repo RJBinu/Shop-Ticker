@@ -41,11 +41,18 @@ sealed interface ReceiptScanUiState {
         val items: List<ReconciledReceiptItem>,
         val availableAudits: List<AuditRecordEntity>,
         val previewBitmap: Bitmap? = null,
-        val isApplying: Boolean = false
+        val isApplying: Boolean = false,
+        val applyError: String? = null
     ) : ReceiptScanUiState {
         val matchedCount: Int get() = items.count { it.action == ReconcileAction.UPDATE_AUDIT }
         val newCount: Int get() = items.count { it.action == ReconcileAction.ADD_NEW }
         val skippedCount: Int get() = items.count { it.action == ReconcileAction.SKIP }
+        val priceIncreaseCount: Int
+            get() = items.count { it.action != ReconcileAction.SKIP && it.priceComparison?.isIncrease == true }
+        val priceDecreaseCount: Int
+            get() = items.count { it.action != ReconcileAction.SKIP && it.priceComparison?.isDecrease == true }
+        val priceChangeCount: Int
+            get() = items.count { it.action != ReconcileAction.SKIP && it.priceComparison?.isSignificantChange == true }
         val activeSum: Double
             get() = ReceiptReconciler.roundMoney(
                 items.filter { it.action != ReconcileAction.SKIP }.sumOf { it.effectiveLineTotal }
@@ -179,8 +186,37 @@ class ReceiptScanViewModel(
         if (!parsed.isFinite() || parsed < 0.0) return
         _uiState.value = current.copy(
             items = current.items.map { item ->
-                if (item.extracted.id != itemId) item
-                else item.copy(extracted = item.extracted.copy(unitPrice = parsed))
+                if (item.extracted.id != itemId) {
+                    item
+                } else {
+                    val comparison = ReceiptReconciler.findLastPriceComparison(
+                        itemName = item.matchedAudit?.itemName ?: item.extracted.name,
+                        currentUnitPrice = parsed,
+                        existingAudits = current.availableAudits,
+                        excludeAuditId = item.matchedAudit?.id
+                    )
+                    item.copy(
+                        extracted = item.extracted.copy(unitPrice = parsed),
+                        priceComparison = comparison
+                    )
+                }
+            }
+        )
+    }
+
+    fun updateItemQuantity(itemId: Int, deltaSign: Int) {
+        val current = _uiState.value as? ReceiptScanUiState.Review ?: return
+        _uiState.value = current.copy(
+            items = current.items.map { item ->
+                if (item.extracted.id != itemId) {
+                    item
+                } else {
+                    val step = com.example.domain.ShoppingUnit.stepFor(item.extracted.unit)
+                    val rawNext = if (deltaSign > 0) item.extracted.quantity + step else item.extracted.quantity - step
+                    val clamped = rawNext.coerceAtLeast(step)
+                    val rounded = ReceiptReconciler.roundMoney(clamped)
+                    item.copy(extracted = item.extracted.copy(quantity = rounded))
+                }
             }
         )
     }
@@ -201,10 +237,26 @@ class ReceiptScanViewModel(
             items = current.items.map { item ->
                 if (item.extracted.id != itemId) {
                     item
-                } else if (audit == null) {
-                    item.copy(action = ReconcileAction.ADD_NEW, matchedAudit = null)
                 } else {
-                    item.copy(action = ReconcileAction.UPDATE_AUDIT, matchedAudit = audit)
+                    val comparison = ReceiptReconciler.findLastPriceComparison(
+                        itemName = audit?.itemName ?: item.extracted.name,
+                        currentUnitPrice = item.extracted.unitPrice,
+                        existingAudits = current.availableAudits,
+                        excludeAuditId = audit?.id
+                    )
+                    if (audit == null) {
+                        item.copy(
+                            action = ReconcileAction.ADD_NEW,
+                            matchedAudit = null,
+                            priceComparison = comparison
+                        )
+                    } else {
+                        item.copy(
+                            action = ReconcileAction.UPDATE_AUDIT,
+                            matchedAudit = audit,
+                            priceComparison = comparison
+                        )
+                    }
                 }
             }
         )
@@ -215,7 +267,7 @@ class ReceiptScanViewModel(
     ) {
         val current = _uiState.value as? ReceiptScanUiState.Review ?: return
         if (current.isApplying) return
-        _uiState.value = current.copy(isApplying = true)
+        _uiState.value = current.copy(isApplying = true, applyError = null)
         viewModelScope.launch {
             try {
                 val result = repository.reconcileReceipt(
@@ -229,7 +281,11 @@ class ReceiptScanViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to apply receipt reconciliation", e)
-                _uiState.value = current.copy(isApplying = false)
+                _uiState.value = current.copy(
+                    isApplying = false,
+                    applyError = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: "Could not save reconciled receipt items. Please try again."
+                )
             }
         }
     }

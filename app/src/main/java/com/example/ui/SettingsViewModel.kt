@@ -18,8 +18,10 @@ import com.example.data.HomeLayoutMode
 import com.example.data.InstallLaunchResult
 import com.example.data.ItemSortOrder
 import com.example.data.ListSortOrder
+import com.example.data.NoteEntity
 import com.example.data.RefreshRatePreference
 import com.example.data.SettingsRepository
+import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
 import com.example.data.ThemeMode
 import com.example.data.TintIntensity
@@ -75,6 +77,20 @@ class SettingsViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyMap()
+        )
+
+    val trashedLists: StateFlow<List<ShoppingListWithItems>> = shoppingRepository.trashedLists
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val trashedNotes: StateFlow<List<NoteEntity>> = shoppingRepository.trashedNotes
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
         )
 
     private val _statusMessage = MutableStateFlow<String?>(null)
@@ -263,6 +279,37 @@ class SettingsViewModel(
         } else {
             "All shopping lists cleared"
         }
+    }
+
+    fun restoreListFromTrash(list: ShoppingListWithItems) = launch {
+        shoppingRepository.restoreListFromTrash(list.list.id)
+        _statusMessage.value = "Restored \"${list.list.title}\""
+    }
+
+    fun permanentlyDeleteList(list: ShoppingListWithItems) = launch {
+        shoppingRepository.permanentlyDeleteList(list.list.id)
+        _statusMessage.value = "Permanently deleted \"${list.list.title}\""
+    }
+
+    fun emptyTrash() = launch {
+        shoppingRepository.emptyTrash()
+        _statusMessage.value = "Trash emptied"
+    }
+
+    fun restoreNoteFromTrash(note: NoteEntity) = launch {
+        shoppingRepository.restoreNoteFromTrash(note.id)
+        val label = note.header.ifBlank { "Untitled note" }
+        _statusMessage.value = "Restored \"$label\""
+    }
+
+    fun permanentlyDeleteNote(note: NoteEntity) = launch {
+        shoppingRepository.permanentlyDeleteNote(note.id)
+        _statusMessage.value = "Permanently deleted note"
+    }
+
+    fun emptyNotesTrash() = launch {
+        shoppingRepository.emptyNotesTrash()
+        _statusMessage.value = "Notes trash emptied"
     }
 
     fun checkForUpdates(context: Context? = null) = launch {

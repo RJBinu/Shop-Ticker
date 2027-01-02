@@ -23,7 +23,7 @@ object ReceiptImageHelper {
     fun createCaptureUri(context: Context): Pair<Uri, File> {
         val dir = File(context.cacheDir, RECEIPTS_DIR).apply { mkdirs() }
         pruneOldCaptures(dir)
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val file = File(dir, "receipt_$stamp.jpg")
         val authority = "${context.packageName}.fileprovider"
         val uri = FileProvider.getUriForFile(context, authority, file)
