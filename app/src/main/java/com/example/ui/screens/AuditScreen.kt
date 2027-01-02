@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -130,7 +131,8 @@ fun AuditScreen(
     onClearAuditHistory: () -> Unit,
     targetLists: List<ShoppingListWithItems> = emptyList(),
     onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> },
-    onOpenList: (Long) -> Unit = {}
+    onOpenList: (Long) -> Unit = {},
+    onOpenReceiptScanner: () -> Unit = {}
 ) {
     val controls = uiState.controls
     val analytics = uiState.analytics
@@ -178,6 +180,16 @@ fun AuditScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenReceiptScanner,
+                        modifier = Modifier.testTag("scan_receipt_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.DocumentScanner,
+                            contentDescription = "Scan receipt",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (uiState.totalAllTimeCount > 0) {
                         IconButton(
                             onClick = { showClearDialog = true },
@@ -210,6 +222,7 @@ fun AuditScreen(
             targetLists = targetLists,
             onAddAuditItemToList = onAddAuditItemToList,
             onOpenList = onOpenList,
+            onOpenReceiptScanner = onOpenReceiptScanner,
             onAuditItemAdded = { message ->
                 scope.launch {
                     snackbarHostState.showSnackbar(message)
@@ -254,6 +267,7 @@ fun AuditTabContent(
     targetLists: List<ShoppingListWithItems> = emptyList(),
     onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> },
     onOpenList: (Long) -> Unit = {},
+    onOpenReceiptScanner: () -> Unit = {},
     onAuditItemAdded: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -991,6 +1005,21 @@ fun AuditTabContent(
                                 if (controls.hasActiveFilters) {
                                     TextButton(onClick = handleClearAllFilters) {
                                         Text("Reset filters")
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = onOpenReceiptScanner,
+                                        modifier = Modifier
+                                            .padding(top = 6.dp)
+                                            .testTag("audit_empty_scan_receipt_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.DocumentScanner,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Scan receipt")
                                     }
                                 }
                             }

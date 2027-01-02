@@ -25,6 +25,8 @@ import com.example.data.ThemeMode
 import com.example.data.TintIntensity
 import com.example.data.UpdateCheckState
 import com.example.data.UpdateDownloadState
+import com.example.data.WorkspaceCounts
+import com.example.data.WorkspaceEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +41,12 @@ class SettingsViewModel(
     private val shoppingRepository: ShoppingRepository
 ) : ViewModel() {
 
+    init {
+        viewModelScope.launch {
+            shoppingRepository.ensureWorkspacesInitialized()
+        }
+    }
+
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(
             scope = viewModelScope,
@@ -47,6 +55,27 @@ class SettingsViewModel(
         )
 
     val backupStatus: StateFlow<BackupStatus> = shoppingRepository.backupStatus
+
+    val workspaces: StateFlow<List<WorkspaceEntity>> = shoppingRepository.allWorkspaces
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val activeWorkspace: StateFlow<WorkspaceEntity?> = shoppingRepository.activeWorkspace
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
+        )
+
+    val workspaceCounts: StateFlow<Map<String, WorkspaceCounts>> = shoppingRepository.workspaceCounts
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -192,9 +221,48 @@ class SettingsViewModel(
         _statusMessage.value = "All settings reset to defaults"
     }
 
+    fun switchWorkspace(workspaceId: String) = launch {
+        shoppingRepository.switchWorkspace(workspaceId)
+        val target = workspaces.value.firstOrNull { it.id == workspaceId }
+        if (target != null) {
+            _statusMessage.value = "Switched to ${target.name}"
+        }
+    }
+
+    fun createWorkspace(name: String, iconKey: String, colorIndex: Int) = launch {
+        val created = shoppingRepository.createWorkspace(
+            name = name,
+            iconKey = iconKey,
+            colorIndex = colorIndex,
+            switchToCreated = true
+        )
+        if (created != null) {
+            _statusMessage.value = "Switched to ${created.name}"
+        }
+    }
+
+    fun updateWorkspace(workspaceId: String, name: String, iconKey: String, colorIndex: Int) = launch {
+        shoppingRepository.updateWorkspace(workspaceId, name, iconKey, colorIndex)
+        _statusMessage.value = "Updated account \"${name.trim().take(32)}\""
+    }
+
+    fun deleteWorkspace(workspaceId: String) = launch {
+        val deleted = shoppingRepository.deleteWorkspace(workspaceId)
+        _statusMessage.value = if (deleted) {
+            "Deleted account"
+        } else {
+            "Cannot delete the last remaining account"
+        }
+    }
+
     fun clearAllLists() = launch {
+        val wsName = activeWorkspace.value?.name
         shoppingRepository.deleteAllLists()
-        _statusMessage.value = "All shopping lists cleared"
+        _statusMessage.value = if (!wsName.isNullOrBlank()) {
+            "Cleared shopping lists in $wsName"
+        } else {
+            "All shopping lists cleared"
+        }
     }
 
     fun checkForUpdates(context: Context? = null) = launch {

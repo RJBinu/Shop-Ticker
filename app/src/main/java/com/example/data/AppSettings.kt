@@ -131,6 +131,7 @@ data class AppSettings(
     val autoBackupFolderUri: String = "",
     val autoBackupFolderLabel: String = "",
     val useLocalAccount: Boolean = false,
+    val activeWorkspaceId: String = "",
 
     // App Updates
     val githubRepo: String = ""

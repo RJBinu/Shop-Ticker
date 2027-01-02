@@ -11,13 +11,61 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ShoppingDao {
 
+    // Workspaces
+    @Query("SELECT * FROM workspaces WHERE deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC")
+    fun observeAllWorkspaces(): Flow<List<WorkspaceEntity>>
+
+    @Query("SELECT * FROM workspaces WHERE deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC")
+    suspend fun getAllWorkspacesOnce(): List<WorkspaceEntity>
+
+    @Query("SELECT * FROM workspaces ORDER BY sortOrder ASC, createdAt ASC")
+    suspend fun getAllWorkspacesIncludingDeletedOnce(): List<WorkspaceEntity>
+
+    @Query("SELECT * FROM workspaces WHERE id = :id LIMIT 1")
+    suspend fun getWorkspaceById(id: String): WorkspaceEntity?
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM workspaces")
+    suspend fun getMaxWorkspaceSortOrder(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWorkspace(workspace: WorkspaceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWorkspaces(workspaces: List<WorkspaceEntity>)
+
+    @Query("UPDATE workspaces SET name = :name, iconKey = :iconKey, colorIndex = :colorIndex, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateWorkspaceDetails(id: String, name: String, iconKey: String, colorIndex: Int, updatedAt: Long)
+
+    @Query("UPDATE workspaces SET deletedAt = :deletedAt, updatedAt = :deletedAt WHERE id = :id")
+    suspend fun softDeleteWorkspace(id: String, deletedAt: Long)
+
+    @Query("DELETE FROM workspaces WHERE id = :id")
+    suspend fun deleteWorkspaceById(id: String)
+
+    @Query("SELECT COUNT(*) FROM shopping_lists")
+    suspend fun countAnyLists(): Int
+
+    @Query("SELECT COUNT(*) FROM shopped_audit_log")
+    suspend fun countAnyAudits(): Int
+
+    @Query("SELECT COUNT(*) FROM notes")
+    suspend fun countAnyNotes(): Int
+
     @Transaction
     @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NULL ORDER BY isPinned DESC, createdAt DESC, id DESC")
     fun observeAllListsWithItems(): Flow<List<ShoppingListWithItems>>
 
     @Transaction
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NULL AND workspaceId = :workspaceId ORDER BY isPinned DESC, createdAt DESC, id DESC")
+    fun observeListsWithItemsByWorkspace(workspaceId: String): Flow<List<ShoppingListWithItems>>
+
+    @Transaction
     @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC, id DESC")
     fun observeTrashedListsWithItems(): Flow<List<ShoppingListWithItems>>
+
+    @Transaction
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NOT NULL AND workspaceId = :workspaceId ORDER BY deletedAt DESC, id DESC")
+    fun observeTrashedListsWithItemsByWorkspace(workspaceId: String): Flow<List<ShoppingListWithItems>>
 
     @Transaction
     @Query("SELECT * FROM shopping_lists WHERE id = :listId")
@@ -32,8 +80,15 @@ interface ShoppingDao {
     suspend fun getAllListsWithItemsOnce(): List<ShoppingListWithItems>
 
     @Transaction
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt IS NULL AND workspaceId = :workspaceId ORDER BY isPinned DESC, createdAt DESC, id DESC")
+    suspend fun getListsWithItemsByWorkspaceOnce(workspaceId: String): List<ShoppingListWithItems>
+
+    @Transaction
     @Query("SELECT * FROM shopping_lists ORDER BY isPinned DESC, createdAt DESC, id DESC")
     suspend fun getAllListsIncludingTrashOnce(): List<ShoppingListWithItems>
+
+    @Query("SELECT title FROM shopping_lists WHERE deletedAt IS NULL AND workspaceId = :workspaceId AND title LIKE :prefix || '%'")
+    suspend fun getTitlesStartingWith(prefix: String, workspaceId: String): List<String>
 
     @Query("SELECT title FROM shopping_lists WHERE deletedAt IS NULL AND title LIKE :prefix || '%'")
     suspend fun getTitlesStartingWith(prefix: String): List<String>
@@ -64,6 +119,12 @@ interface ShoppingDao {
 
     @Query("DELETE FROM shopping_lists WHERE deletedAt IS NOT NULL")
     suspend fun deleteAllTrashedLists()
+
+    @Query("DELETE FROM shopping_lists WHERE deletedAt IS NOT NULL AND workspaceId = :workspaceId")
+    suspend fun deleteAllTrashedListsByWorkspace(workspaceId: String)
+
+    @Query("DELETE FROM shopping_lists WHERE workspaceId = :workspaceId")
+    suspend fun deleteListsByWorkspace(workspaceId: String)
 
     @Query("UPDATE shopping_lists SET updatedAt = :updatedAt WHERE id = :listId")
     suspend fun touchListUpdatedAt(listId: Long, updatedAt: Long)
@@ -123,8 +184,14 @@ interface ShoppingDao {
     @Query("SELECT * FROM shopped_audit_log ORDER BY shoppedAt DESC, id DESC")
     fun observeAllAuditRecords(): Flow<List<AuditRecordEntity>>
 
+    @Query("SELECT * FROM shopped_audit_log WHERE workspaceId = :workspaceId ORDER BY shoppedAt DESC, id DESC")
+    fun observeAuditRecordsByWorkspace(workspaceId: String): Flow<List<AuditRecordEntity>>
+
     @Query("SELECT * FROM shopped_audit_log ORDER BY shoppedAt DESC, id DESC")
     suspend fun getAllAuditRecordsOnce(): List<AuditRecordEntity>
+
+    @Query("SELECT * FROM shopped_audit_log WHERE workspaceId = :workspaceId ORDER BY shoppedAt DESC, id DESC")
+    suspend fun getAuditRecordsByWorkspaceOnce(workspaceId: String): List<AuditRecordEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAuditRecord(record: AuditRecordEntity): Long
@@ -154,8 +221,25 @@ interface ShoppingDao {
         unitPrice: Double? = null
     )
 
+    @Query("SELECT * FROM shopped_audit_log WHERE id = :auditId LIMIT 1")
+    suspend fun getAuditRecordById(auditId: Long): AuditRecordEntity?
+
     @Query("UPDATE shopped_audit_log SET unitPrice = :unitPrice WHERE sourceItemId = :sourceItemId")
     suspend fun updateAuditPriceForSourceItem(sourceItemId: Long, unitPrice: Double?)
+
+    @Query(
+        """
+        UPDATE shopped_audit_log
+        SET unitPrice = :unitPrice, quantity = :quantity, unit = :unit
+        WHERE id = :auditId
+        """
+    )
+    suspend fun updateAuditRecordFromReceipt(
+        auditId: Long,
+        unitPrice: Double?,
+        quantity: Double,
+        unit: String
+    )
 
     @Query("DELETE FROM shopped_audit_log WHERE id = :auditId")
     suspend fun deleteAuditRecordById(auditId: Long)
@@ -163,12 +247,21 @@ interface ShoppingDao {
     @Query("DELETE FROM shopped_audit_log")
     suspend fun clearAllAuditRecords()
 
+    @Query("DELETE FROM shopped_audit_log WHERE workspaceId = :workspaceId")
+    suspend fun clearAuditRecordsByWorkspace(workspaceId: String)
+
     // Notes
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY createdAt DESC, id DESC")
     fun observeAllNotes(): Flow<List<NoteEntity>>
 
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC")
+    fun observeNotesByWorkspace(workspaceId: String): Flow<List<NoteEntity>>
+
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC, id DESC")
     fun observeTrashedNotes(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL AND workspaceId = :workspaceId ORDER BY deletedAt DESC, id DESC")
+    fun observeTrashedNotesByWorkspace(workspaceId: String): Flow<List<NoteEntity>>
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY createdAt DESC, id DESC")
     suspend fun getAllNotesOnce(): List<NoteEntity>
@@ -197,11 +290,17 @@ interface ShoppingDao {
     @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL")
     suspend fun deleteAllTrashedNotes()
 
+    @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL AND workspaceId = :workspaceId")
+    suspend fun deleteAllTrashedNotesByWorkspace(workspaceId: String)
+
     @Query("DELETE FROM notes WHERE id = :noteId")
     suspend fun deleteNoteById(noteId: Long)
 
     @Query("DELETE FROM notes")
     suspend fun clearAllNotes()
+
+    @Query("DELETE FROM notes WHERE workspaceId = :workspaceId")
+    suspend fun deleteNotesByWorkspace(workspaceId: String)
 
     // Autocomplete history
     @Query(
@@ -210,6 +309,13 @@ interface ShoppingDao {
             "ORDER BY createdAt DESC, id DESC"
     )
     fun observeAllShoppingItems(): Flow<List<ShoppingItemEntity>>
+
+    @Query(
+        "SELECT * FROM shopping_items " +
+            "WHERE listId IN (SELECT id FROM shopping_lists WHERE deletedAt IS NULL AND workspaceId = :workspaceId) " +
+            "ORDER BY createdAt DESC, id DESC"
+    )
+    fun observeShoppingItemsByWorkspace(workspaceId: String): Flow<List<ShoppingItemEntity>>
 
     @Query("SELECT * FROM staple_template_items ORDER BY sortOrder ASC, id ASC")
     fun observeAllTemplateItems(): Flow<List<StapleTemplateItemEntity>>
@@ -293,8 +399,12 @@ interface ShoppingDao {
         entries: List<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>,
         auditEntries: List<AuditRecordEntity>? = null,
         notes: List<NoteEntity>? = null,
-        templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null
+        templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null,
+        workspaces: List<WorkspaceEntity>? = null
     ) {
+        if (!workspaces.isNullOrEmpty()) {
+            upsertWorkspaces(workspaces)
+        }
         deleteAllLists()
         val insertedAudit = mutableListOf<AuditRecordEntity>()
         for ((list, items) in entries) {
@@ -314,7 +424,8 @@ interface ShoppingDao {
                                 unit = checkedItem.unit,
                                 category = checkedItem.category,
                                 shoppedAt = checkedItem.checkedAt ?: list.updatedAt,
-                                unitPrice = checkedItem.unitPrice
+                                unitPrice = checkedItem.unitPrice,
+                                workspaceId = list.workspaceId
                             )
                         )
                     }
@@ -367,7 +478,9 @@ interface ShoppingDao {
         templateItemIdsToDelete: List<Long>,
         existingListSyncToLocal: Map<String, Long>,
         existingItemSyncToLocal: Map<String, Long>,
-        existingTemplateSyncToLocal: Map<String, Long>
+        existingTemplateSyncToLocal: Map<String, Long>,
+        workspacesToUpsert: List<WorkspaceEntity> = emptyList(),
+        workspaceIdsToDelete: List<String> = emptyList()
     ): CloudUpsertResult {
         val listSyncMap = existingListSyncToLocal.toMutableMap()
         val itemSyncMap = existingItemSyncToLocal.toMutableMap()
@@ -375,6 +488,13 @@ interface ShoppingDao {
         val auditSyncMap = mutableMapOf<String, Long>()
         val templateSyncMap = existingTemplateSyncToLocal.toMutableMap()
         val templateItemSyncMap = mutableMapOf<String, Long>()
+
+        for (wsId in workspaceIdsToDelete) {
+            deleteWorkspaceById(wsId)
+        }
+        if (workspacesToUpsert.isNotEmpty()) {
+            upsertWorkspaces(workspacesToUpsert)
+        }
 
         if (itemIdsToDelete.isNotEmpty()) {
             deleteItemsByIds(itemIdsToDelete)

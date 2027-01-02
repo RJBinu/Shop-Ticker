@@ -40,12 +40,55 @@ data class CloudUserProfile(
 
 @Keep
 @IgnoreExtraProperties
+data class CloudWorkspace(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val iconKey: String = "HOME",
+    val colorIndex: Int = 0,
+    val sortOrder: Int = 0,
+    val deletedAtMs: Long? = null,
+    val clientCreatedAt: Long = 0L,
+    val clientUpdatedAt: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = buildMap {
+        put("name", name.trim().ifEmpty { "Account" }.take(60))
+        put("iconKey", iconKey.trim().ifEmpty { "HOME" }.take(32))
+        put("colorIndex", colorIndex.coerceIn(0, 100))
+        put("sortOrder", sortOrder.coerceIn(0, 100_000))
+        if (deletedAtMs != null && deletedAtMs >= 0L) put("deletedAtMs", deletedAtMs)
+        put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
+        put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
+
+    fun toUpdateMap(): Map<String, Any> = buildMap {
+        put("name", name.trim().ifEmpty { "Account" }.take(60))
+        put("iconKey", iconKey.trim().ifEmpty { "HOME" }.take(32))
+        put("colorIndex", colorIndex.coerceIn(0, 100))
+        put("sortOrder", sortOrder.coerceIn(0, 100_000))
+        if (deletedAtMs != null && deletedAtMs >= 0L) {
+            put("deletedAtMs", deletedAtMs)
+        } else {
+            put("deletedAtMs", FieldValue.delete())
+        }
+        put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
+        put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
 data class CloudShoppingList(
     @DocumentId val id: String = "",
     val title: String = "",
     val pinned: Boolean = false,
     val deletedAtMs: Long? = null,
     val budget: Double? = null,
+    val workspaceId: String? = null,
     val clientCreatedAt: Long = 0L,
     val clientUpdatedAt: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -56,6 +99,7 @@ data class CloudShoppingList(
         put("pinned", pinned)
         if (deletedAtMs != null && deletedAtMs >= 0L) put("deletedAtMs", deletedAtMs)
         if (budget != null && budget.isFinite() && budget >= 0.0) put("budget", budget.coerceAtMost(1_000_000_000.0))
+        sanitizeWorkspaceId(workspaceId)?.let { put("workspaceId", it) }
         put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
         put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
         put("createdAt", FieldValue.serverTimestamp())
@@ -75,6 +119,7 @@ data class CloudShoppingList(
         } else {
             put("budget", FieldValue.delete())
         }
+        sanitizeWorkspaceId(workspaceId)?.let { put("workspaceId", it) }
         put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
         put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
         put("updatedAt", FieldValue.serverTimestamp())
@@ -147,6 +192,7 @@ data class CloudNote(
     @DocumentId val id: String = "",
     val header: String = "",
     val body: String = "",
+    val workspaceId: String? = null,
     val clientCreatedAt: Long = 0L,
     val clientUpdatedAt: Long = 0L,
     val deletedAtMs: Long? = null,
@@ -156,6 +202,7 @@ data class CloudNote(
     fun toCreateMap(): Map<String, Any> = buildMap {
         put("header", header.take(200))
         put("body", body.take(10_000))
+        sanitizeWorkspaceId(workspaceId)?.let { put("workspaceId", it) }
         put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
         put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
         if (deletedAtMs != null && deletedAtMs >= 0L) put("deletedAtMs", deletedAtMs)
@@ -166,6 +213,7 @@ data class CloudNote(
     fun toUpdateMap(): Map<String, Any> = buildMap {
         put("header", header.take(200))
         put("body", body.take(10_000))
+        sanitizeWorkspaceId(workspaceId)?.let { put("workspaceId", it) }
         put("clientCreatedAt", clientCreatedAt.coerceAtLeast(0L))
         put("clientUpdatedAt", clientUpdatedAt.coerceAtLeast(0L))
         if (deletedAtMs != null && deletedAtMs >= 0L) {
@@ -190,6 +238,7 @@ data class CloudAuditRecord(
     val category: String = "OTHER",
     val shoppedAtMs: Long = 0L,
     val unitPrice: Double? = null,
+    val workspaceId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -205,6 +254,7 @@ data class CloudAuditRecord(
         if (unitPrice != null && unitPrice.isFinite() && unitPrice >= 0.0) {
             put("unitPrice", unitPrice.coerceAtMost(1_000_000.0))
         }
+        sanitizeWorkspaceId(workspaceId)?.let { put("workspaceId", it) }
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -227,6 +277,7 @@ data class CloudAuditRecord(
         } else {
             put("unitPrice", FieldValue.delete())
         }
+        sanitizeWorkspaceId(workspaceId)?.let { put("workspaceId", it) }
         put("updatedAt", FieldValue.serverTimestamp())
     }
 }
@@ -319,4 +370,9 @@ data class CloudCustomCategory(
         put("colorIndex", colorIndex.coerceIn(0, 100))
         put("updatedAt", FieldValue.serverTimestamp())
     }
+}
+
+private fun sanitizeWorkspaceId(raw: String?): String? {
+    val clean = raw?.trim().orEmpty().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64)
+    return clean.takeIf { it.isNotEmpty() }
 }

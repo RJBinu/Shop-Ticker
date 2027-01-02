@@ -47,8 +47,14 @@ class CloudSyncViewModel(
         observeLocalMutations()
     }
 
+    @Volatile
+    private var pendingResync = false
+
     fun syncNow() {
-        if (_uiState.value.status is CloudSyncStatus.Syncing) return
+        if (_uiState.value.status is CloudSyncStatus.Syncing) {
+            pendingResync = true
+            return
+        }
         _uiState.update { it.copy(status = CloudSyncStatus.Syncing) }
         viewModelScope.launch {
             repository.syncNow(currentUserId)
@@ -68,6 +74,10 @@ class CloudSyncViewModel(
                         ?: "Could not sync with cloud. Changes stay saved on this device."
                     _uiState.update { it.copy(status = CloudSyncStatus.Error(message)) }
                 }
+            if (pendingResync) {
+                pendingResync = false
+                syncNow()
+            }
         }
     }
 

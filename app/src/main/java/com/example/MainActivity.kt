@@ -60,7 +60,9 @@ import com.example.ui.HighRefreshRateController
 import com.example.ui.HomeViewModel
 import com.example.ui.ListDetailViewModel
 import com.example.ui.NotesViewModel
+import com.example.ui.ReceiptScanViewModel
 import com.example.ui.SettingsViewModel
+import com.example.ui.components.ReceiptScanSheet
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
@@ -103,6 +105,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             LaunchedEffect(Unit) {
+                repository.ensureWorkspacesInitialized()
                 settingsRepository.settings
                     .map { it.autoBackupEnabled }
                     .distinctUntilChanged()
@@ -164,10 +167,14 @@ class MainActivity : ComponentActivity() {
                         isCloudSyncConfigured = false
                     )
                 } else {
-                    val authUser: FirebaseUser? by firebaseAuth.authStateFlow()
+                    val authFlow = remember(firebaseAuth) { firebaseAuth.authStateFlow() }
+                    val authUser: FirebaseUser? by authFlow
                         .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
                     var isAutoSigningIn by remember(firebaseAuth) {
-                        mutableStateOf(firebaseAuth.currentUser == null)
+                        mutableStateOf(false)
+                    }
+                    var autoSignInAttempted by remember(firebaseAuth) {
+                        mutableStateOf(false)
                     }
                     var initialAuthError by remember(firebaseAuth) {
                         mutableStateOf<String?>(null)
@@ -175,13 +182,20 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(firebaseAuth, settingsLoaded, settings.useLocalAccount) {
                         if (!settingsLoaded) return@LaunchedEffect
-                        if (firebaseAuth.currentUser == null && !settings.useLocalAccount) {
-                            attemptAutoSignIn(
-                                context = this@MainActivity,
-                                auth = firebaseAuth
-                            )
+                        if (firebaseAuth.currentUser == null && !settings.useLocalAccount && !autoSignInAttempted) {
+                            autoSignInAttempted = true
+                            isAutoSigningIn = true
+                            try {
+                                attemptAutoSignIn(
+                                    context = this@MainActivity,
+                                    auth = firebaseAuth
+                                )
+                            } finally {
+                                isAutoSigningIn = false
+                            }
+                        } else {
+                            isAutoSigningIn = false
                         }
-                        isAutoSigningIn = false
                     }
 
                     val signedInUser = authUser
@@ -455,6 +469,14 @@ private fun DayCartApp(
             val trashedNotes by notesViewModel.trashedNotes.collectAsStateWithLifecycle()
             val totalNotesCount by notesViewModel.totalNoteCount.collectAsStateWithLifecycle()
             val notesSearchQuery by notesViewModel.searchQuery.collectAsStateWithLifecycle()
+            val workspaces by homeViewModel.workspaces.collectAsStateWithLifecycle()
+            val activeWorkspace by homeViewModel.activeWorkspace.collectAsStateWithLifecycle()
+            val workspaceCounts by homeViewModel.workspaceCounts.collectAsStateWithLifecycle()
+            val receiptScanViewModel: ReceiptScanViewModel = viewModel(
+                factory = ReceiptScanViewModel.Factory(repository)
+            )
+            val receiptScanState by receiptScanViewModel.uiState.collectAsStateWithLifecycle()
+            var showReceiptScanner by remember { mutableStateOf(false) }
 
             HomeScreen(
                 lists = lists,
@@ -555,6 +577,7 @@ private fun DayCartApp(
                 onClearAuditFilters = auditViewModel::clearAllFilters,
                 onDeleteAuditRecord = auditViewModel::deleteAuditRecord,
                 onClearAuditHistory = auditViewModel::clearAuditHistory,
+                onOpenReceiptScanner = { showReceiptScanner = true },
                 auditTargetLists = auditTargetLists,
                 onAddAuditItemToList = { targetListId, name, quantity, unit, category ->
                     auditViewModel.addAuditItemToList(
@@ -588,8 +611,70 @@ private fun DayCartApp(
                 },
                 onClearStatusMessage = {
                     homeViewModel.clearStatusMessage()
-                }
+                },
+                workspaces = workspaces,
+                activeWorkspace = activeWorkspace,
+                workspaceCounts = workspaceCounts,
+                onSwitchWorkspace = homeViewModel::switchWorkspace,
+                onCreateWorkspace = homeViewModel::createWorkspace,
+                onUpdateWorkspace = homeViewModel::updateWorkspace,
+                onDeleteWorkspace = homeViewModel::deleteWorkspace
             )
+
+            if (showReceiptScanner) {
+                val systemDark = isSystemInDarkTheme()
+                val isDark = when (settings.themeMode) {
+                    ThemeMode.SYSTEM -> systemDark
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK, ThemeMode.BLACK -> true
+                }
+                val scanContext = androidx.compose.ui.platform.LocalContext.current
+                val toastScope = rememberCoroutineScope()
+                ReceiptScanSheet(
+                    uiState = receiptScanState,
+                    activeWorkspaceName = activeWorkspace?.name ?: "Home",
+                    currencySymbol = settings.currencySymbol,
+                    customCategories = settings.customCategories,
+                    isDark = isDark,
+                    onImageSelected = { uri ->
+                        receiptScanViewModel.scanFromUri(
+                            context = scanContext,
+                            uri = uri,
+                            customCategories = settings.customCategories
+                        )
+                    },
+                    onRetryScan = receiptScanViewModel::retryLastScan,
+                    onRetake = receiptScanViewModel::reset,
+                    onMerchantNameChange = receiptScanViewModel::updateMerchantName,
+                    onToggleItemIncluded = receiptScanViewModel::toggleItemIncluded,
+                    onUpdateItemPrice = receiptScanViewModel::updateItemPrice,
+                    onAssignAuditMatch = receiptScanViewModel::assignAuditMatch,
+                    onApplyReconciliation = {
+                        receiptScanViewModel.applyReconciliation { result ->
+                            showReceiptScanner = false
+                            val msg = buildString {
+                                append("Receipt reconciled: ")
+                                val parts = buildList {
+                                    if (result.updatedCount > 0) add("updated ${result.updatedCount}")
+                                    if (result.addedCount > 0) add("added ${result.addedCount}")
+                                }
+                                append(parts.joinToString(", ").ifEmpty { "no changes" })
+                            }
+                            toastScope.launch {
+                                android.widget.Toast.makeText(
+                                    scanContext,
+                                    msg,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
+                    onDismiss = {
+                        showReceiptScanner = false
+                        receiptScanViewModel.reset()
+                    }
+                )
+            }
         }
 
         composable(
@@ -681,6 +766,9 @@ private fun DayCartApp(
             val currentSettings by settingsViewModel.settings.collectAsStateWithLifecycle()
             val backupStatus by settingsViewModel.backupStatus.collectAsStateWithLifecycle()
             val statusMessage by settingsViewModel.statusMessage.collectAsStateWithLifecycle()
+            val workspaces by settingsViewModel.workspaces.collectAsStateWithLifecycle()
+            val activeWorkspace by settingsViewModel.activeWorkspace.collectAsStateWithLifecycle()
+            val workspaceCounts by settingsViewModel.workspaceCounts.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 settings = currentSettings,
@@ -704,7 +792,14 @@ private fun DayCartApp(
                 onSyncNow = onSyncNow,
                 onSignOut = onSignOut,
                 isLocalAccount = isLocalAccount,
-                isCloudSyncConfigured = isCloudSyncConfigured
+                isCloudSyncConfigured = isCloudSyncConfigured,
+                workspaces = workspaces,
+                activeWorkspace = activeWorkspace,
+                workspaceCounts = workspaceCounts,
+                onSwitchWorkspace = settingsViewModel::switchWorkspace,
+                onCreateWorkspace = settingsViewModel::createWorkspace,
+                onUpdateWorkspace = settingsViewModel::updateWorkspace,
+                onDeleteWorkspace = settingsViewModel::deleteWorkspace
             )
         }
 

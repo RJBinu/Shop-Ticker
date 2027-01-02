@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AuditRecordEntity::class,
         NoteEntity::class,
         StapleTemplateEntity::class,
-        StapleTemplateItemEntity::class
+        StapleTemplateItemEntity::class,
+        WorkspaceEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -208,6 +209,43 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS workspaces (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        name TEXT NOT NULL,
+                        iconKey TEXT NOT NULL DEFAULT 'HOME',
+                        colorIndex INTEGER NOT NULL DEFAULT 0,
+                        sortOrder INTEGER NOT NULL DEFAULT 0,
+                        createdAt INTEGER NOT NULL DEFAULT 0,
+                        updatedAt INTEGER NOT NULL DEFAULT 0,
+                        deletedAt INTEGER DEFAULT NULL
+                    )
+                    """.trimIndent()
+                )
+                val now = System.currentTimeMillis()
+                db.execSQL(
+                    "INSERT OR IGNORE INTO workspaces (id, name, iconKey, colorIndex, sortOrder, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                    arrayOf<Any>(WORKSPACE_WORK_ID, "Work", WORKSPACE_ICON_WORK, 1, 0, now, now)
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO workspaces (id, name, iconKey, colorIndex, sortOrder, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                    arrayOf<Any>(WORKSPACE_HOME_ID, "Home", WORKSPACE_ICON_HOME, 0, 1, now, now)
+                )
+
+                db.execSQL("ALTER TABLE shopping_lists ADD COLUMN workspaceId TEXT NOT NULL DEFAULT '$WORKSPACE_WORK_ID'")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_shopping_lists_workspaceId ON shopping_lists (workspaceId)")
+
+                db.execSQL("ALTER TABLE shopped_audit_log ADD COLUMN workspaceId TEXT NOT NULL DEFAULT '$WORKSPACE_WORK_ID'")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_shopped_audit_log_workspaceId ON shopped_audit_log (workspaceId)")
+
+                db.execSQL("ALTER TABLE notes ADD COLUMN workspaceId TEXT NOT NULL DEFAULT '$WORKSPACE_WORK_ID'")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_workspaceId ON notes (workspaceId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -225,7 +263,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .build()
                     .also { INSTANCE = it }

@@ -124,6 +124,8 @@ import com.example.data.ShoppingListWithItems
 import com.example.data.StapleTemplateItemEntity
 import com.example.data.StapleTemplateWithItems
 import com.example.data.ThemeMode
+import com.example.data.WorkspaceCounts
+import com.example.data.WorkspaceEntity
 import com.example.domain.AuditPeriod
 import com.example.domain.AuditSortField
 import com.example.domain.AuditViewMode
@@ -133,6 +135,8 @@ import com.example.domain.ParserOptions
 import com.example.domain.ShoppingCategory
 import com.example.domain.formatQuantityWithUnit
 import com.example.ui.AuditUiState
+import com.example.ui.components.AccountSwitcherIconButton
+import com.example.ui.components.AccountSwitcherSheet
 import com.example.ui.components.BackupSheet
 import com.example.ui.components.ItemQuantityDialog
 import com.example.ui.components.MathConfirmWarningDialog
@@ -217,6 +221,7 @@ fun HomeScreen(
     onClearAuditFilters: () -> Unit,
     onDeleteAuditRecord: (Long) -> Unit,
     onClearAuditHistory: () -> Unit,
+    onOpenReceiptScanner: () -> Unit = {},
     auditTargetLists: List<ShoppingListWithItems> = emptyList(),
     onAddAuditItemToList: (targetListId: Long?, name: String, quantity: Double, unit: String, category: String) -> Unit = { _, _, _, _, _ -> },
     onNotesSearchQueryChange: (String) -> Unit,
@@ -228,7 +233,14 @@ fun HomeScreen(
     onPermanentlyDeleteNote: (NoteEntity) -> Unit = {},
     onEmptyNotesTrash: () -> Unit = {},
     onOpenSettings: () -> Unit,
-    onClearStatusMessage: () -> Unit
+    onClearStatusMessage: () -> Unit,
+    workspaces: List<WorkspaceEntity> = emptyList(),
+    activeWorkspace: WorkspaceEntity? = null,
+    workspaceCounts: Map<String, WorkspaceCounts> = emptyMap(),
+    onSwitchWorkspace: (String) -> Unit = {},
+    onCreateWorkspace: (name: String, iconKey: String, colorIndex: Int) -> Unit = { _, _, _ -> },
+    onUpdateWorkspace: (workspaceId: String, name: String, iconKey: String, colorIndex: Int) -> Unit = { _, _, _, _ -> },
+    onDeleteWorkspace: (String) -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -238,6 +250,7 @@ fun HomeScreen(
     var showPasteSheet by remember { mutableStateOf(false) }
     var pasteInitialText by remember { mutableStateOf("") }
     var showBackupSheet by remember { mutableStateOf(false) }
+    var showWorkspaceSheet by remember { mutableStateOf(false) }
     var showTemplatesSheet by remember { mutableStateOf(false) }
     var showTrashSheet by remember { mutableStateOf(false) }
     var trashInitialTab by remember { mutableStateOf(TrashTab.LISTS) }
@@ -317,7 +330,7 @@ fun HomeScreen(
                             val titlePx = if (titleLineHeight.isSp) titleLineHeight.toPx() else 26.dp.toPx()
                             val subtitlePx = if (subtitleLineHeight.isSp) subtitleLineHeight.toPx() else 16.dp.toPx()
                             (titlePx + subtitlePx).toDp()
-                        }.coerceIn(36.dp, 56.dp)
+                        }.coerceIn(36.dp, 52.dp)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.size(headerIconSize)
@@ -357,6 +370,7 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -374,16 +388,36 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    if (activeTab == HomeTab.AUDIT && auditUiState.totalAllTimeCount > 0) {
+                    AccountSwitcherIconButton(
+                        activeWorkspace = activeWorkspace,
+                        isDark = isDark,
+                        onClick = {
+                            fabMenuExpanded = false
+                            showWorkspaceSheet = true
+                        }
+                    )
+                    if (activeTab == HomeTab.AUDIT) {
                         IconButton(
-                            onClick = { showClearAuditDialog = true },
-                            modifier = Modifier.testTag("audit_clear_all_button")
+                            onClick = onOpenReceiptScanner,
+                            modifier = Modifier.testTag("scan_receipt_button")
                         ) {
                             Icon(
-                                imageVector = AppIcons.DeleteSweep,
-                                contentDescription = "Clear audit history",
-                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                                imageVector = AppIcons.DocumentScanner,
+                                contentDescription = "Scan receipt",
+                                tint = MaterialTheme.colorScheme.primary
                             )
+                        }
+                        if (auditUiState.totalAllTimeCount > 0) {
+                            IconButton(
+                                onClick = { showClearAuditDialog = true },
+                                modifier = Modifier.testTag("audit_clear_all_button")
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.DeleteSweep,
+                                    contentDescription = "Clear audit history",
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                                )
+                            }
                         }
                     } else {
                         BackupHeaderIconButton(
@@ -902,6 +936,7 @@ fun HomeScreen(
                     targetLists = auditTargetLists,
                     onAddAuditItemToList = onAddAuditItemToList,
                     onOpenList = onOpenList,
+                    onOpenReceiptScanner = onOpenReceiptScanner,
                     onAuditItemAdded = { message ->
                         scope.launch {
                             snackbarHostState.showSnackbar(message)
@@ -1082,7 +1117,7 @@ fun HomeScreen(
     if (showClearAuditDialog) {
         MathConfirmWarningDialog(
             title = "Clear shopping audit history?",
-            message = "This permanently deletes all ${auditUiState.totalAllTimeCount} recorded audit entries without removing items from your active shopping lists.",
+            message = "This permanently deletes all ${auditUiState.totalAllTimeCount} recorded audit entries in ${activeWorkspace?.name ?: "this account"} without removing items from your active shopping lists.",
             confirmLabel = "Clear Audit",
             confirmTestTag = "confirm_clear_audit_button",
             onDismiss = { showClearAuditDialog = false },
@@ -1090,6 +1125,23 @@ fun HomeScreen(
                 showClearAuditDialog = false
                 onClearAuditHistory()
             }
+        )
+    }
+
+    if (showWorkspaceSheet) {
+        AccountSwitcherSheet(
+            workspaces = workspaces,
+            activeWorkspaceId = activeWorkspace?.id ?: settings.activeWorkspaceId,
+            workspaceCounts = workspaceCounts,
+            isDark = isDark,
+            onSelectWorkspace = { id ->
+                fabMenuExpanded = false
+                onSwitchWorkspace(id)
+            },
+            onCreateWorkspace = onCreateWorkspace,
+            onUpdateWorkspace = onUpdateWorkspace,
+            onDeleteWorkspace = onDeleteWorkspace,
+            onDismiss = { showWorkspaceSheet = false }
         )
     }
 }

@@ -64,6 +64,8 @@ import com.example.data.AppSettings
 import com.example.data.BackupStatus
 import com.example.data.UpdateCheckState
 import com.example.data.UpdateDownloadState
+import com.example.data.WorkspaceCounts
+import com.example.data.WorkspaceEntity
 import com.example.domain.DayNameFormatter
 import com.example.domain.formatQuantity
 import com.example.ui.CloudSyncStatus
@@ -102,7 +104,14 @@ fun SettingsScreen(
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
     isLocalAccount: Boolean = false,
-    isCloudSyncConfigured: Boolean = false
+    isCloudSyncConfigured: Boolean = false,
+    workspaces: List<WorkspaceEntity> = emptyList(),
+    activeWorkspace: WorkspaceEntity? = null,
+    workspaceCounts: Map<String, WorkspaceCounts> = emptyMap(),
+    onSwitchWorkspace: (String) -> Unit = {},
+    onCreateWorkspace: (String, String, Int) -> Unit = { _, _, _ -> },
+    onUpdateWorkspace: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
+    onDeleteWorkspace: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -166,7 +175,8 @@ fun SettingsScreen(
         "swipe", "delete", "confirm"
     )
     val backupVisible = matches(
-        "backup", "cloud", "sync", "account", "google", "sign out", "logout", "auto", "daily",
+        "backup", "cloud", "sync", "account", "accounts", "workspace", "workspaces", "work", "home",
+        "profile", "switch", "google", "sign out", "logout", "auto", "daily",
         "everyday", "export", "import", "restore", "json", "storage", "reset", "clear", "delete"
     )
     val updatesVisible = matches(
@@ -395,13 +405,17 @@ fun SettingsScreen(
                                             "Cloud sync ready"
                                         }
                                     }
-                                    val backupSummary = when {
+                                    val baseSummary = when {
                                         !isCloudSyncConfigured -> "Local account · Cloud Sync setup needed"
                                         !userEmail.isNullOrBlank() -> cloudSummary
                                         isLocalAccount -> "Local account · Sign in with Google for Cloud Sync"
                                         settings.autoBackupEnabled -> "Sign in for Cloud Sync · Auto-backup on"
                                         else -> "Sign in for Cloud Sync"
                                     }
+                                    val workspacePrefix = activeWorkspace?.name?.takeIf { it.isNotBlank() }
+                                        ?.let { "$it active · " }
+                                        .orEmpty()
+                                    val backupSummary = "$workspacePrefix$baseSummary"
                                     SettingsCategoryNavCard(
                                         title = SettingsCategoryPage.BACKUP.title,
                                         icon = AppIcons.Backup,
@@ -507,7 +521,14 @@ fun SettingsScreen(
                                             onSyncNow = onSyncNow,
                                             onSignOut = onSignOut,
                                             isLocalAccount = isLocalAccount,
-                                            isCloudSyncConfigured = isCloudSyncConfigured
+                                            isCloudSyncConfigured = isCloudSyncConfigured,
+                                            workspaces = workspaces,
+                                            activeWorkspace = activeWorkspace,
+                                            workspaceCounts = workspaceCounts,
+                                            onSwitchWorkspace = onSwitchWorkspace,
+                                            onCreateWorkspace = onCreateWorkspace,
+                                            onUpdateWorkspace = onUpdateWorkspace,
+                                            onDeleteWorkspace = onDeleteWorkspace
                                         )
 
                                         SettingsCategoryPage.UPDATES -> UpdatesSettingsPageContent(
@@ -557,9 +578,18 @@ fun SettingsScreen(
     }
 
     if (showClearListsDialog) {
+        val activeWsName = activeWorkspace?.name
         MathConfirmWarningDialog(
-            title = "Delete all shopping lists?",
-            message = "Every saved shopping list and item will be permanently removed from device storage. This action cannot be undone.",
+            title = if (!activeWsName.isNullOrBlank()) {
+                "Delete lists in $activeWsName?"
+            } else {
+                "Delete all shopping lists?"
+            },
+            message = if (!activeWsName.isNullOrBlank()) {
+                "Every saved shopping list and item in \"$activeWsName\" will be permanently removed from device storage. Other accounts and shared templates stay untouched."
+            } else {
+                "Every saved shopping list and item will be permanently removed from device storage. This action cannot be undone."
+            },
             confirmLabel = "Delete All",
             confirmTestTag = "confirm_clear_all_lists",
             onDismiss = { showClearListsDialog = false },

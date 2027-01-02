@@ -13,6 +13,8 @@ import com.example.data.ShoppingListWithItems
 import com.example.data.ShoppingRepository
 import com.example.data.StapleTemplateItemEntity
 import com.example.data.StapleTemplateWithItems
+import com.example.data.WorkspaceCounts
+import com.example.data.WorkspaceEntity
 import com.example.domain.ItemSuggestion
 import com.example.domain.ParserOptions
 import com.example.domain.ShoppingTextParser
@@ -32,6 +34,12 @@ class HomeViewModel(
     private val repository: ShoppingRepository,
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
+
+    init {
+        viewModelScope.launch {
+            repository.ensureWorkspacesInitialized()
+        }
+    }
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(
@@ -117,6 +125,27 @@ class HomeViewModel(
 
     val backupStatus: StateFlow<BackupStatus> = repository.backupStatus
 
+    val workspaces: StateFlow<List<WorkspaceEntity>> = repository.allWorkspaces
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val activeWorkspace: StateFlow<WorkspaceEntity?> = repository.activeWorkspace
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
+        )
+
+    val workspaceCounts: StateFlow<Map<String, WorkspaceCounts>> = repository.workspaceCounts
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
+
     private val _suggestedDayTitle = MutableStateFlow("")
     val suggestedDayTitle: StateFlow<String> = _suggestedDayTitle.asStateFlow()
 
@@ -126,6 +155,47 @@ class HomeViewModel(
     fun refreshSuggestedDayTitle() {
         viewModelScope.launch {
             _suggestedDayTitle.value = repository.suggestUniqueDayTitle()
+        }
+    }
+
+    fun switchWorkspace(workspaceId: String) {
+        viewModelScope.launch {
+            repository.switchWorkspace(workspaceId)
+            _suggestedDayTitle.value = repository.suggestUniqueDayTitle()
+        }
+    }
+
+    fun createWorkspace(name: String, iconKey: String, colorIndex: Int) {
+        viewModelScope.launch {
+            val created = repository.createWorkspace(
+                name = name,
+                iconKey = iconKey,
+                colorIndex = colorIndex,
+                switchToCreated = true
+            )
+            if (created != null) {
+                _suggestedDayTitle.value = repository.suggestUniqueDayTitle()
+                _statusMessage.value = "Switched to ${created.name}"
+            }
+        }
+    }
+
+    fun updateWorkspace(workspaceId: String, name: String, iconKey: String, colorIndex: Int) {
+        viewModelScope.launch {
+            repository.updateWorkspace(workspaceId, name, iconKey, colorIndex)
+            _statusMessage.value = "Updated account \"${name.trim().take(32)}\""
+        }
+    }
+
+    fun deleteWorkspace(workspaceId: String) {
+        viewModelScope.launch {
+            val deleted = repository.deleteWorkspace(workspaceId)
+            if (deleted) {
+                _suggestedDayTitle.value = repository.suggestUniqueDayTitle()
+                _statusMessage.value = "Deleted account"
+            } else {
+                _statusMessage.value = "Cannot delete the last remaining account"
+            }
         }
     }
 

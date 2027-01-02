@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,12 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,10 +33,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,18 +64,26 @@ import com.example.data.ThemeMode
 import com.example.data.TintIntensity
 import com.example.data.UpdateCheckState
 import com.example.data.UpdateDownloadState
+import com.example.data.WorkspaceCounts
+import com.example.data.WorkspaceEntity
 import com.example.domain.CurrencyFormatter
 import com.example.domain.DayNameFormatter
+import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingUnit
 import com.example.domain.formatQuantity
 import com.example.ui.CloudSyncStatus
 import com.example.ui.CloudSyncUiState
 import com.example.ui.SettingsViewModel
+import com.example.ui.components.DeleteWorkspaceDialog
 import com.example.ui.components.SettingsActionRow
 import com.example.ui.components.SettingsChoiceRow
 import com.example.ui.components.SettingsDivider
 import com.example.ui.components.SettingsPageCard
+import com.example.ui.components.SettingsSectionCard
 import com.example.ui.components.SettingsSwitchRow
+import com.example.ui.components.WorkspaceEditorDialog
+import com.example.ui.components.workspaceIconForKey
+import com.example.ui.components.workspaceSwatch
 import com.example.ui.theme.AppIcons
 
 @Composable
@@ -505,8 +523,20 @@ internal fun BackupSettingsPageContent(
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
     isLocalAccount: Boolean = false,
-    isCloudSyncConfigured: Boolean = false
+    isCloudSyncConfigured: Boolean = false,
+    workspaces: List<WorkspaceEntity> = emptyList(),
+    activeWorkspace: WorkspaceEntity? = null,
+    workspaceCounts: Map<String, WorkspaceCounts> = emptyMap(),
+    onSwitchWorkspace: (String) -> Unit = {},
+    onCreateWorkspace: (name: String, iconKey: String, colorIndex: Int) -> Unit = { _, _, _ -> },
+    onUpdateWorkspace: (workspaceId: String, name: String, iconKey: String, colorIndex: Int) -> Unit = { _, _, _, _ -> },
+    onDeleteWorkspace: (String) -> Unit = {}
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
+    var editingWorkspace by remember { mutableStateOf<WorkspaceEntity?>(null) }
+    var deletingWorkspace by remember { mutableStateOf<WorkspaceEntity?>(null) }
+
     val backupSubtitle = when {
         backupStatus.lastError != null -> "Last backup failed: ${backupStatus.lastError}"
         backupStatus.lastBackupTimestamp != null ->
@@ -531,7 +561,163 @@ internal fun BackupSettingsPageContent(
         }
     }
 
-    SettingsPageCard(modifier = Modifier.testTag("settings_page_backup")) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (workspaces.isNotEmpty()) {
+            val activeWsId = activeWorkspace?.id ?: settings.activeWorkspaceId
+            SettingsSectionCard(
+                title = "Workspace Accounts",
+                icon = AppIcons.Group,
+                summary = "${activeWorkspace?.name ?: "Home"} active · ${workspaces.size} account${if (workspaces.size == 1) "" else "s"}",
+                expanded = true,
+                headerTestTag = "settings_workspaces_section"
+            ) {
+                Text(
+                    text = "Keep shopping lists, audit history, and notes separate per account. Staple templates, categories, and settings are shared.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    workspaces.forEach { ws ->
+                        val isActive = ws.id == activeWsId
+                        val counts = workspaceCounts[ws.id] ?: WorkspaceCounts()
+                        val swatch = workspaceSwatch(ws.colorIndex)
+                        val badgeBg = if (isDark) swatch.darkBg else swatch.lightBg
+                        val badgeFg = if (isDark) swatch.darkFg else swatch.lightFg
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isActive) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(
+                                    alpha = if (isDark) 0.42f else 0.55f
+                                )
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            border = BorderStroke(
+                                width = if (isActive) 1.5.dp else 1.dp,
+                                color = if (isActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSwitchWorkspace(ws.id) }
+                                .testTag("settings_workspace_row_${ws.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = badgeBg,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = workspaceIconForKey(ws.iconKey),
+                                            contentDescription = null,
+                                            tint = if (isDark) badgeFg else swatch.dotColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = ws.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isActive) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.primary
+                                            ) {
+                                                Text(
+                                                    text = "Active",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = "${counts.listCount} list${if (counts.listCount == 1) "" else "s"} · ${counts.noteCount} note${if (counts.noteCount == 1) "" else "s"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { editingWorkspace = ws },
+                                        modifier = Modifier.testTag("settings_edit_workspace_${ws.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit ${ws.name}",
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (workspaces.size > 1) {
+                                        IconButton(
+                                            onClick = { deletingWorkspace = ws },
+                                            modifier = Modifier.testTag("settings_delete_workspace_${ws.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.DeleteOutline,
+                                                contentDescription = "Delete ${ws.name}",
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsDivider()
+                SettingsActionRow(
+                    title = "Add Account",
+                    subtitle = "Create another separate workspace (e.g. Family, Travel)",
+                    icon = Icons.Rounded.Add,
+                    onClick = { showCreateWorkspaceDialog = true },
+                    testTag = "setting_add_workspace"
+                )
+            }
+        }
+
+        SettingsPageCard(modifier = Modifier.testTag("settings_page_backup")) {
         if (!userEmail.isNullOrBlank() || !userDisplayName.isNullOrBlank()) {
             val accountLabel = when {
                 !userDisplayName.isNullOrBlank() && !userEmail.isNullOrBlank() ->
@@ -679,11 +865,48 @@ internal fun BackupSettingsPageContent(
         SettingsDivider()
         SettingsActionRow(
             title = "Clear All Shopping Lists",
-            subtitle = "Delete all saved lists from this device",
+            subtitle = "Delete saved lists in ${activeWorkspace?.name ?: "this account"}",
             icon = AppIcons.DeleteForever,
             onClick = onRequestClearLists,
             testTag = "setting_clear_all_lists",
             isDestructive = true
+        )
+        }
+    }
+
+    if (showCreateWorkspaceDialog) {
+        WorkspaceEditorDialog(
+            existingWorkspace = null,
+            defaultColorIndex = (workspaces.size + 1) % ShoppingCategory.customSwatches.size,
+            onDismiss = { showCreateWorkspaceDialog = false },
+            onSave = { name, iconKey, colorIndex ->
+                showCreateWorkspaceDialog = false
+                onCreateWorkspace(name, iconKey, colorIndex)
+            }
+        )
+    }
+
+    editingWorkspace?.let { target ->
+        WorkspaceEditorDialog(
+            existingWorkspace = target,
+            defaultColorIndex = target.colorIndex,
+            onDismiss = { editingWorkspace = null },
+            onSave = { name, iconKey, colorIndex ->
+                editingWorkspace = null
+                onUpdateWorkspace(target.id, name, iconKey, colorIndex)
+            }
+        )
+    }
+
+    deletingWorkspace?.let { target ->
+        DeleteWorkspaceDialog(
+            workspace = target,
+            counts = workspaceCounts[target.id] ?: WorkspaceCounts(),
+            onDismiss = { deletingWorkspace = null },
+            onConfirm = {
+                deletingWorkspace = null
+                onDeleteWorkspace(target.id)
+            }
         )
     }
 }

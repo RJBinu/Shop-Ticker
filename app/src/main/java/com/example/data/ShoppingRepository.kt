@@ -7,25 +7,39 @@ import com.example.domain.ItemSuggestion
 import com.example.domain.ItemSuggestionEngine
 import com.example.domain.ParsedShoppingItem
 import com.example.domain.ParserOptions
+import com.example.domain.ReceiptReconciliationResult
+import com.example.domain.ReconcileAction
+import com.example.domain.ReconciledReceiptItem
 import com.example.domain.ShoppingCategory
 import com.example.domain.ShoppingTextParser
 import com.example.domain.ShoppingUnit
+import java.util.UUID
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
+data class WorkspaceCounts(
+    val listCount: Int = 0,
+    val noteCount: Int = 0
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class ShoppingRepository(
     private val dao: ShoppingDao,
     private val backupManager: LocalBackupManager,
@@ -33,40 +47,228 @@ class ShoppingRepository(
 ) {
     private val backupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val backupMutex = Mutex()
+    private val workspaceInitMutex = Mutex()
     @Volatile
     private var pendingBackupJob: Job? = null
 
-    val allLists: Flow<List<ShoppingListWithItems>> = dao.observeAllListsWithItems()
-    val trashedLists: Flow<List<ShoppingListWithItems>> = dao.observeTrashedListsWithItems()
-    val allAuditRecords: Flow<List<AuditRecordEntity>> = dao.observeAllAuditRecords()
-    val allNotes: Flow<List<NoteEntity>> = dao.observeAllNotes()
-    val trashedNotes: Flow<List<NoteEntity>> = dao.observeTrashedNotes()
+    val allWorkspaces: Flow<List<WorkspaceEntity>> = dao.observeAllWorkspaces()
+
+    val activeWorkspaceId: Flow<String> = combine(
+        settingsRepository.settings.map { it.activeWorkspaceId }.distinctUntilChanged(),
+        allWorkspaces
+    ) { savedId, workspaces ->
+        when {
+            workspaces.isEmpty() -> WORKSPACE_WORK_ID
+            savedId.isNotBlank() && workspaces.any { it.id == savedId } -> savedId
+            else -> workspaces.firstOrNull { it.id == WORKSPACE_HOME_ID }?.id
+                ?: workspaces.first().id
+        }
+    }.distinctUntilChanged()
+
+    val activeWorkspace: Flow<WorkspaceEntity?> = combine(
+        activeWorkspaceId,
+        allWorkspaces
+    ) { id, workspaces ->
+        workspaces.firstOrNull { it.id == id } ?: workspaces.firstOrNull()
+    }
+
+    val workspaceCounts: Flow<Map<String, WorkspaceCounts>> = combine(
+        dao.observeAllListsWithItems(),
+        dao.observeAllNotes()
+    ) { lists, notes ->
+        val listCounts = lists.groupingBy { it.list.workspaceId.ifBlank { WORKSPACE_WORK_ID } }.eachCount()
+        val noteCounts = notes.groupingBy { it.workspaceId.ifBlank { WORKSPACE_WORK_ID } }.eachCount()
+        val keys = listCounts.keys + noteCounts.keys
+        keys.associateWith { id ->
+            WorkspaceCounts(
+                listCount = listCounts[id] ?: 0,
+                noteCount = noteCounts[id] ?: 0
+            )
+        }
+    }
+
+    val allLists: Flow<List<ShoppingListWithItems>> = activeWorkspaceId.flatMapLatest { wsId ->
+        dao.observeListsWithItemsByWorkspace(wsId)
+    }
+    val trashedLists: Flow<List<ShoppingListWithItems>> = activeWorkspaceId.flatMapLatest { wsId ->
+        dao.observeTrashedListsWithItemsByWorkspace(wsId)
+    }
+    val allAuditRecords: Flow<List<AuditRecordEntity>> = activeWorkspaceId.flatMapLatest { wsId ->
+        dao.observeAuditRecordsByWorkspace(wsId)
+    }
+    val allNotes: Flow<List<NoteEntity>> = activeWorkspaceId.flatMapLatest { wsId ->
+        dao.observeNotesByWorkspace(wsId)
+    }
+    val trashedNotes: Flow<List<NoteEntity>> = activeWorkspaceId.flatMapLatest { wsId ->
+        dao.observeTrashedNotesByWorkspace(wsId)
+    }
     val allTemplates: Flow<List<StapleTemplateWithItems>> = dao.observeAllTemplatesWithItems()
-    val itemSuggestions: Flow<List<ItemSuggestion>> = combine(
-        dao.observeAllShoppingItems(),
-        dao.observeAllAuditRecords(),
-        dao.observeAllTemplateItems()
-    ) { items, audits, stapleItems ->
-        ItemSuggestionEngine.buildSuggestions(
-            listItems = items,
-            auditRecords = audits,
-            stapleItems = stapleItems
-        )
+    val itemSuggestions: Flow<List<ItemSuggestion>> = activeWorkspaceId.flatMapLatest { wsId ->
+        combine(
+            dao.observeShoppingItemsByWorkspace(wsId),
+            dao.observeAuditRecordsByWorkspace(wsId),
+            dao.observeAllTemplateItems()
+        ) { items, audits, stapleItems ->
+            ItemSuggestionEngine.buildSuggestions(
+                listItems = items,
+                auditRecords = audits,
+                stapleItems = stapleItems
+            )
+        }
     }.flowOn(Dispatchers.Default)
     val backupStatus: StateFlow<BackupStatus> = backupManager.status
+
+    suspend fun ensureWorkspacesInitialized(): String = workspaceInitMutex.withLock {
+        val now = System.currentTimeMillis()
+        var allStored = dao.getAllWorkspacesIncludingDeletedOnce()
+        if (allStored.isEmpty()) {
+            dao.upsertWorkspaces(
+                listOf(
+                    WorkspaceEntity(
+                        id = WORKSPACE_WORK_ID,
+                        name = "Work",
+                        iconKey = WORKSPACE_ICON_WORK,
+                        colorIndex = 1,
+                        sortOrder = 0,
+                        createdAt = now,
+                        updatedAt = now
+                    ),
+                    WorkspaceEntity(
+                        id = WORKSPACE_HOME_ID,
+                        name = "Home",
+                        iconKey = WORKSPACE_ICON_HOME,
+                        colorIndex = 0,
+                        sortOrder = 1,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            )
+            allStored = dao.getAllWorkspacesIncludingDeletedOnce()
+        }
+        var active = allStored.filter { it.deletedAt == null }
+        if (active.isEmpty()) {
+            val fallback = WorkspaceEntity(
+                id = WORKSPACE_HOME_ID,
+                name = "Home",
+                iconKey = WORKSPACE_ICON_HOME,
+                colorIndex = 0,
+                sortOrder = 0,
+                createdAt = now,
+                updatedAt = now,
+                deletedAt = null
+            )
+            dao.upsertWorkspace(fallback)
+            active = listOf(fallback)
+        }
+        val savedId = settingsRepository.settings.first().activeWorkspaceId
+        if (savedId.isNotBlank() && active.any { it.id == savedId }) {
+            return@withLock savedId
+        }
+        val hasExistingData = dao.countAnyLists() > 0 || dao.countAnyAudits() > 0 || dao.countAnyNotes() > 0
+        val resolvedId = if (hasExistingData && active.any { it.id == WORKSPACE_WORK_ID }) {
+            WORKSPACE_WORK_ID
+        } else {
+            active.firstOrNull { it.id == WORKSPACE_HOME_ID }?.id ?: active.first().id
+        }
+        settingsRepository.setActiveWorkspaceId(resolvedId)
+        resolvedId
+    }
+
+    private suspend fun resolveActiveWorkspaceId(): String {
+        return ensureWorkspacesInitialized()
+    }
+
+    suspend fun switchWorkspace(workspaceId: String) {
+        ensureWorkspacesInitialized()
+        val target = dao.getWorkspaceById(workspaceId)
+        if (target != null && target.deletedAt == null) {
+            settingsRepository.setActiveWorkspaceId(target.id)
+        }
+    }
+
+    suspend fun createWorkspace(
+        name: String,
+        iconKey: String,
+        colorIndex: Int,
+        switchToCreated: Boolean = true
+    ): WorkspaceEntity? {
+        ensureWorkspacesInitialized()
+        val cleanName = name.trim().take(32)
+        if (cleanName.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val newId = "ws_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val entity = WorkspaceEntity(
+            id = newId,
+            name = cleanName,
+            iconKey = iconKey.ifBlank { WORKSPACE_ICON_PERSONAL },
+            colorIndex = colorIndex.coerceIn(0, 100),
+            sortOrder = (dao.getMaxWorkspaceSortOrder() + 1).coerceAtLeast(0),
+            createdAt = now,
+            updatedAt = now,
+            deletedAt = null
+        )
+        dao.upsertWorkspace(entity)
+        if (switchToCreated) {
+            settingsRepository.setActiveWorkspaceId(entity.id)
+        }
+        triggerAutoBackupIfEnabled()
+        return entity
+    }
+
+    suspend fun updateWorkspace(
+        workspaceId: String,
+        name: String,
+        iconKey: String,
+        colorIndex: Int
+    ) {
+        val cleanName = name.trim().take(32)
+        if (cleanName.isEmpty()) return
+        dao.updateWorkspaceDetails(
+            id = workspaceId,
+            name = cleanName,
+            iconKey = iconKey.ifBlank { WORKSPACE_ICON_HOME },
+            colorIndex = colorIndex.coerceIn(0, 100),
+            updatedAt = System.currentTimeMillis()
+        )
+        triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun deleteWorkspace(workspaceId: String): Boolean {
+        ensureWorkspacesInitialized()
+        val active = dao.getAllWorkspacesOnce()
+        if (active.size <= 1 || active.none { it.id == workspaceId }) {
+            return false
+        }
+        val now = System.currentTimeMillis()
+        dao.softDeleteWorkspace(workspaceId, now)
+        dao.deleteListsByWorkspace(workspaceId)
+        dao.clearAuditRecordsByWorkspace(workspaceId)
+        dao.deleteNotesByWorkspace(workspaceId)
+        val currentActiveId = settingsRepository.settings.first().activeWorkspaceId
+        if (currentActiveId == workspaceId) {
+            val remaining = active.filter { it.id != workspaceId }
+            val nextId = remaining.firstOrNull { it.id == WORKSPACE_HOME_ID }?.id
+                ?: remaining.first().id
+            settingsRepository.setActiveWorkspaceId(nextId)
+        }
+        triggerAutoBackupIfEnabled()
+        return true
+    }
 
     fun observeList(listId: Long): Flow<ShoppingListWithItems?> = dao.observeListWithItems(listId)
     fun observeTemplate(templateId: Long): Flow<StapleTemplateWithItems?> =
         dao.observeTemplateWithItems(templateId)
 
     suspend fun suggestUniqueDayTitle(timestampMillis: Long = System.currentTimeMillis()): String {
+        val workspaceId = resolveActiveWorkspaceId()
         val currentSettings = settingsRepository.settings.first()
         val base = DayNameFormatter.baseNameForTimestamp(
             timestampMillis = timestampMillis,
             style = currentSettings.dayFormatStyle,
             prefix = currentSettings.listNamePrefix
         )
-        val existing = dao.getTitlesStartingWith(base)
+        val existing = dao.getTitlesStartingWith(base, workspaceId)
         return DayNameFormatter.uniqueDayName(
             timestampMillis = timestampMillis,
             existingTitlesWithSamePrefix = existing,
@@ -79,6 +281,7 @@ class ShoppingRepository(
         items: List<ParsedShoppingItem>,
         customTitle: String? = null
     ): Long {
+        val workspaceId = resolveActiveWorkspaceId()
         val currentSettings = settingsRepository.settings.first()
         val now = System.currentTimeMillis()
         val resolvedTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
@@ -87,7 +290,8 @@ class ShoppingRepository(
         val listEntity = ShoppingListEntity(
             title = resolvedTitle,
             createdAt = now,
-            updatedAt = now
+            updatedAt = now,
+            workspaceId = workspaceId
         )
         val itemEntities = items.mapIndexed { index, parsed ->
             val categoryCode = if (currentSettings.autoInferCategory) {
@@ -169,17 +373,21 @@ class ShoppingRepository(
 
     suspend fun permanentlyDeleteList(listId: Long) {
         dao.deleteListById(listId)
+        triggerAutoBackupIfEnabled()
     }
 
     suspend fun emptyTrash() {
-        dao.deleteAllTrashedLists()
+        val workspaceId = resolveActiveWorkspaceId()
+        dao.deleteAllTrashedListsByWorkspace(workspaceId)
+        triggerAutoBackupIfEnabled()
     }
 
     suspend fun duplicateList(sourceListId: Long): Long? {
         val source = dao.getListWithItemsOnce(sourceListId) ?: return null
+        val workspaceId = source.list.workspaceId.ifBlank { resolveActiveWorkspaceId() }
         val now = System.currentTimeMillis()
         val baseTitle = "${source.list.title.trim().ifEmpty { "Shopping List" }} (Copy)"
-        val uniqueTitle = resolveUniqueSuffixTitle(baseTitle)
+        val uniqueTitle = resolveUniqueSuffixTitle(baseTitle, workspaceId)
         val sortedItems = source.items.sortedWith(compareBy({ it.sortOrder }, { it.id }))
         val copiedItems = sortedItems.mapIndexed { index, item ->
             ShoppingItemEntity(
@@ -201,7 +409,8 @@ class ShoppingRepository(
                 title = uniqueTitle,
                 createdAt = now,
                 updatedAt = now,
-                budget = source.list.budget
+                budget = source.list.budget,
+                workspaceId = workspaceId
             ),
             items = copiedItems
         )
@@ -211,13 +420,14 @@ class ShoppingRepository(
 
     suspend fun moveUncheckedItemsToNewList(sourceListId: Long): Long? {
         val source = dao.getListWithItemsOnce(sourceListId) ?: return null
+        val workspaceId = source.list.workspaceId.ifBlank { resolveActiveWorkspaceId() }
         val unchecked = source.items
             .filter { !it.isChecked }
             .sortedWith(compareBy({ it.sortOrder }, { it.id }))
         if (unchecked.isEmpty()) return null
         val now = System.currentTimeMillis()
         val baseTitle = "${source.list.title.trim().ifEmpty { "Shopping List" }} (Remaining)"
-        val uniqueTitle = resolveUniqueSuffixTitle(baseTitle)
+        val uniqueTitle = resolveUniqueSuffixTitle(baseTitle, workspaceId)
         val movedItems = unchecked.mapIndexed { index, item ->
             ShoppingItemEntity(
                 listId = 0L,
@@ -237,7 +447,8 @@ class ShoppingRepository(
             list = ShoppingListEntity(
                 title = uniqueTitle,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                workspaceId = workspaceId
             ),
             items = movedItems
         )
@@ -278,8 +489,8 @@ class ShoppingRepository(
         return plan.mergedItemCount
     }
 
-    private suspend fun resolveUniqueSuffixTitle(baseTitle: String): String {
-        val existing = dao.getTitlesStartingWith(baseTitle)
+    private suspend fun resolveUniqueSuffixTitle(baseTitle: String, workspaceId: String): String {
+        val existing = dao.getTitlesStartingWith(baseTitle, workspaceId)
         if (existing.none { it.equals(baseTitle, ignoreCase = true) }) return baseTitle
         var counter = 2
         while (existing.any { it.equals("$baseTitle $counter", ignoreCase = true) }) {
@@ -289,11 +500,12 @@ class ShoppingRepository(
     }
 
     suspend fun deleteAllLists() {
-        dao.deleteAllLists()
+        val workspaceId = resolveActiveWorkspaceId()
+        dao.deleteListsByWorkspace(workspaceId)
         triggerAutoBackupIfEnabled()
     }
 
-    private suspend fun buildPriceMemoryMap(): Map<String, Double> {
+    private suspend fun buildPriceMemoryMap(workspaceId: String): Map<String, Double> {
         val latestByName = HashMap<String, Pair<Long, Double>>()
         fun consider(rawName: String, timestamp: Long, unitPrice: Double?) {
             val valid = unitPrice?.takeIf { it.isFinite() && it >= 0.0 } ?: return
@@ -304,12 +516,12 @@ class ShoppingRepository(
                 latestByName[key] = timestamp to valid
             }
         }
-        dao.getAllListsWithItemsOnce().forEach { rel ->
+        dao.getListsWithItemsByWorkspaceOnce(workspaceId).forEach { rel ->
             rel.items.forEach { item ->
                 consider(item.name, item.checkedAt ?: item.createdAt, item.unitPrice)
             }
         }
-        dao.getAllAuditRecordsOnce().forEach { audit ->
+        dao.getAuditRecordsByWorkspaceOnce(workspaceId).forEach { audit ->
             consider(audit.itemName, audit.shoppedAt, audit.unitPrice)
         }
         return latestByName.mapValues { it.value.second }
@@ -318,7 +530,8 @@ class ShoppingRepository(
     suspend fun addParsedItemsToList(listId: Long, items: List<ParsedShoppingItem>) {
         if (items.isEmpty()) return
         val currentSettings = settingsRepository.settings.first()
-        val priceMemory = if (items.any { it.unitPrice == null }) buildPriceMemoryMap() else emptyMap()
+        val listWorkspaceId = dao.getListWithItemsOnce(listId)?.list?.workspaceId ?: resolveActiveWorkspaceId()
+        val priceMemory = if (items.any { it.unitPrice == null }) buildPriceMemoryMap(listWorkspaceId) else emptyMap()
         val now = System.currentTimeMillis()
         val startOrder = dao.getMaxSortOrder(listId) + 1
         val entities = items.mapIndexed { index, parsed ->
@@ -365,7 +578,8 @@ class ShoppingRepository(
         val finalQty = overrideQuantity?.takeIf { it > 0.0 } ?: parsed.quantity
         val finalUnit = overrideUnit?.trim()?.takeIf { it.isNotEmpty() } ?: parsed.unit
         val explicitOrParsedPrice = (overrideUnitPrice ?: parsed.unitPrice)?.takeIf { it.isFinite() && it >= 0.0 }
-        val finalUnitPrice = explicitOrParsedPrice ?: buildPriceMemoryMap()[parsed.name.trim().lowercase()]
+        val listWorkspaceId = dao.getListWithItemsOnce(listId)?.list?.workspaceId ?: resolveActiveWorkspaceId()
+        val finalUnitPrice = explicitOrParsedPrice ?: buildPriceMemoryMap(listWorkspaceId)[parsed.name.trim().lowercase()]
         val finalCategory = overrideCategory?.takeIf { it.isNotBlank() }?.let {
             ShoppingCategory.sanitizeCode(it, currentSettings.customCategories)
         } ?: if (currentSettings.autoInferCategory) {
@@ -403,7 +617,10 @@ class ShoppingRepository(
             )
         )
         if (nextChecked) {
-            val listTitle = dao.getListTitleById(item.listId) ?: "Shopping List"
+            val parentList = dao.getListWithItemsOnce(item.listId)?.list
+            val listTitle = parentList?.title ?: dao.getListTitleById(item.listId) ?: "Shopping List"
+            val workspaceId = parentList?.workspaceId?.ifBlank { resolveActiveWorkspaceId() }
+                ?: resolveActiveWorkspaceId()
             dao.deleteAuditBySourceItemId(item.id)
             dao.insertAuditRecord(
                 AuditRecordEntity(
@@ -415,7 +632,8 @@ class ShoppingRepository(
                     unit = item.unit,
                     category = item.category,
                     shoppedAt = now,
-                    unitPrice = item.unitPrice
+                    unitPrice = item.unitPrice,
+                    workspaceId = workspaceId
                 )
             )
         } else {
@@ -587,7 +805,10 @@ class ShoppingRepository(
     ): Long? {
         if (itemIds.isEmpty()) return null
         val idSet = itemIds.toSet()
-        val sourceTitle = dao.getListTitleById(sourceListId)?.trim().orEmpty()
+        val sourceList = dao.getListWithItemsOnce(sourceListId)?.list
+        val workspaceId = sourceList?.workspaceId?.ifBlank { resolveActiveWorkspaceId() }
+            ?: resolveActiveWorkspaceId()
+        val sourceTitle = sourceList?.title?.trim().orEmpty()
             .ifEmpty { "Shopping List" }
         val sourceItems = dao.getItemsForList(sourceListId)
             .filter { it.id in idSet }
@@ -595,7 +816,7 @@ class ShoppingRepository(
         if (sourceItems.isEmpty()) return null
         val now = System.currentTimeMillis()
         val resolvedTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
-            ?: resolveUniqueSuffixTitle("$sourceTitle (Moved)")
+            ?: resolveUniqueSuffixTitle("$sourceTitle (Moved)", workspaceId)
         val movedEntities = sourceItems.mapIndexed { index, item ->
             ShoppingItemEntity(
                 listId = 0L,
@@ -615,7 +836,8 @@ class ShoppingRepository(
             list = ShoppingListEntity(
                 title = resolvedTitle,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                workspaceId = workspaceId
             ),
             items = movedEntities
         )
@@ -631,14 +853,19 @@ class ShoppingRepository(
         quantity: Double,
         unit: String,
         category: String
-    ): Long {
+    ): Long = withContext(Dispatchers.IO) {
+        val workspaceId = if (targetListId != null) {
+            dao.getListWithItemsOnce(targetListId)?.list?.workspaceId ?: resolveActiveWorkspaceId()
+        } else {
+            resolveActiveWorkspaceId()
+        }
         val customCategories = settingsRepository.settings.first().customCategories
         val cleanName = name.trim().ifEmpty { "Item" }
         val safeQty = if (quantity > 0.0) quantity else 1.0
         val cleanUnit = unit.trim().ifEmpty { "pcs" }
         val cleanCategory = ShoppingCategory.sanitizeCode(category, customCategories)
         val now = System.currentTimeMillis()
-        val rememberedPrice = buildPriceMemoryMap()[cleanName.lowercase()]
+        val rememberedPrice = buildPriceMemoryMap(workspaceId)[cleanName.lowercase()]
 
         if (targetListId != null) {
             val existingItems = dao.getItemsForList(targetListId)
@@ -672,14 +899,15 @@ class ShoppingRepository(
             }
             dao.touchListUpdatedAt(targetListId, now)
             triggerAutoBackupIfEnabled()
-            return targetListId
+            targetListId
         } else {
             val title = suggestUniqueDayTitle(now)
             val newId = dao.insertListWithItems(
                 list = ShoppingListEntity(
                     title = title,
                     createdAt = now,
-                    updatedAt = now
+                    updatedAt = now,
+                    workspaceId = workspaceId
                 ),
                 items = listOf(
                     ShoppingItemEntity(
@@ -696,7 +924,7 @@ class ShoppingRepository(
                 )
             )
             triggerAutoBackupIfEnabled()
-            return newId
+            newId
         }
     }
 
@@ -705,7 +933,10 @@ class ShoppingRepository(
         val currentItems = dao.getItemsForList(listId)
         dao.setAllItemsCheckedWithTime(listId, checked, if (checked) now else null)
         if (checked) {
-            val listTitle = dao.getListTitleById(listId) ?: "Shopping List"
+            val parentList = dao.getListWithItemsOnce(listId)?.list
+            val listTitle = parentList?.title ?: dao.getListTitleById(listId) ?: "Shopping List"
+            val workspaceId = parentList?.workspaceId?.ifBlank { resolveActiveWorkspaceId() }
+                ?: resolveActiveWorkspaceId()
             val newAuditRecords = currentItems
                 .filter { !it.isChecked }
                 .map { item ->
@@ -717,7 +948,9 @@ class ShoppingRepository(
                         quantity = item.quantity,
                         unit = item.unit,
                         category = item.category,
-                        shoppedAt = now
+                        shoppedAt = now,
+                        unitPrice = item.unitPrice,
+                        workspaceId = workspaceId
                     )
                 }
             if (newAuditRecords.isNotEmpty()) {
@@ -745,8 +978,91 @@ class ShoppingRepository(
     }
 
     suspend fun clearAllAuditRecords() {
-        dao.clearAllAuditRecords()
+        val workspaceId = resolveActiveWorkspaceId()
+        dao.clearAuditRecordsByWorkspace(workspaceId)
         triggerAutoBackupIfEnabled()
+    }
+
+    suspend fun getAuditRecordsForActiveWorkspaceOnce(): List<AuditRecordEntity> {
+        val workspaceId = resolveActiveWorkspaceId()
+        return dao.getAuditRecordsByWorkspaceOnce(workspaceId)
+    }
+
+    suspend fun reconcileReceipt(
+        merchantName: String,
+        receiptDateMs: Long,
+        items: List<ReconciledReceiptItem>
+    ): ReceiptReconciliationResult {
+        val workspaceId = resolveActiveWorkspaceId()
+        val cleanMerchant = merchantName.trim().ifEmpty { "Receipt Scan" }
+        var updatedCount = 0
+        var addedCount = 0
+        var linkedItemsUpdated = 0
+        val newRecords = mutableListOf<AuditRecordEntity>()
+        val touchedListIds = mutableSetOf<Long>()
+        val now = System.currentTimeMillis()
+
+        for (entry in items) {
+            val safePrice = entry.extracted.unitPrice.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val safeQty = entry.extracted.quantity.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+            val cleanUnit = entry.extracted.unit.trim().take(24)
+            when (entry.action) {
+                ReconcileAction.SKIP -> Unit
+                ReconcileAction.UPDATE_AUDIT -> {
+                    val target = entry.matchedAudit ?: continue
+                    val latest = dao.getAuditRecordById(target.id) ?: continue
+                    dao.updateAuditRecordFromReceipt(
+                        auditId = latest.id,
+                        unitPrice = safePrice,
+                        quantity = safeQty,
+                        unit = cleanUnit.ifEmpty { latest.unit }
+                    )
+                    updatedCount++
+                    val srcId = latest.sourceItemId
+                    if (srcId != null) {
+                        dao.updateItemUnitPrice(srcId, safePrice)
+                        touchedListIds.add(latest.listId)
+                        linkedItemsUpdated++
+                    }
+                }
+                ReconcileAction.ADD_NEW -> {
+                    val cleanName = entry.extracted.name.trim()
+                    if (cleanName.isEmpty()) continue
+                    newRecords.add(
+                        AuditRecordEntity(
+                            sourceItemId = null,
+                            listId = 0L,
+                            listTitle = cleanMerchant,
+                            itemName = cleanName,
+                            quantity = safeQty,
+                            unit = cleanUnit,
+                            category = entry.extracted.categoryCode.ifBlank { ShoppingCategory.OTHER.code },
+                            shoppedAt = receiptDateMs.takeIf { it > 0L } ?: now,
+                            unitPrice = safePrice,
+                            workspaceId = workspaceId
+                        )
+                    )
+                    addedCount++
+                }
+            }
+        }
+
+        if (newRecords.isNotEmpty()) {
+            dao.insertAuditRecords(newRecords)
+        }
+        touchedListIds.forEach { listId ->
+            if (listId > 0L) {
+                dao.touchListUpdatedAt(listId, now)
+            }
+        }
+        if (updatedCount > 0 || addedCount > 0) {
+            triggerAutoBackupIfEnabled()
+        }
+        return ReceiptReconciliationResult(
+            updatedCount = updatedCount,
+            addedCount = addedCount,
+            linkedItemsUpdated = linkedItemsUpdated
+        )
     }
 
     suspend fun getNoteById(noteId: Long): NoteEntity? = dao.getNoteById(noteId)
@@ -768,23 +1084,28 @@ class ShoppingRepository(
             return 0L
         }
         val savedId = if (noteId > 0L) {
+            val existingWorkspaceId = dao.getNoteById(noteId)?.workspaceId?.ifBlank { null }
+                ?: resolveActiveWorkspaceId()
             dao.updateNote(
                 NoteEntity(
                     id = noteId,
                     header = cleanHeader,
                     body = cleanBody,
                     createdAt = createdAt,
-                    updatedAt = now
+                    updatedAt = now,
+                    workspaceId = existingWorkspaceId
                 )
             )
             noteId
         } else {
+            val workspaceId = resolveActiveWorkspaceId()
             dao.insertNote(
                 NoteEntity(
                     header = cleanHeader,
                     body = cleanBody,
                     createdAt = createdAt,
-                    updatedAt = now
+                    updatedAt = now,
+                    workspaceId = workspaceId
                 )
             )
         }
@@ -810,10 +1131,13 @@ class ShoppingRepository(
 
     suspend fun permanentlyDeleteNote(noteId: Long) {
         dao.deleteNoteById(noteId)
+        triggerAutoBackupIfEnabled()
     }
 
     suspend fun emptyNotesTrash() {
-        dao.deleteAllTrashedNotes()
+        val workspaceId = resolveActiveWorkspaceId()
+        dao.deleteAllTrashedNotesByWorkspace(workspaceId)
+        triggerAutoBackupIfEnabled()
     }
 
     suspend fun createEmptyTemplate(title: String): Long {
@@ -864,6 +1188,7 @@ class ShoppingRepository(
 
     suspend fun createListFromTemplate(templateId: Long, customTitle: String? = null): Long? {
         val templateWithItems = dao.getTemplateWithItemsOnce(templateId) ?: return null
+        val workspaceId = resolveActiveWorkspaceId()
         val now = System.currentTimeMillis()
         val resolvedTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
             ?: suggestUniqueDayTitle(now)
@@ -886,7 +1211,8 @@ class ShoppingRepository(
             ShoppingListEntity(
                 title = resolvedTitle,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                workspaceId = workspaceId
             ),
             listItems
         )
@@ -1015,8 +1341,9 @@ class ShoppingRepository(
         val audits = dao.getAllAuditRecordsOnce()
         val notes = dao.getAllNotesOnce()
         val templates = dao.getAllTemplatesWithItemsOnce()
+        val workspaces = dao.getAllWorkspacesIncludingDeletedOnce()
         val customCategories = settingsRepository.settings.first().customCategories
-        return backupManager.exportToUri(uri, all, audits, notes, customCategories, templates)
+        return backupManager.exportToUri(uri, all, audits, notes, customCategories, templates, workspaces)
     }
 
     suspend fun importBackupFromUri(uri: Uri): Result<Int> {
@@ -1027,8 +1354,10 @@ class ShoppingRepository(
                 entries = bundle.lists,
                 auditEntries = bundle.auditRecords,
                 notes = bundle.notes,
-                templates = bundle.templates
+                templates = bundle.templates,
+                workspaces = bundle.workspaces
             )
+            ensureWorkspacesInitialized()
             triggerAutoBackupIfEnabled()
             bundle.lists.size
         }
@@ -1043,8 +1372,10 @@ class ShoppingRepository(
             entries = bundle.lists,
             auditEntries = bundle.auditRecords,
             notes = bundle.notes,
-            templates = bundle.templates
+            templates = bundle.templates,
+            workspaces = bundle.workspaces
         )
+        ensureWorkspacesInitialized()
         triggerAutoBackupIfEnabled()
         return Result.success(bundle.lists.size)
     }
@@ -1057,13 +1388,15 @@ class ShoppingRepository(
             val audits = dao.getAllAuditRecordsOnce()
             val notes = dao.getAllNotesOnce()
             val templates = dao.getAllTemplatesWithItemsOnce()
+            val workspaces = dao.getAllWorkspacesIncludingDeletedOnce()
             backupManager.writeAutoBackup(
                 lists = all,
                 auditRecords = audits,
                 notes = notes,
                 customCategories = currentSettings.customCategories,
                 templates = templates,
-                customFolderUri = currentSettings.autoBackupFolderUri
+                customFolderUri = currentSettings.autoBackupFolderUri,
+                workspaces = workspaces
             )
         }
     }
@@ -1077,6 +1410,7 @@ class ShoppingRepository(
             val audits = dao.getAllAuditRecordsOnce()
             val notes = dao.getAllNotesOnce()
             val templates = dao.getAllTemplatesWithItemsOnce()
+            val workspaces = dao.getAllWorkspacesIncludingDeletedOnce()
             if (
                 all.isEmpty() &&
                 audits.isEmpty() &&
@@ -1092,7 +1426,8 @@ class ShoppingRepository(
                 notes = notes,
                 customCategories = currentSettings.customCategories,
                 templates = templates,
-                customFolderUri = currentSettings.autoBackupFolderUri
+                customFolderUri = currentSettings.autoBackupFolderUri,
+                workspaces = workspaces
             )
         }
     }

@@ -22,6 +22,8 @@
         "title": { "type": "string", "description": "List title (1-160 chars)." },
         "pinned": { "type": "boolean", "description": "Whether the list is pinned to top." },
         "deletedAtMs": { "type": "integer", "description": "Optional trash timestamp in epoch millis." },
+        "budget": { "type": "number", "description": "Optional spending budget." },
+        "workspaceId": { "type": "string", "description": "Workspace account ID (defaults to 'work' if omitted)." },
         "clientCreatedAt": { "type": "integer", "description": "Client creation timestamp in epoch millis." },
         "clientUpdatedAt": { "type": "integer", "description": "Client last-modified timestamp in epoch millis." },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -56,6 +58,7 @@
       "properties": {
         "header": { "type": "string", "description": "Note title (0-200 chars)." },
         "body": { "type": "string", "description": "Note body (0-10000 chars)." },
+        "workspaceId": { "type": "string", "description": "Workspace account ID (defaults to 'work' if omitted)." },
         "clientCreatedAt": { "type": "integer" },
         "clientUpdatedAt": { "type": "integer" },
         "deletedAtMs": { "type": "integer", "description": "Optional trash timestamp in epoch millis." },
@@ -77,6 +80,8 @@
         "unit": { "type": "string" },
         "category": { "type": "string" },
         "shoppedAtMs": { "type": "integer" },
+        "unitPrice": { "type": "number" },
+        "workspaceId": { "type": "string", "description": "Workspace account ID (defaults to 'work' if omitted)." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -154,12 +159,33 @@
         "mealPlanDay", "ingredientsJson", "stepsJson", "completedStepNumbersCsv",
         "clientCreatedAt", "clientUpdatedAt", "createdAt", "updatedAt"
       ]
+    },
+    "CloudWorkspace": {
+      "title": "CloudWorkspace",
+      "description": "A user workspace account inside their login (e.g., Work, Home, custom).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "colorIndex": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "deletedAtMs": { "type": "integer" },
+        "clientCreatedAt": { "type": "integer" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "iconKey", "colorIndex", "sortOrder", "clientCreatedAt", "clientUpdatedAt", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
       "description": "Private user sync profile and revision marker."
+    },
+    "/users/{userId}/workspaces/{workspaceId}": {
+      "schema": "CloudWorkspace",
+      "description": "Owner-only synced workspace accounts inside user login."
     },
     "/users/{userId}/shoppingLists/{listId}": {
       "schema": "CloudShoppingList",

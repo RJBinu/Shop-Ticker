@@ -264,3 +264,85 @@ test("unauthenticated and cross-user access to recipes is denied, and validation
   await assertFails(aliceDb.doc("users/alice/recipes/r_bad_title").set(validRecipePayload({ title: "x".repeat(161) })));
 });
 
+test("owner can create, update, list, and delete workspace accounts and scope lists, notes, and audits", async () => {
+  const aliceDb = testEnv.authenticatedContext("alice").firestore(DB_ID);
+  const bobDb = testEnv.authenticatedContext("bob").firestore(DB_ID);
+  const unauthDb = testEnv.unauthenticatedContext().firestore(DB_ID);
+  const past = new Date(Date.now() - 5000);
+
+  const wsRef = aliceDb.doc("users/alice/workspaces/work");
+  await assertSucceeds(
+    wsRef.set({
+      name: "Work",
+      iconKey: "WORK",
+      colorIndex: 1,
+      sortOrder: 0,
+      clientCreatedAt: 1700000000000,
+      clientUpdatedAt: 1700000000000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users/alice/workspaces").get());
+  await assertSucceeds(
+    wsRef.update({
+      name: "Office",
+      clientUpdatedAt: 1700000002000,
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Scoped writes with workspaceId
+  await assertSucceeds(
+    aliceDb.doc("users/alice/shoppingLists/l_ws").set(validListPayload({ workspaceId: "work" }))
+  );
+  await assertSucceeds(
+    aliceDb.doc("users/alice/notes/n_ws").set({
+      header: "Meeting supplies",
+      body: "Coffee pods",
+      workspaceId: "work",
+      clientCreatedAt: 1700000000000,
+      clientUpdatedAt: 1700000000000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.doc("users/alice/auditRecords/a_ws").set({
+      listSyncId: "l_ws",
+      listTitle: "Office Supplies",
+      itemName: "Paper",
+      quantity: 2,
+      unit: "packs",
+      category: "OTHER",
+      shoppedAtMs: 1700000000000,
+      workspaceId: "work",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Reject cross-user / unauthenticated / invalid workspace payloads
+  await assertFails(unauthDb.collection("users/alice/workspaces").get());
+  await assertFails(bobDb.doc("users/alice/workspaces/work").get());
+  await assertFails(bobDb.doc("users/alice/workspaces/work").update({ name: "Steal", updatedAt: serverTs() }));
+  await assertFails(
+    aliceDb.doc("users/alice/shoppingLists/l_bad_ws").set(validListPayload({ workspaceId: "bad id!" }))
+  );
+  await assertFails(
+    aliceDb.doc("users/alice/workspaces/ws_bad").set({
+      name: "",
+      iconKey: "WORK",
+      colorIndex: 1,
+      sortOrder: 0,
+      clientCreatedAt: 1700000000000,
+      clientUpdatedAt: 1700000000000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(wsRef.delete());
+});
+
+

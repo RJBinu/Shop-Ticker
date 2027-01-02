@@ -10,7 +10,8 @@ import androidx.room.PrimaryKey
     tableName = "shopped_audit_log",
     indices = [
         Index(value = ["shoppedAt"]),
-        Index(value = ["sourceItemId"])
+        Index(value = ["sourceItemId"]),
+        Index(value = ["workspaceId"])
     ]
 )
 data class AuditRecordEntity(
@@ -23,7 +24,8 @@ data class AuditRecordEntity(
     val unit: String,
     val category: String,
     val shoppedAt: Long,
-    val unitPrice: Double? = null
+    val unitPrice: Double? = null,
+    val workspaceId: String = WORKSPACE_WORK_ID
 ) {
     val totalSpend: Double?
         get() = unitPrice?.let { it * quantity }

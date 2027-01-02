@@ -68,6 +68,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
         val AUTO_BACKUP_FOLDER_LABEL = stringPreferencesKey("auto_backup_folder_label")
         val USE_LOCAL_ACCOUNT = booleanPreferencesKey("use_local_account")
+        val ACTIVE_WORKSPACE_ID = stringPreferencesKey("active_workspace_id")
 
         val GITHUB_REPO = stringPreferencesKey("github_repo")
     }
@@ -124,6 +125,7 @@ class SettingsRepository(private val context: Context) {
             autoBackupFolderUri = prefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
             autoBackupFolderLabel = prefs[Keys.AUTO_BACKUP_FOLDER_LABEL] ?: "",
             useLocalAccount = prefs[Keys.USE_LOCAL_ACCOUNT] ?: false,
+            activeWorkspaceId = prefs[Keys.ACTIVE_WORKSPACE_ID] ?: "",
 
             githubRepo = prefs[Keys.GITHUB_REPO] ?: ""
         )
@@ -275,13 +277,27 @@ class SettingsRepository(private val context: Context) {
         it[Keys.AUTO_BACKUP_FOLDER_LABEL] = label
     }
     suspend fun setUseLocalAccount(value: Boolean) = update { it[Keys.USE_LOCAL_ACCOUNT] = value }
+    suspend fun setActiveWorkspaceId(value: String) = update {
+        val clean = value.trim().take(64)
+        if (clean.isEmpty()) {
+            it.remove(Keys.ACTIVE_WORKSPACE_ID)
+        } else {
+            it[Keys.ACTIVE_WORKSPACE_ID] = clean
+        }
+    }
 
     suspend fun setGithubRepo(value: String) = update {
         it[Keys.GITHUB_REPO] = value.trim()
     }
 
     suspend fun resetAllSettings() {
-        context.settingsDataStore.edit { it.clear() }
+        context.settingsDataStore.edit { prefs ->
+            val preservedWorkspace = prefs[Keys.ACTIVE_WORKSPACE_ID]
+            prefs.clear()
+            if (!preservedWorkspace.isNullOrBlank()) {
+                prefs[Keys.ACTIVE_WORKSPACE_ID] = preservedWorkspace
+            }
+        }
     }
 
     private suspend inline fun update(

@@ -336,7 +336,16 @@ class BulkActionsAndAuditReAddTest {
             }
         }
 
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+        fun waitForState(timeoutMs: Long = 5_000L, condition: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (!condition() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25)
+                composeTestRule.waitForIdle()
+            }
+            assertTrue("Timed out waiting for expected audit state", condition())
+        }
+
+        waitForState {
             viewModel.uiState.value.analytics.groupedItems.isNotEmpty() &&
                 viewModel.targetLists.value.isNotEmpty()
         }
@@ -351,7 +360,7 @@ class BulkActionsAndAuditReAddTest {
         composeTestRule.waitForIdle()
 
         assertEquals(targetListId to "Butter", capturedArgs)
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+        waitForState {
             runBlocking { db.shoppingDao().getItemsForList(targetListId).isNotEmpty() }
         }
         val added = runBlocking { db.shoppingDao().getItemsForList(targetListId) }

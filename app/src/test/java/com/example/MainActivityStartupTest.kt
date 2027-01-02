@@ -1,7 +1,8 @@
 package com.example
 
-import androidx.test.core.app.ActivityScenario
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Assert.assertNotNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -11,12 +12,11 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MainActivityStartupTest {
 
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<MainActivity>()
+
     @Test
     fun `MainActivity launches without crashing`() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                assertNotNull(activity)
-            }
-        }
+        assertNotNull(composeTestRule.activity)
     }
 }

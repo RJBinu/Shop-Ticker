@@ -2,15 +2,8 @@ package com.example.data.cloud
 
 import android.content.Context
 import com.example.R
-import com.example.data.AuditRecordEntity
-import com.example.data.NoteEntity
 import com.example.data.SettingsRepository
 import com.example.data.ShoppingDao
-import com.example.data.ShoppingItemEntity
-import com.example.data.ShoppingListEntity
-import com.example.data.StapleTemplateEntity
-import com.example.data.StapleTemplateItemEntity
-import com.example.domain.CustomCategory
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -70,6 +63,7 @@ class CloudSyncRepository(
     }
 
     private fun userDoc(uid: String): DocumentReference = db.collection("users").document(uid)
+    private fun workspacesCol(uid: String): CollectionReference = userDoc(uid).collection("workspaces")
     private fun listsCol(uid: String): CollectionReference = userDoc(uid).collection("shoppingLists")
     private fun itemsCol(uid: String): CollectionReference = userDoc(uid).collection("shoppingItems")
     private fun notesCol(uid: String): CollectionReference = userDoc(uid).collection("notes")
@@ -77,6 +71,17 @@ class CloudSyncRepository(
     private fun templatesCol(uid: String): CollectionReference = userDoc(uid).collection("templates")
     private fun templateItemsCol(uid: String): CollectionReference = userDoc(uid).collection("templateItems")
     private fun categoriesCol(uid: String): CollectionReference = userDoc(uid).collection("customCategories")
+
+    private fun collectionRef(uid: String, collection: CloudCollection): CollectionReference = when (collection) {
+        CloudCollection.WORKSPACES -> workspacesCol(uid)
+        CloudCollection.LISTS -> listsCol(uid)
+        CloudCollection.ITEMS -> itemsCol(uid)
+        CloudCollection.NOTES -> notesCol(uid)
+        CloudCollection.AUDITS -> auditsCol(uid)
+        CloudCollection.TEMPLATES -> templatesCol(uid)
+        CloudCollection.TEMPLATE_ITEMS -> templateItemsCol(uid)
+        CloudCollection.CATEGORIES -> categoriesCol(uid)
+    }
 
     fun getLastSyncedAtMs(uid: String): Long = CloudSyncIdStore(appContext, uid).lastSyncedAtMs
 
@@ -99,10 +104,12 @@ class CloudSyncRepository(
             combine(
                 shoppingDao.observeAllAuditRecords(),
                 shoppingDao.observeAllTemplatesWithItems(),
+                shoppingDao.observeAllWorkspaces(),
                 settingsRepository.settings.map { it.customCategories }
-            ) { audits, templates, categories ->
+            ) { audits, templates, workspaces, categories ->
                 var subHash = audits.hashCode()
                 subHash = 31 * subHash + templates.hashCode()
+                subHash = 31 * subHash + workspaces.hashCode()
                 subHash = 31 * subHash + categories.hashCode()
                 subHash
             }
@@ -151,6 +158,7 @@ class CloudSyncRepository(
         val remoteRevision = profileSnap.getLong("lastSyncRevision")?.toInt() ?: 0
 
         // Fetch current remote collections
+        val remoteWorkspaces = fetchCollection(workspacesCol(uid), "users/$uid/workspaces", CloudWorkspace::class.java)
         val remoteLists = fetchCollection(listsCol(uid), "users/$uid/shoppingLists", CloudShoppingList::class.java)
         val remoteItems = fetchCollection(itemsCol(uid), "users/$uid/shoppingItems", CloudShoppingItem::class.java)
         val remoteNotes = fetchCollection(notesCol(uid), "users/$uid/notes", CloudNote::class.java)
@@ -160,6 +168,7 @@ class CloudSyncRepository(
         val remoteCategories = fetchCollection(categoriesCol(uid), "users/$uid/customCategories", CloudCustomCategory::class.java)
 
         // Read current local snapshot
+        val localWorkspaces = shoppingDao.getAllWorkspacesIncludingDeletedOnce()
         val localListsWithItems = shoppingDao.getAllListsIncludingTrashOnce()
         val localNotes = shoppingDao.getAllNotesIncludingTrashOnce()
         val localAudits = shoppingDao.getAllAuditRecordsOnce()
@@ -206,379 +215,67 @@ class CloudSyncRepository(
             }
         }
 
-        val knownLists = store.loadKnownSet(CloudSyncIdStore.BUCKET_LISTS)
-        val knownItems = store.loadKnownSet(CloudSyncIdStore.BUCKET_ITEMS)
-        val knownNotes = store.loadKnownSet(CloudSyncIdStore.BUCKET_NOTES)
-        val knownAudits = store.loadKnownSet(CloudSyncIdStore.BUCKET_AUDITS)
-        val knownTemplates = store.loadKnownSet(CloudSyncIdStore.BUCKET_TEMPLATES)
-        val knownTemplateItems = store.loadKnownSet(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS)
-        val knownCategories = store.loadKnownSet(CloudSyncIdStore.BUCKET_CATEGORIES)
-
-        val localListBySync = localListsWithItems.associateBy { listMap[it.list.id]!! }
-        val localItemBySync = localItemsAll.associateBy { itemMap[it.id]!! }
-        val localNoteBySync = localNotes.associateBy { noteMap[it.id]!! }
-        val localAuditBySync = localAudits.associateBy { auditMap[it.id]!! }
-        val localTemplateBySync = localTemplatesWithItems.associateBy { templateMap[it.template.id]!! }
-        val localTplItemBySync = localTplItemsAll.associateBy { templateItemMap[it.id]!! }
-        val localCatByCode = localCategories.associateBy { sanitizeDocId(it.code) }
-
-        val ops = mutableListOf<BatchOp>()
-        var uploaded = 0
-        var downloaded = 0
-
-        // Pull containers
-        val listsToInsert = mutableListOf<Triple<String, ShoppingListEntity, List<Pair<String, ShoppingItemEntity>>>>()
-        val listUpdates = mutableListOf<Pair<Long, ShoppingListEntity>>()
-        val listIdsToDelete = mutableListOf<Long>()
-        val itemUpsertsForExisting = mutableListOf<Pair<String, ShoppingItemEntity>>()
-        val itemIdsToDelete = mutableListOf<Long>()
-
-        val notesToInsert = mutableListOf<Pair<String, NoteEntity>>()
-        val notesToUpdate = mutableListOf<NoteEntity>()
-        val noteIdsToDelete = mutableListOf<Long>()
-
-        val auditsToInsert = mutableListOf<Triple<String, AuditRecordEntity, Pair<String?, String>>>()
-        val auditIdsToDelete = mutableListOf<Long>()
-
-        val templatesToInsert = mutableListOf<Triple<String, StapleTemplateEntity, List<Pair<String, StapleTemplateItemEntity>>>>()
-        val templatesToUpdate = mutableListOf<Pair<Long, StapleTemplateEntity>>()
-        val templateIdsToDelete = mutableListOf<Long>()
-        val tplItemUpsertsForExisting = mutableListOf<Pair<String, StapleTemplateItemEntity>>()
-        val tplItemIdsToDelete = mutableListOf<Long>()
-
-        val existingListSyncToLocal = store.reverseMap(listMap).toMutableMap()
-        val existingItemSyncToLocal = store.reverseMap(itemMap).toMutableMap()
-        val existingTemplateSyncToLocal = store.reverseMap(templateMap).toMutableMap()
-
-        // 1. Reconcile Lists
-        val allListSyncIds = (localListBySync.keys + remoteLists.keys)
-        val remoteListIdsToKeep = mutableSetOf<String>()
-        val newlyInsertedListSyncIds = mutableSetOf<String>()
-
-        for (syncId in allListSyncIds) {
-            val local = localListBySync[syncId]?.list
-            val remote = remoteLists[syncId]
-            when {
-                local != null && remote == null -> {
-                    if (syncId in knownLists && store.hasCompletedInitialSync && remoteRevision > store.lastKnownRevision) {
-                        // Deleted on another device
-                        listIdsToDelete.add(local.id)
-                        downloaded++
-                    } else {
-                        val cloud = local.toCloudList()
-                        ops.add(BatchOp.Set(listsCol(uid).document(syncId), cloud.toCreateMap()))
-                        remoteListIdsToKeep.add(syncId)
-                        uploaded++
-                    }
-                }
-                local == null && remote != null -> {
-                    val itemsForList = remoteItems.entries
-                        .filter { it.value.listSyncId == syncId }
-                        .map { (iSyncId, cItem) -> iSyncId to cItem.toEntity(listId = 0L) }
-                    listsToInsert.add(Triple(syncId, remote.toEntity(), itemsForList))
-                    newlyInsertedListSyncIds.add(syncId)
-                    remoteListIdsToKeep.add(syncId)
-                    downloaded += 1 + itemsForList.size
-                }
-                local != null && remote != null -> {
-                    remoteListIdsToKeep.add(syncId)
-                    if (remote.clientUpdatedAt > local.updatedAt) {
-                        listUpdates.add(local.id to remote.toEntity(existingId = local.id))
-                        downloaded++
-                    } else if (local.updatedAt > remote.clientUpdatedAt || !remoteMatchesLocal(remote, local)) {
-                        ops.add(BatchOp.Update(listsCol(uid).document(syncId), local.toCloudList().toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
-        // Delete cloud lists that were explicitly removed locally
-        for (remoteId in remoteLists.keys) {
-            if (remoteId !in localListBySync && remoteId in knownLists && remoteId !in remoteListIdsToKeep) {
-                ops.add(BatchOp.Delete(listsCol(uid).document(remoteId)))
-                uploaded++
-            }
-        }
-
-        // 2. Reconcile Items (skip those already bundled with newly inserted lists)
-        val allItemSyncIds = (localItemBySync.keys + remoteItems.keys)
-        for (syncId in allItemSyncIds) {
-            val local = localItemBySync[syncId]
-            val remote = remoteItems[syncId]
-            if (remote != null && remote.listSyncId in newlyInsertedListSyncIds) continue
-            when {
-                local != null && remote == null -> {
-                    val parentSyncId = listMap[local.listId] ?: continue
-                    if (syncId in knownItems && store.hasCompletedInitialSync && remoteRevision > store.lastKnownRevision) {
-                        itemIdsToDelete.add(local.id)
-                        downloaded++
-                    } else if (parentSyncId in remoteListIdsToKeep) {
-                        ops.add(BatchOp.Set(itemsCol(uid).document(syncId), local.toCloudItem(parentSyncId).toCreateMap()))
-                        uploaded++
-                    }
-                }
-                local == null && remote != null -> {
-                    val localListId = existingListSyncToLocal[remote.listSyncId] ?: continue
-                    itemUpsertsForExisting.add(syncId to remote.toEntity(listId = localListId))
-                    downloaded++
-                }
-                local != null && remote != null -> {
-                    val parentSyncId = listMap[local.listId] ?: remote.listSyncId
-                    val localListUpdated = localListBySync[parentSyncId]?.list?.updatedAt ?: 0L
-                    val remoteListUpdated = remoteLists[parentSyncId]?.clientUpdatedAt ?: 0L
-                    val remoteWins = remoteListUpdated > localListUpdated
-                    if (remoteWins && !remoteMatchesLocal(remote, local)) {
-                        itemUpsertsForExisting.add(syncId to remote.toEntity(listId = local.listId, existingId = local.id))
-                        downloaded++
-                    } else if (!remoteMatchesLocal(remote, local)) {
-                        ops.add(BatchOp.Update(itemsCol(uid).document(syncId), local.toCloudItem(parentSyncId).toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
-        for (remoteId in remoteItems.keys) {
-            if (remoteId !in localItemBySync && remoteId in knownItems && remoteItems[remoteId]?.listSyncId !in newlyInsertedListSyncIds) {
-                ops.add(BatchOp.Delete(itemsCol(uid).document(remoteId)))
-                uploaded++
-            }
-        }
-
-        // 3. Reconcile Notes
-        val allNoteSyncIds = (localNoteBySync.keys + remoteNotes.keys)
-        for (syncId in allNoteSyncIds) {
-            val local = localNoteBySync[syncId]
-            val remote = remoteNotes[syncId]
-            when {
-                local != null && remote == null -> {
-                    if (syncId in knownNotes && store.hasCompletedInitialSync && remoteRevision > store.lastKnownRevision) {
-                        noteIdsToDelete.add(local.id)
-                        downloaded++
-                    } else {
-                        ops.add(BatchOp.Set(notesCol(uid).document(syncId), local.toCloudNote().toCreateMap()))
-                        uploaded++
-                    }
-                }
-                local == null && remote != null -> {
-                    notesToInsert.add(syncId to remote.toEntity())
-                    downloaded++
-                }
-                local != null && remote != null -> {
-                    if (remote.clientUpdatedAt > local.updatedAt) {
-                        notesToUpdate.add(remote.toEntity(existingId = local.id))
-                        downloaded++
-                    } else if (local.updatedAt > remote.clientUpdatedAt || !remoteMatchesLocal(remote, local)) {
-                        ops.add(BatchOp.Update(notesCol(uid).document(syncId), local.toCloudNote().toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
-        for (remoteId in remoteNotes.keys) {
-            if (remoteId !in localNoteBySync && remoteId in knownNotes) {
-                ops.add(BatchOp.Delete(notesCol(uid).document(remoteId)))
-                uploaded++
-            }
-        }
-
-        // 4. Reconcile Audit Records
-        val allAuditSyncIds = (localAuditBySync.keys + remoteAudits.keys)
-        for (syncId in allAuditSyncIds) {
-            val local = localAuditBySync[syncId]
-            val remote = remoteAudits[syncId]
-            when {
-                local != null && remote == null -> {
-                    if (syncId in knownAudits && store.hasCompletedInitialSync && remoteRevision > store.lastKnownRevision) {
-                        auditIdsToDelete.add(local.id)
-                        downloaded++
-                    } else {
-                        val listSync = listMap[local.listId].orEmpty()
-                        val srcItemSync = local.sourceItemId?.let { itemMap[it] }
-                        ops.add(BatchOp.Set(auditsCol(uid).document(syncId), local.toCloudAudit(srcItemSync, listSync).toCreateMap()))
-                        uploaded++
-                    }
-                }
-                local == null && remote != null -> {
-                    auditsToInsert.add(
-                        Triple(
-                            syncId,
-                            remote.toEntity(),
-                            remote.sourceItemSyncId to remote.listSyncId
-                        )
-                    )
-                    downloaded++
-                }
-                local != null && remote != null -> {
-                    if (!remoteMatchesLocal(remote, local)) {
-                        val listSync = listMap[local.listId] ?: remote.listSyncId
-                        val srcItemSync = local.sourceItemId?.let { itemMap[it] } ?: remote.sourceItemSyncId
-                        ops.add(BatchOp.Update(auditsCol(uid).document(syncId), local.toCloudAudit(srcItemSync, listSync).toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
-        for (remoteId in remoteAudits.keys) {
-            if (remoteId !in localAuditBySync && remoteId in knownAudits) {
-                ops.add(BatchOp.Delete(auditsCol(uid).document(remoteId)))
-                uploaded++
-            }
-        }
-
-        // 5. Reconcile Staple Templates & Template Items
-        val newlyInsertedTemplateSyncIds = mutableSetOf<String>()
-        val remoteTemplateIdsToKeep = mutableSetOf<String>()
-        for (syncId in (localTemplateBySync.keys + remoteTemplates.keys)) {
-            val local = localTemplateBySync[syncId]?.template
-            val remote = remoteTemplates[syncId]
-            when {
-                local != null && remote == null -> {
-                    if (syncId in knownTemplates && store.hasCompletedInitialSync && remoteRevision > store.lastKnownRevision) {
-                        templateIdsToDelete.add(local.id)
-                        downloaded++
-                    } else {
-                        ops.add(BatchOp.Set(templatesCol(uid).document(syncId), local.toCloudTemplate().toCreateMap()))
-                        remoteTemplateIdsToKeep.add(syncId)
-                        uploaded++
-                    }
-                }
-                local == null && remote != null -> {
-                    val items = remoteTemplateItems.entries
-                        .filter { it.value.templateSyncId == syncId }
-                        .map { (tiSyncId, cItem) -> tiSyncId to cItem.toEntity(templateId = 0L) }
-                    templatesToInsert.add(Triple(syncId, remote.toEntity(), items))
-                    newlyInsertedTemplateSyncIds.add(syncId)
-                    remoteTemplateIdsToKeep.add(syncId)
-                    downloaded += 1 + items.size
-                }
-                local != null && remote != null -> {
-                    remoteTemplateIdsToKeep.add(syncId)
-                    if (remote.clientUpdatedAt > local.updatedAt) {
-                        templatesToUpdate.add(local.id to remote.toEntity(existingId = local.id))
-                        downloaded++
-                    } else if (local.updatedAt > remote.clientUpdatedAt || remote.title != local.title) {
-                        ops.add(BatchOp.Update(templatesCol(uid).document(syncId), local.toCloudTemplate().toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
-        for (remoteId in remoteTemplates.keys) {
-            if (remoteId !in localTemplateBySync && remoteId in knownTemplates && remoteId !in remoteTemplateIdsToKeep) {
-                ops.add(BatchOp.Delete(templatesCol(uid).document(remoteId)))
-                uploaded++
-            }
-        }
-
-        for (syncId in (localTplItemBySync.keys + remoteTemplateItems.keys)) {
-            val local = localTplItemBySync[syncId]
-            val remote = remoteTemplateItems[syncId]
-            if (remote != null && remote.templateSyncId in newlyInsertedTemplateSyncIds) continue
-            when {
-                local != null && remote == null -> {
-                    val parentSyncId = templateMap[local.templateId] ?: continue
-                    if (syncId in knownTemplateItems && store.hasCompletedInitialSync && remoteRevision > store.lastKnownRevision) {
-                        tplItemIdsToDelete.add(local.id)
-                        downloaded++
-                    } else if (parentSyncId in remoteTemplateIdsToKeep) {
-                        ops.add(BatchOp.Set(templateItemsCol(uid).document(syncId), local.toCloudTemplateItem(parentSyncId).toCreateMap()))
-                        uploaded++
-                    }
-                }
-                local == null && remote != null -> {
-                    val localTplId = existingTemplateSyncToLocal[remote.templateSyncId] ?: continue
-                    tplItemUpsertsForExisting.add(syncId to remote.toEntity(templateId = localTplId))
-                    downloaded++
-                }
-                local != null && remote != null -> {
-                    val parentSyncId = templateMap[local.templateId] ?: remote.templateSyncId
-                    val localTplUpdated = localTemplateBySync[parentSyncId]?.template?.updatedAt ?: 0L
-                    val remoteTplUpdated = remoteTemplates[parentSyncId]?.clientUpdatedAt ?: 0L
-                    if (remoteTplUpdated > localTplUpdated && !remoteMatchesLocal(remote, local)) {
-                        tplItemUpsertsForExisting.add(syncId to remote.toEntity(templateId = local.templateId, existingId = local.id))
-                        downloaded++
-                    } else if (!remoteMatchesLocal(remote, local)) {
-                        ops.add(BatchOp.Update(templateItemsCol(uid).document(syncId), local.toCloudTemplateItem(parentSyncId).toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
-        for (remoteId in remoteTemplateItems.keys) {
-            if (remoteId !in localTplItemBySync && remoteId in knownTemplateItems &&
-                remoteTemplateItems[remoteId]?.templateSyncId !in newlyInsertedTemplateSyncIds
-            ) {
-                ops.add(BatchOp.Delete(templateItemsCol(uid).document(remoteId)))
-                uploaded++
-            }
-        }
-
-        // 6. Reconcile Custom Categories
-        val categoriesToMerge = mutableListOf<CustomCategory>()
-        val finalCatKnown = mutableSetOf<String>()
-        for (catDocId in (localCatByCode.keys + remoteCategories.keys)) {
-            val local = localCatByCode[catDocId]
-            val remote = remoteCategories[catDocId]
-            when {
-                local != null && remote == null -> {
-                    val cloudCat = CloudCustomCategory(
-                        code = local.code,
-                        label = local.label,
-                        colorIndex = local.colorIndex
-                    )
-                    ops.add(BatchOp.Set(categoriesCol(uid).document(catDocId), cloudCat.toCreateMap()))
-                    finalCatKnown.add(catDocId)
-                    uploaded++
-                }
-                local == null && remote != null -> {
-                    categoriesToMerge.add(
-                        CustomCategory(
-                            code = remote.code,
-                            label = remote.label,
-                            colorIndex = remote.colorIndex
-                        )
-                    )
-                    finalCatKnown.add(catDocId)
-                    downloaded++
-                }
-                local != null && remote != null -> {
-                    finalCatKnown.add(catDocId)
-                    if (remote.label != local.label || remote.colorIndex != local.colorIndex) {
-                        val cloudCat = CloudCustomCategory(
-                            code = local.code,
-                            label = local.label,
-                            colorIndex = local.colorIndex
-                        )
-                        ops.add(BatchOp.Update(categoriesCol(uid).document(catDocId), cloudCat.toUpdateMap()))
-                        uploaded++
-                    }
-                }
-            }
-        }
+        val plan = CloudSyncReconciler.reconcile(
+            CloudReconciliationInput(
+                remoteRevision = remoteRevision,
+                lastKnownRevision = store.lastKnownRevision,
+                hasCompletedInitialSync = store.hasCompletedInitialSync,
+                localWorkspaces = localWorkspaces,
+                localListsWithItems = localListsWithItems,
+                localNotes = localNotes,
+                localAudits = localAudits,
+                localTemplatesWithItems = localTemplatesWithItems,
+                localCategories = localCategories,
+                remoteWorkspaces = remoteWorkspaces,
+                remoteLists = remoteLists,
+                remoteItems = remoteItems,
+                remoteNotes = remoteNotes,
+                remoteAudits = remoteAudits,
+                remoteTemplates = remoteTemplates,
+                remoteTemplateItems = remoteTemplateItems,
+                remoteCategories = remoteCategories,
+                listMap = listMap,
+                itemMap = itemMap,
+                noteMap = noteMap,
+                auditMap = auditMap,
+                templateMap = templateMap,
+                templateItemMap = templateItemMap,
+                knownWorkspaces = store.loadKnownSet(CloudSyncIdStore.BUCKET_WORKSPACES),
+                knownLists = store.loadKnownSet(CloudSyncIdStore.BUCKET_LISTS),
+                knownItems = store.loadKnownSet(CloudSyncIdStore.BUCKET_ITEMS),
+                knownNotes = store.loadKnownSet(CloudSyncIdStore.BUCKET_NOTES),
+                knownAudits = store.loadKnownSet(CloudSyncIdStore.BUCKET_AUDITS),
+                knownTemplates = store.loadKnownSet(CloudSyncIdStore.BUCKET_TEMPLATES),
+                knownTemplateItems = store.loadKnownSet(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS),
+                knownCategories = store.loadKnownSet(CloudSyncIdStore.BUCKET_CATEGORIES)
+            )
+        )
 
         // Apply remote changes locally in a single Room transaction
-        if (downloaded > 0) {
+        if (plan.downloadedCount > 0) {
             isApplyingRemoteChanges = true
             try {
                 val upsertResult = shoppingDao.upsertFromCloudSnapshot(
-                    listsToInsert = listsToInsert,
-                    listUpdates = listUpdates,
-                    listIdsToDelete = listIdsToDelete,
-                    itemUpsertsForExistingLists = itemUpsertsForExisting,
-                    itemIdsToDelete = itemIdsToDelete,
-                    notesToInsert = notesToInsert,
-                    notesToUpdate = notesToUpdate,
-                    noteIdsToDelete = noteIdsToDelete,
-                    auditsToInsert = auditsToInsert,
-                    auditIdsToDelete = auditIdsToDelete,
-                    templatesToInsert = templatesToInsert,
-                    templatesToUpdate = templatesToUpdate,
-                    templateIdsToDelete = templateIdsToDelete,
-                    templateItemUpsertsForExisting = tplItemUpsertsForExisting,
-                    templateItemIdsToDelete = tplItemIdsToDelete,
-                    existingListSyncToLocal = existingListSyncToLocal,
-                    existingItemSyncToLocal = existingItemSyncToLocal,
-                    existingTemplateSyncToLocal = existingTemplateSyncToLocal
+                    listsToInsert = plan.listsToInsert,
+                    listUpdates = plan.listUpdates,
+                    listIdsToDelete = plan.listIdsToDelete,
+                    itemUpsertsForExistingLists = plan.itemUpsertsForExisting,
+                    itemIdsToDelete = plan.itemIdsToDelete,
+                    notesToInsert = plan.notesToInsert,
+                    notesToUpdate = plan.notesToUpdate,
+                    noteIdsToDelete = plan.noteIdsToDelete,
+                    auditsToInsert = plan.auditsToInsert,
+                    auditIdsToDelete = plan.auditIdsToDelete,
+                    templatesToInsert = plan.templatesToInsert,
+                    templatesToUpdate = plan.templatesToUpdate,
+                    templateIdsToDelete = plan.templateIdsToDelete,
+                    templateItemUpsertsForExisting = plan.tplItemUpsertsForExisting,
+                    templateItemIdsToDelete = plan.tplItemIdsToDelete,
+                    existingListSyncToLocal = plan.existingListSyncToLocal,
+                    existingItemSyncToLocal = plan.existingItemSyncToLocal,
+                    existingTemplateSyncToLocal = plan.existingTemplateSyncToLocal,
+                    workspacesToUpsert = plan.workspacesToUpsert,
+                    workspaceIdsToDelete = plan.workspaceIdsToDelete
                 )
                 upsertResult.newListIds.forEach { (s, l) -> listMap[l] = s }
                 upsertResult.newItemIds.forEach { (s, l) -> itemMap[l] = s }
@@ -587,23 +284,33 @@ class CloudSyncRepository(
                 upsertResult.newTemplateIds.forEach { (s, l) -> templateMap[l] = s }
                 upsertResult.newTemplateItemIds.forEach { (s, l) -> templateItemMap[l] = s }
 
-                listIdsToDelete.forEach { listMap.remove(it) }
-                itemIdsToDelete.forEach { itemMap.remove(it) }
-                noteIdsToDelete.forEach { noteMap.remove(it) }
-                auditIdsToDelete.forEach { auditMap.remove(it) }
-                templateIdsToDelete.forEach { templateMap.remove(it) }
-                tplItemIdsToDelete.forEach { templateItemMap.remove(it) }
+                plan.listIdsToDelete.forEach { listMap.remove(it) }
+                plan.itemIdsToDelete.forEach { itemMap.remove(it) }
+                plan.noteIdsToDelete.forEach { noteMap.remove(it) }
+                plan.auditIdsToDelete.forEach { auditMap.remove(it) }
+                plan.templateIdsToDelete.forEach { templateMap.remove(it) }
+                plan.tplItemIdsToDelete.forEach { templateItemMap.remove(it) }
 
-                if (categoriesToMerge.isNotEmpty()) {
-                    settingsRepository.mergeCustomCategories(categoriesToMerge)
+                if (plan.categoriesToMerge.isNotEmpty()) {
+                    settingsRepository.mergeCustomCategories(plan.categoriesToMerge)
                 }
             } finally {
                 isApplyingRemoteChanges = false
             }
         }
 
+        // Convert RemoteSyncOp to BatchOp targeting Firestore DocumentReferences
+        val ops = plan.remoteOps.map { op ->
+            val docRef = collectionRef(uid, op.collection).document(op.docId)
+            when (op) {
+                is RemoteSyncOp.Set -> BatchOp.Set(docRef, op.data)
+                is RemoteSyncOp.Update -> BatchOp.Update(docRef, op.data)
+                is RemoteSyncOp.Delete -> BatchOp.Delete(docRef)
+            }
+        }.toMutableList()
+
         // Commit Firestore write batches (<= 400 ops each)
-        val nextRevision = if (uploaded > 0 || !profileSnap.exists()) {
+        val nextRevision = if (plan.uploadedCount > 0 || !profileSnap.exists()) {
             remoteRevision + 1
         } else {
             remoteRevision
@@ -616,7 +323,7 @@ class CloudSyncRepository(
         )
         if (!profileSnap.exists()) {
             ops.add(BatchOp.Set(userDoc(uid), profileModel.toCreateMap()))
-        } else if (uploaded > 0) {
+        } else if (plan.uploadedCount > 0) {
             ops.add(BatchOp.Update(userDoc(uid), profileModel.toUpdateMap()))
         }
         commitBatches(ops, "users/$uid")
@@ -629,13 +336,14 @@ class CloudSyncRepository(
         store.saveMap(CloudSyncIdStore.BUCKET_TEMPLATES, templateMap)
         store.saveMap(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS, templateItemMap)
 
+        store.saveKnownSet(CloudSyncIdStore.BUCKET_WORKSPACES, plan.finalWorkspaceIds)
         store.saveKnownSet(CloudSyncIdStore.BUCKET_LISTS, listMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_ITEMS, itemMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_NOTES, noteMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_AUDITS, auditMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_TEMPLATES, templateMap.values.toSet())
         store.saveKnownSet(CloudSyncIdStore.BUCKET_TEMPLATE_ITEMS, templateItemMap.values.toSet())
-        store.saveKnownSet(CloudSyncIdStore.BUCKET_CATEGORIES, finalCatKnown + knownCategories)
+        store.saveKnownSet(CloudSyncIdStore.BUCKET_CATEGORIES, plan.finalCategoryIds)
 
         val now = System.currentTimeMillis()
         store.lastKnownRevision = nextRevision
@@ -643,8 +351,8 @@ class CloudSyncRepository(
         store.hasCompletedInitialSync = true
 
         return CloudSyncSummary(
-            uploadedCount = uploaded,
-            downloadedCount = downloaded,
+            uploadedCount = plan.uploadedCount,
+            downloadedCount = plan.downloadedCount,
             syncedAtMs = now
         )
     }
@@ -695,153 +403,4 @@ class CloudSyncRepository(
         data class Update(val ref: DocumentReference, val data: Map<String, Any>) : BatchOp
         data class Delete(val ref: DocumentReference) : BatchOp
     }
-
-    private fun sanitizeDocId(raw: String): String =
-        raw.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(120).ifEmpty { "custom" }
-
-    // Mappers
-    private fun ShoppingListEntity.toCloudList() = CloudShoppingList(
-        title = title,
-        pinned = isPinned,
-        deletedAtMs = deletedAt,
-        budget = budget,
-        clientCreatedAt = createdAt,
-        clientUpdatedAt = updatedAt
-    )
-
-    private fun CloudShoppingList.toEntity(existingId: Long = 0L) = ShoppingListEntity(
-        id = existingId,
-        title = title,
-        isPinned = pinned,
-        deletedAt = deletedAtMs,
-        createdAt = clientCreatedAt,
-        updatedAt = clientUpdatedAt,
-        budget = budget
-    )
-
-    private fun ShoppingItemEntity.toCloudItem(listSyncId: String) = CloudShoppingItem(
-        listSyncId = listSyncId,
-        name = name,
-        note = note,
-        quantity = quantity,
-        unit = unit,
-        category = category,
-        checked = isChecked,
-        sortOrder = sortOrder,
-        clientCreatedAt = createdAt,
-        checkedAtMs = checkedAt,
-        unitPrice = unitPrice
-    )
-
-    private fun CloudShoppingItem.toEntity(listId: Long, existingId: Long = 0L) = ShoppingItemEntity(
-        id = existingId,
-        listId = listId,
-        name = name,
-        note = note,
-        quantity = quantity,
-        unit = unit,
-        category = category,
-        isChecked = checked,
-        sortOrder = sortOrder,
-        createdAt = clientCreatedAt,
-        checkedAt = checkedAtMs,
-        unitPrice = unitPrice
-    )
-
-    private fun NoteEntity.toCloudNote() = CloudNote(
-        header = header,
-        body = body,
-        clientCreatedAt = createdAt,
-        clientUpdatedAt = updatedAt,
-        deletedAtMs = deletedAt
-    )
-
-    private fun CloudNote.toEntity(existingId: Long = 0L) = NoteEntity(
-        id = existingId,
-        header = header,
-        body = body,
-        createdAt = clientCreatedAt,
-        updatedAt = clientUpdatedAt,
-        deletedAt = deletedAtMs
-    )
-
-    private fun AuditRecordEntity.toCloudAudit(srcItemSyncId: String?, listSyncId: String) = CloudAuditRecord(
-        sourceItemSyncId = srcItemSyncId,
-        listSyncId = listSyncId,
-        listTitle = listTitle,
-        itemName = itemName,
-        quantity = quantity,
-        unit = unit,
-        category = category,
-        shoppedAtMs = shoppedAt,
-        unitPrice = unitPrice
-    )
-
-    private fun CloudAuditRecord.toEntity() = AuditRecordEntity(
-        id = 0L,
-        sourceItemId = null,
-        listId = 0L,
-        listTitle = listTitle,
-        itemName = itemName,
-        quantity = quantity,
-        unit = unit,
-        category = category,
-        shoppedAt = shoppedAtMs,
-        unitPrice = unitPrice
-    )
-
-    private fun StapleTemplateEntity.toCloudTemplate() = CloudTemplate(
-        title = title,
-        clientCreatedAt = createdAt,
-        clientUpdatedAt = updatedAt
-    )
-
-    private fun CloudTemplate.toEntity(existingId: Long = 0L) = StapleTemplateEntity(
-        id = existingId,
-        title = title,
-        createdAt = clientCreatedAt,
-        updatedAt = clientUpdatedAt
-    )
-
-    private fun StapleTemplateItemEntity.toCloudTemplateItem(templateSyncId: String) = CloudTemplateItem(
-        templateSyncId = templateSyncId,
-        name = name,
-        note = note,
-        quantity = quantity,
-        unit = unit,
-        category = category,
-        sortOrder = sortOrder
-    )
-
-    private fun CloudTemplateItem.toEntity(templateId: Long, existingId: Long = 0L) = StapleTemplateItemEntity(
-        id = existingId,
-        templateId = templateId,
-        name = name,
-        note = note,
-        quantity = quantity,
-        unit = unit,
-        category = category,
-        sortOrder = sortOrder
-    )
-
-    private fun remoteMatchesLocal(r: CloudShoppingList, l: ShoppingListEntity): Boolean =
-        r.title == l.title && r.pinned == l.isPinned && r.deletedAtMs == l.deletedAt &&
-            r.budget == l.budget
-
-    private fun remoteMatchesLocal(r: CloudShoppingItem, l: ShoppingItemEntity): Boolean =
-        r.name == l.name && r.note == l.note && r.quantity == l.quantity &&
-            r.unit == l.unit && r.category == l.category && r.checked == l.isChecked &&
-            r.sortOrder == l.sortOrder && r.checkedAtMs == l.checkedAt && r.unitPrice == l.unitPrice
-
-    private fun remoteMatchesLocal(r: CloudNote, l: NoteEntity): Boolean =
-        r.header == l.header && r.body == l.body && r.deletedAtMs == l.deletedAt
-
-    private fun remoteMatchesLocal(r: CloudAuditRecord, l: AuditRecordEntity): Boolean =
-        r.itemName == l.itemName && r.quantity == l.quantity && r.unit == l.unit &&
-            r.category == l.category && r.listTitle == l.listTitle && r.shoppedAtMs == l.shoppedAt &&
-            r.unitPrice == l.unitPrice
-
-    private fun remoteMatchesLocal(r: CloudTemplateItem, l: StapleTemplateItemEntity): Boolean =
-        r.name == l.name && r.note == l.note && r.quantity == l.quantity &&
-            r.unit == l.unit && r.category == l.category && r.sortOrder == l.sortOrder
 }

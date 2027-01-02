@@ -226,12 +226,6 @@ class AuditSearchStabilityTest {
             }
         }
 
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            viewModel.uiState.value.totalAllTimeCount == 2 &&
-                viewModel.targetLists.value.isNotEmpty()
-        }
-        composeTestRule.waitForIdle()
-
         fun waitForState(timeoutMs: Long = 5_000L, condition: () -> Boolean) {
             val deadline = System.currentTimeMillis() + timeoutMs
             while (!condition() && System.currentTimeMillis() < deadline) {
@@ -240,6 +234,12 @@ class AuditSearchStabilityTest {
             }
             assertTrue("Timed out waiting for expected audit UI state", condition())
         }
+
+        waitForState {
+            viewModel.uiState.value.totalAllTimeCount == 2 &&
+                viewModel.targetLists.value.isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("audit_search_input").performClick()
         composeTestRule.onNodeWithTag("audit_search_input").performTextInput("butter")

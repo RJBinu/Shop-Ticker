@@ -39,7 +39,8 @@ data class BackupBundle(
     val auditRecords: List<AuditRecordEntity>? = null,
     val notes: List<NoteEntity>? = null,
     val customCategories: List<CustomCategory> = emptyList(),
-    val templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null
+    val templates: List<Pair<StapleTemplateEntity, List<StapleTemplateItemEntity>>>? = null,
+    val workspaces: List<WorkspaceEntity>? = null
 )
 
 class LocalBackupManager(private val context: Context) {
@@ -81,11 +82,19 @@ class LocalBackupManager(private val context: Context) {
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
         templates: List<StapleTemplateWithItems> = emptyList(),
-        customFolderUri: String = ""
+        customFolderUri: String = "",
+        workspaces: List<WorkspaceEntity> = emptyList()
     ) = withContext(Dispatchers.IO) {
         _status.value = _status.value.copy(isBackingUp = true)
         runCatching {
-            val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
+            val json = serializeToJson(
+                lists = lists,
+                auditRecords = auditRecords,
+                notes = notes,
+                customCategories = customCategories,
+                templates = templates,
+                workspaces = workspaces
+            )
 
             // 1. Always update app-private snapshot as a fast fallback.
             if (!backupDir.exists()) {
@@ -176,12 +185,20 @@ class LocalBackupManager(private val context: Context) {
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
-        templates: List<StapleTemplateWithItems> = emptyList()
+        templates: List<StapleTemplateWithItems> = emptyList(),
+        workspaces: List<WorkspaceEntity> = emptyList()
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             _status.value = _status.value.copy(isBackingUp = true)
             runCatching {
-                val json = serializeToJson(lists, auditRecords, notes, customCategories, templates)
+                val json = serializeToJson(
+                    lists = lists,
+                    auditRecords = auditRecords,
+                    notes = notes,
+                    customCategories = customCategories,
+                    templates = templates,
+                    workspaces = workspaces
+                )
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                     out.flush()
@@ -416,16 +433,37 @@ class LocalBackupManager(private val context: Context) {
         auditRecords: List<AuditRecordEntity> = emptyList(),
         notes: List<NoteEntity> = emptyList(),
         customCategories: List<CustomCategory> = emptyList(),
-        templates: List<StapleTemplateWithItems> = emptyList()
+        templates: List<StapleTemplateWithItems> = emptyList(),
+        workspaces: List<WorkspaceEntity> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("version", 7)
+        root.put("version", 8)
         root.put("exportedAt", System.currentTimeMillis())
+
+        if (workspaces.isNotEmpty()) {
+            val wsArray = JSONArray()
+            for (ws in workspaces) {
+                val wsObj = JSONObject()
+                wsObj.put("id", ws.id)
+                wsObj.put("name", ws.name)
+                wsObj.put("iconKey", ws.iconKey)
+                wsObj.put("colorIndex", ws.colorIndex)
+                wsObj.put("sortOrder", ws.sortOrder)
+                wsObj.put("createdAt", ws.createdAt)
+                wsObj.put("updatedAt", ws.updatedAt)
+                if (ws.deletedAt != null) {
+                    wsObj.put("deletedAt", ws.deletedAt)
+                }
+                wsArray.put(wsObj)
+            }
+            root.put("workspaces", wsArray)
+        }
 
         val listsArray = JSONArray()
         for (entry in lists) {
             val listObj = JSONObject()
             listObj.put("title", entry.list.title)
+            listObj.put("workspaceId", entry.list.workspaceId.ifBlank { WORKSPACE_WORK_ID })
             if (entry.list.isPinned) {
                 listObj.put("isPinned", true)
             }
@@ -465,6 +503,7 @@ class LocalBackupManager(private val context: Context) {
         val auditArray = JSONArray()
         for (record in auditRecords) {
             val auditObj = JSONObject()
+            auditObj.put("workspaceId", record.workspaceId.ifBlank { WORKSPACE_WORK_ID })
             auditObj.put("listTitle", record.listTitle)
             auditObj.put("itemName", record.itemName)
             auditObj.put("quantity", record.quantity)
@@ -481,6 +520,7 @@ class LocalBackupManager(private val context: Context) {
         val notesArray = JSONArray()
         for (note in notes) {
             val noteObj = JSONObject()
+            noteObj.put("workspaceId", note.workspaceId.ifBlank { WORKSPACE_WORK_ID })
             noteObj.put("header", note.header)
             noteObj.put("body", note.body)
             noteObj.put("createdAt", note.createdAt)
@@ -556,6 +596,39 @@ class LocalBackupManager(private val context: Context) {
             emptyList()
         }
 
+        val workspacesArray = root.optJSONArray("workspaces")
+        val parsedWorkspaces = if (workspacesArray != null) {
+            buildList<WorkspaceEntity> {
+                for (w in 0 until workspacesArray.length()) {
+                    val obj = workspacesArray.optJSONObject(w) ?: continue
+                    val id = obj.optString("id", "").trim()
+                    val name = obj.optString("name", "").trim()
+                    if (id.isNotEmpty() && name.isNotEmpty()) {
+                        val created = obj.optLong("createdAt", System.currentTimeMillis())
+                        val deleted = if (obj.has("deletedAt") && !obj.isNull("deletedAt")) {
+                            obj.optLong("deletedAt").takeIf { it > 0L }
+                        } else {
+                            null
+                        }
+                        add(
+                            WorkspaceEntity(
+                                id = id,
+                                name = name.take(40),
+                                iconKey = obj.optString("iconKey", WORKSPACE_ICON_HOME).ifBlank { WORKSPACE_ICON_HOME },
+                                colorIndex = obj.optInt("colorIndex", 0),
+                                sortOrder = obj.optInt("sortOrder", w),
+                                createdAt = created,
+                                updatedAt = obj.optLong("updatedAt", created),
+                                deletedAt = deleted
+                            )
+                        )
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
         val listsArray = root.getJSONArray("lists")
         val result = mutableListOf<Pair<ShoppingListEntity, List<ShoppingItemEntity>>>()
 
@@ -566,12 +639,15 @@ class LocalBackupManager(private val context: Context) {
             } else {
                 null
             }
+            val listWorkspaceId = listObj.optString("workspaceId", "").trim()
+                .ifBlank { WORKSPACE_WORK_ID }
             val listEntity = ShoppingListEntity(
                 title = listObj.getString("title"),
                 isPinned = listObj.optBoolean("isPinned", false),
                 createdAt = listObj.optLong("createdAt", System.currentTimeMillis()),
                 updatedAt = listObj.optLong("updatedAt", System.currentTimeMillis()),
-                budget = budget
+                budget = budget,
+                workspaceId = listWorkspaceId
             )
             val itemsArray = listObj.optJSONArray("items") ?: JSONArray()
             val items = mutableListOf<ShoppingItemEntity>()
@@ -640,7 +716,9 @@ class LocalBackupManager(private val context: Context) {
                             unit = obj.optString("unit", "pcs"),
                             category = resolvedCategory,
                             shoppedAt = obj.optLong("shoppedAt", System.currentTimeMillis()),
-                            unitPrice = unitPrice
+                            unitPrice = unitPrice,
+                            workspaceId = obj.optString("workspaceId", "").trim()
+                                .ifBlank { WORKSPACE_WORK_ID }
                         )
                     )
                 }
@@ -660,7 +738,9 @@ class LocalBackupManager(private val context: Context) {
                             header = obj.optString("header", ""),
                             body = obj.optString("body", ""),
                             createdAt = created,
-                            updatedAt = obj.optLong("updatedAt", created)
+                            updatedAt = obj.optLong("updatedAt", created),
+                            workspaceId = obj.optString("workspaceId", "").trim()
+                                .ifBlank { WORKSPACE_WORK_ID }
                         )
                     )
                 }
@@ -719,7 +799,8 @@ class LocalBackupManager(private val context: Context) {
             auditRecords = auditRecords,
             notes = notes,
             customCategories = customCategories,
-            templates = templates
+            templates = templates,
+            workspaces = parsedWorkspaces
         )
     }
 
